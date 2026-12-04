@@ -89,6 +89,8 @@ export interface ConfigVersionChange {
   toVersion: number | null;
   changes: { field: string; before: string; after: string }[];
   kind: "changed" | "seeded";
+  /** Why the human changed the policy, when they said. */
+  reason?: string;
 }
 
 const fmtExcl = (v: unknown) => (Array.isArray(v) ? (v.length ? v.join(", ") : "(none)") : String(v));
@@ -170,6 +172,7 @@ export async function loadSloPage(scenarioId: string) {
         toVersion: (p.toVersion as number) ?? null,
         changes: diffPolicy(p.before as Record<string, unknown>, p.after as Record<string, unknown>),
         kind: "changed" as const,
+        ...(typeof p.reason === "string" && p.reason.trim() ? { reason: p.reason.trim() } : {}),
       };
     });
   return { slo, preview, history, title: view?.run.title ?? null, nowMs: Date.now() };

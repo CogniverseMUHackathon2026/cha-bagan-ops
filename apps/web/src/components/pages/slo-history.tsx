@@ -48,6 +48,12 @@ export function SloHistory({ history, nowMs }: { history: ConfigVersionChange[];
                     </time>
                   </span>
                 </div>
+                {h.reason && (
+                  <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-2">
+                    <span className="text-ink-3">Reason: </span>
+                    {h.reason}
+                  </p>
+                )}
                 {h.changes.length > 0 && (
                   <div className="diff mt-2 overflow-hidden rounded-lg bg-surface-2 py-1 shadow-[inset_0_0_0_1px_var(--line)]">
                     {h.changes.map((c, i) => (
