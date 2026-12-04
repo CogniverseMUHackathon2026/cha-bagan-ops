@@ -4,8 +4,13 @@
 // - Each message's effect is written with the claiming transaction and committed together with its
 //   dispatched mark: notifications are delivered once (UNIQUE outbox_id), queued saga steps run once.
 // - A heartbeat row every loop is the input of the dead-man's switch (/api/readyz, /api/metrics).
+// - Every APPROVAL_SWEEP_MS it escalates approvals left undecided past the timeout (approvalTimeout.ts):
+//   core approval_timeout, applied once even with several workers (SKIP LOCKED + status re-check + version).
 //
-// Run: pnpm worker   (env: DATABASE_URL from the root .env; WORKER_POLL_MS, WORKER_BATCH, GIT_SIM_CI_FAIL)
+// Run: pnpm worker   (env: DATABASE_URL from the root .env; WORKER_POLL_MS, WORKER_BATCH, GIT_SIM_CI_FAIL,
+//                     APPROVAL_TIMEOUT_MS (default: config safety.approvalTimeoutMinutes, else 15 min),
+//                     APPROVAL_SWEEP_MS (default 15000; 0 disables the sweep),
+//                     APPROVAL_SWEEP_INCIDENTS (optional comma list: sweep only these incidents, e.g. for a demo))
 
 import { existsSync } from "node:fs";
 import { hostname } from "node:os";
@@ -16,6 +21,7 @@ import { createDb, migrate } from "@ops/adapters/src/db/client";
 import { newEventId, PgHeartbeat, PgIncidentStore, PgOutbox, type ClaimedMessage } from "@ops/adapters/src/db/incidentStore";
 import { SimulatedCluster } from "@ops/adapters/src/remediation/simulatedCluster";
 import { GitPullRequestRemediation } from "@ops/adapters/src/remediation/gitPullRequest";
+import { resolveApprovalTimeout, sweepApprovalTimeouts } from "./approvalTimeout";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -40,12 +46,41 @@ if (!url) {
 const WORKER_ID = process.env.WORKER_ID ?? `worker-${hostname()}-${process.pid}`;
 const POLL_MS = Number(process.env.WORKER_POLL_MS) || 1000;
 const BATCH = Number(process.env.WORKER_BATCH) || 25;
+const SWEEP_MS = process.env.APPROVAL_SWEEP_MS === undefined ? 15_000 : Math.max(0, Number(process.env.APPROVAL_SWEEP_MS) || 0);
+const SWEEP_ONLY = (process.env.APPROVAL_SWEEP_INCIDENTS ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 const WORKER: Actor = { id: WORKER_ID, role: "platform", kind: "system" };
 
 const sql = createDb(url);
 const outbox = new PgOutbox(sql);
 const heartbeat = new PgHeartbeat(sql);
-const stats = { startedAt: new Date().toISOString(), loops: 0, dispatched: 0, failed: 0, notifications: 0, sagaSteps: 0, lastError: null as string | null };
+const stats = {
+  startedAt: new Date().toISOString(),
+  loops: 0,
+  dispatched: 0,
+  failed: 0,
+  notifications: 0,
+  sagaSteps: 0,
+  approvalSweeps: 0,
+  approvalTimeouts: 0,
+  approvalTimeoutMs: null as number | null,
+  lastError: null as string | null,
+};
+let lastSweepAt = 0;
+
+/** Escalate approvals left undecided past the timeout (never auto-approve). */
+async function sweepApprovals() {
+  if (SWEEP_MS === 0 || Date.now() - lastSweepAt < SWEEP_MS) return;
+  lastSweepAt = Date.now();
+  const timeout = await resolveApprovalTimeout(sql);
+  stats.approvalTimeoutMs = timeout.ms;
+  const r = await sweepApprovalTimeouts(sql, { timeoutMs: timeout.ms, workerId: WORKER_ID, incidentIds: SWEEP_ONLY });
+  stats.approvalSweeps++;
+  stats.approvalTimeouts += r.escalated.length;
+  for (const e of r.escalated) {
+    log("approval_timeout", { incident: e.incidentId, action: e.actionId, waitedS: Math.round(e.waitedMs / 1000), timeoutS: Math.round(timeout.ms / 1000), timeoutSource: timeout.source, actor: "scheduler" });
+  }
+  for (const e of r.errors) log("approval_timeout_error", { incident: e.incidentId, error: e.error });
+}
 
 const log = (msg: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ ts: new Date().toISOString(), service: "cha-bagan-worker", worker: WORKER_ID, msg, ...extra }));
@@ -110,10 +145,11 @@ async function dispatch(tx: any, m: ClaimedMessage) {
 let running = true;
 async function loop() {
   await migrate(sql, resolve(root, "packages/adapters/src/db/migrations"));
-  log("started", { pollMs: POLL_MS, batch: BATCH });
+  log("started", { pollMs: POLL_MS, batch: BATCH, approvalSweepMs: SWEEP_MS, approvalSweepOnly: SWEEP_ONLY.length ? SWEEP_ONLY : "all", approvalTimeout: await resolveApprovalTimeout(sql) });
   while (running) {
     stats.loops++;
     try {
+      await sweepApprovals().catch((e) => log("approval_sweep_error", { error: e instanceof Error ? e.message : String(e) }));
       const r = await outbox.drain(WORKER_ID, BATCH, dispatch);
       stats.dispatched += r.dispatched;
       stats.failed += r.failed;
