@@ -12,6 +12,7 @@
   "dependencies": {
     "@ops/adapters": "workspace:*",
     "@ops/core": "workspace:*",
+    "lucide-react": "^1.87.0",
     "next": "16.5.0",
     "postgres": "^4.2.0",
     "react": "19.3.1",

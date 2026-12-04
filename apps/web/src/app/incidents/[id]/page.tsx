@@ -1,0 +1,543 @@
+import Link from "next/link";
+import { Suspense } from "react";
+import { AlertTriangle, ChevronRight, CircleCheck, CircleSlash, GitMerge, GitPullRequestArrow, RefreshCw, User, XCircle } from "lucide-react";
+import type { AutonomyLevel } from "@ops/core";
+import { EvidenceTabs, PlanPanel } from "@/components/incident";
+import { burn, hhmmss, initials, int, minutes, pct, pctSmart, who } from "@/lib/format";
+import { getCtx } from "@/server/context";
+import { buildRunView, type RunView } from "@/server/view";
+
+type Params = Promise<{ id: string }>;
+type Search = Promise<{ autonomy?: string }>;
+
+export default function IncidentPage({ params, searchParams }: { params: Params; searchParams: Search }) {
+  return (
+    <Suspense fallback={<IncidentSkeleton />}>
+      <Incident params={params} searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function Incident({ params, searchParams }: { params: Params; searchParams: Search }) {
+  const id = (await params).id.toUpperCase().replace(/^INC-/, "");
+  const raw = (await searchParams).autonomy?.toUpperCase();
+  const autonomy: AutonomyLevel = raw === "L0" || raw === "L1" || raw === "L3" ? raw : "L2";
+  let view: RunView | null = null;
+  let failure: string | null = null;
+  try {
+    view = await buildRunView(await getCtx(), id, autonomy);
+  } catch (err) {
+    failure = err instanceof Error ? err.message : String(err);
+  }
+  if (!view)
+    return (
+      <div className="mx-auto max-w-[720px] px-8 py-24">
+        <div className="eyebrow">INC-{id}</div>
+        <h1 className="display mt-3 text-[34px] text-ink">
+          No incident called INC-{id}. <span className="muted">We won&apos;t guess a similar one.</span>
+        </h1>
+        <p className="mt-4 text-[14.5px] text-ink-2">{failure ?? "That scenario is not in the replay library."}</p>
+        <Link href="/incidents/A" className="btn btn-outline mt-6">
+          Open INC-A
+        </Link>
+      </div>
+    );
+  return <IncidentBody v={view} />;
+}
+
+/* ---------------------------------------------------------------- */
+
+const STAGES = ["Detected", "Attributed", "Planned", "Awaiting approval", "Executing", "Verifying", "Resolved"] as const;
+
+function IncidentBody({ v }: { v: RunView }) {
+  const e = v.health.edge;
+  const att = v.attribution;
+  const cause = att.cause;
+  const ce = cause?.changeEvent.kind === "revision" ? cause.changeEvent : null;
+  const mech = att.mechanism;
+  const firstGate = v.gates[0]?.decision;
+  const stage =
+    att.status === "NEEDS_REVIEW" ? 1 : !v.plan ? 1 : firstGate?.outcome === "requires_approval" ? 3 : firstGate?.outcome === "execute" ? 4 : 2;
+  const why: Record<string, string> = {};
+  for (const r of [...att.evidence.metrics, ...att.evidence.logs, ...att.evidence.spans]) why[r.id] = r.why;
+  const sevTone = v.severity.severity === "SEV-1" ? "pill-crit" : v.severity.severity === "SEV-2" ? "pill-warn" : "pill-mute";
+  const caller = mech?.caller ?? "payments-api";
+
+  return (
+    <div className="pb-24">
+      {/* ------------------------------------------------ header */}
+      <section className="relative overflow-hidden border-b border-line bg-[var(--terrace-soft)]">
+        <div className="guides" />
+        <div className="relative mx-auto max-w-[1120px] px-8 pb-7 pt-7">
+          <nav className="flex items-center gap-1.5 text-[12.5px] text-ink-3" aria-label="Breadcrumb">
+            <Link href={`/incidents?s=${v.run.scenarioId}`} className="hover:text-ink">
+              Incidents
+            </Link>
+            <ChevronRight size={13} />
+            <span className="mono font-semibold text-ink-2">INC-{v.run.scenarioId}</span>
+          </nav>
+          <div className="rise mt-4 flex items-center gap-2">
+            <span className={`pill ${sevTone}`}>{v.severity.severity}</span>
+            <span className="pill pill-info">{STAGES[stage].toLowerCase()}</span>
+            <span className="text-[12.5px] text-ink-3">
+              Detected {hhmmss(v.run.evaluationMs)} +06:00 · replay of “{v.run.title}”
+            </span>
+          </div>
+          <h1 className="display rise mt-3 max-w-[900px] text-[34px] text-ink [animation-delay:60ms]">
+            {att.kind === "attributed" && cause ? (
+              <>
+                {caller} is failing because {cause.objectKind}/{cause.objectName} changed.{" "}
+                <span className="muted">
+                  {cause.field.split(".").pop()} went from {cause.previousValue} to {cause.currentValue}
+                  {ce ? ` in ${ce.commitSha}` : ""}.
+                </span>
+              </>
+            ) : att.kind === "external" ? (
+              <>
+                {att.externalUpstream} is returning genuine errors.{" "}
+                <span className="muted">No configuration change explains it, so nothing gets reverted.</span>
+              </>
+            ) : att.kind === "declined" ? (
+              <>
+                We can&apos;t name a cause yet. <span className="muted">Here is exactly what evidence is missing.</span>
+              </>
+            ) : (
+              <>
+                Nothing is failing for users. <span className="muted">No incident to run.</span>
+              </>
+            )}
+          </h1>
+
+          {/* lifecycle */}
+          <ol className="rise mt-7 grid grid-cols-7 gap-1.5 [animation-delay:120ms]" aria-label="Incident lifecycle">
+            {STAGES.map((s, i) => (
+              <li key={s} className="min-w-0">
+                <div className={`h-1 rounded-full ${i < stage ? "bg-accent" : i === stage ? "bg-warn" : "bg-line-strong/70"}`} />
+                <div className={`mt-2 flex items-center gap-1.5 text-[12px] ${i === stage ? "font-semibold text-ink" : i < stage ? "text-ink-2" : "text-ink-4"}`}>
+                  {i < stage ? <CircleCheck size={13} className="text-accent" /> : i === stage ? <span className="dot dot-live text-warn" /> : null}
+                  <span className="truncate">{s}</span>
+                </div>
+              </li>
+            ))}
+          </ol>
+
+          {/* key numbers */}
+          <div className="rise mt-7 grid grid-cols-5 divide-x divide-line rounded-2xl bg-surface shadow-card [animation-delay:180ms]">
+            <Key k="Users affected" v={int(v.blast.userVisible.bad)} sub={`of ${int(v.blast.userVisible.total)} payments`} />
+            <Key k="User-visible errors" v={pctSmart(v.blast.userVisible.errorRate)} sub={`internal ${pctSmart(v.blast.internal.errorRate)}`} tone={e.decision === "page" ? "crit" : undefined} />
+            <Key k="Burn rate" v={burn(e.singleWindow.burn)} sub={e.firing ? `tier ${e.firing.tier} paging` : "no tier firing"} />
+            <Key k="Budget used" v={pct(e.budget.consumedFraction, 2)} sub={`of ${e.policy.windowDays}-day budget`} />
+            <Key k="Severity basis" v={v.severity.severity} sub={v.severity.threshold !== null ? `page threshold ${v.severity.threshold}×` : "no page threshold crossed"} small />
+          </div>
+        </div>
+      </section>
+
+      <div className="mx-auto grid max-w-[1120px] grid-cols-12 gap-6 px-8 pt-7">
+        {/* ================================================ story */}
+        <div className="col-span-7 flex min-w-0 flex-col gap-6">
+          {/* cause */}
+          {cause && (
+            <section className="card overflow-hidden">
+              <div className="card-hd">
+                <div>
+                  <div className="eyebrow">Cause · {att.status === "ATTRIBUTED" ? "attributed, awaiting human confirmation" : att.status.toLowerCase()}</div>
+                  <div className="card-title mt-1">The change that did it</div>
+                </div>
+                {ce && (
+                  <span className="mono flex items-center gap-1.5 rounded-lg bg-surface-3 px-2 py-1 text-[12px] font-semibold text-ink-2">
+                    <GitMerge size={13} /> {ce.commitSha}
+                  </span>
+                )}
+              </div>
+              {ce && (
+                <div className="mt-3 flex items-center gap-3 px-5">
+                  <Avatar email={cause.principals?.author} />
+                  <div className="min-w-0 text-[13px]">
+                    <div className="truncate font-semibold text-ink">“{ce.message}”</div>
+                    <div className="truncate text-[12px] text-ink-3">
+                      by <b className="font-semibold text-ink-2">{who(cause.principals?.author)}</b>
+                      <KindTag k={cause.principals?.authorKind} />
+                      {cause.principals?.mergedBy && (
+                        <>
+                          {" "}
+                          · merged by <b className="font-semibold text-ink-2">{who(cause.principals.mergedBy)}</b>
+                          <KindTag k={cause.principals.mergedByKind} />
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+              <div className="mx-5 mt-4 overflow-hidden rounded-xl ring-1 ring-line">
+                <div className="flex items-center gap-2 border-b border-line bg-surface-2 px-3.5 py-2 text-[12px]">
+                  <GitPullRequestArrow size={13} className="text-ink-3" />
+                  <span className="mono text-ink-2">
+                    {ce ? `${ce.repository} / ${ce.path}` : `${cause.objectKind}/${cause.objectName}`}
+                  </span>
+                  <span className="ml-auto text-ink-4">
+                    {1 + att.relatedChanges.length} field{att.relatedChanges.length ? "s" : ""} changed
+                  </span>
+                </div>
+                <YamlDiff changes={[cause, ...att.relatedChanges]} />
+              </div>
+              {ce && (
+                <ChangeTimeline
+                  points={[
+                    { t: ce.committedAtMs, label: "Committed" },
+                    ...(ce.mergedAtMs ? [{ t: ce.mergedAtMs, label: "Merged" }] : []),
+                    ...(ce.syncedAtMs ? [{ t: ce.syncedAtMs, label: "Synced to mesh", tone: "warn" as const }] : []),
+                    ...(att.onsetMs ? [{ t: att.onsetMs, label: "Failures begin", tone: "crit" as const }] : []),
+                    { t: v.run.evaluationMs, label: "Detected", tone: "accent" as const },
+                  ]}
+                />
+              )}
+              {att.intent.hints.length > 0 && (
+                <div className="mx-5 mb-5 mt-1 flex gap-3 rounded-xl bg-warn-soft px-4 py-3 ring-1 ring-warn/25">
+                  <AlertTriangle size={16} className="mt-0.5 flex-none text-warn" />
+                  <div>
+                    <div className="text-[12.5px] font-semibold text-warn-ink">Intent reading: {att.intent.reading.replace("_", " ")}</div>
+                    <div className="mt-0.5 text-[12.5px] leading-relaxed text-ink-2">{att.intent.hints.join(" ")}</div>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* mechanism */}
+          {mech && (
+            <section className="card">
+              <div className="card-hd">
+                <div>
+                  <div className="eyebrow">Mechanism</div>
+                  <div className="card-title mt-1">{mech.label}</div>
+                </div>
+                <div className="flex gap-1">
+                  {mech.flags.map((f) => (
+                    <span key={f} className="mono rounded-md bg-warn-soft px-1.5 py-0.5 text-[11.5px] font-bold text-warn-ink">
+                      {f}
+                    </span>
+                  ))}
+                  {mech.statusCodes.map((c) => (
+                    <span key={c} className="mono rounded-md bg-crit-soft px-1.5 py-0.5 text-[11.5px] font-bold text-crit-ink">
+                      {c}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <p className="px-5 pt-2 text-[13px] leading-relaxed text-ink-2">{mech.signal}</p>
+              <ModeBar modes={att.modes} />
+              <div className="grid grid-cols-3 gap-3 px-5 pb-5 pt-4">
+                <Mini k="Who reports it" v={mech.caller ?? "—"} sub="the caller's sidecar" />
+                <Mini k="Constrained upstream" v={mech.upstream ?? "—"} sub={mech.segment === "all" ? "all traffic" : `${mech.segment} only`} />
+                <Mini
+                  k="Would a restart help?"
+                  v={mech.restartHelps ? "Possibly" : "No"}
+                  sub={mech.configuredLimit ? "a limit we configured, not a crash" : "the upstream is genuinely failing"}
+                  tone={mech.restartHelps ? undefined : "crit"}
+                />
+              </div>
+            </section>
+          )}
+
+          {/* evidence */}
+          <section className="card overflow-hidden">
+            <div className="card-hd pb-1">
+              <div>
+                <div className="eyebrow">Evidence</div>
+                <div className="card-title mt-1">Every claim points at a record you can open</div>
+              </div>
+              <span className="text-[12px] text-ink-3">
+                {att.evidence.metrics.length} metrics · {att.evidence.logs.length} logs · {att.evidence.spans.length} spans
+              </span>
+            </div>
+            <EvidenceTabs trace={v.trace} logs={v.evidenceLogs} metrics={v.evidenceMetrics} why={why} />
+          </section>
+
+          {/* ruled out + unknowns */}
+          {(att.ruledOut.length > 0 || att.unknowns.length > 0 || att.missingEvidence.length > 0) && (
+            <section className="card">
+              <div className="card-hd">
+                <div>
+                  <div className="eyebrow">Ruled out</div>
+                  <div className="card-title mt-1">What else it could have been, and why it isn&apos;t</div>
+                </div>
+              </div>
+              <ul className="px-5 pb-4 pt-2">
+                {att.ruledOut.map((r) => (
+                  <li key={r.alternative} className="flex gap-3 border-t border-line-2 py-3 first:border-0">
+                    <XCircle size={16} className="mt-0.5 flex-none text-ink-4" />
+                    <div>
+                      <div className="text-[13px] font-semibold text-ink-2 line-through decoration-ink-4/60">{r.alternative}</div>
+                      <div className="mt-0.5 text-[12.5px] leading-relaxed text-ink-3">{r.reason}</div>
+                    </div>
+                  </li>
+                ))}
+                {[...att.missingEvidence, ...att.unknowns].map((u) => (
+                  <li key={u} className="flex gap-3 border-t border-line-2 py-3 first:border-0">
+                    <CircleSlash size={16} className="mt-0.5 flex-none text-warn" />
+                    <div className="text-[12.5px] leading-relaxed text-ink-2">{u}</div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {/* blast radius */}
+          <section className="card">
+            <div className="card-hd">
+              <div>
+                <div className="eyebrow">Blast radius</div>
+                <div className="card-title mt-1">Who felt it, and what was only internal noise</div>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-6 px-5 pb-5 pt-3">
+              <div>
+                <div className="label">Routes, by user-visible failures</div>
+                <div className="mt-2 flex flex-col gap-2.5">
+                  {v.routes.slice(0, 6).map((r) => {
+                    const rate = r.total ? r.bad / r.total : 0;
+                    const max = Math.max(...v.routes.map((x) => (x.total ? x.bad / x.total : 0)), 0.0001);
+                    return (
+                      <div key={r.route}>
+                        <div className="flex items-center justify-between text-[12.5px]">
+                          <span className="mono truncate text-ink-2">{r.route}</span>
+                          <span className="num font-semibold text-ink">{pctSmart(rate)}</span>
+                        </div>
+                        <div className="mt-1 h-1.5 rounded-full bg-surface-3">
+                          <div className={`h-full rounded-full ${rate > e.allowedErrorRate ? "bg-crit" : "bg-accent"}`} style={{ width: `${(rate / max) * 100}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="mt-4 grid grid-cols-2 gap-2">
+                  <Mini k="Attempts per failed request" v={v.blast.amplification.attemptsPerFailedRequest?.toFixed(2) ?? "1.00"} />
+                  <Mini k="Load amplification" v={`×${v.blast.amplification.loadAmplification.toFixed(3)}`} />
+                </div>
+              </div>
+              <div>
+                <div className="label">Services</div>
+                <div className="mt-2 flex flex-col gap-2">
+                  {v.blast.affectedServices.map((a) => (
+                    <div key={a.service} className="rounded-xl px-3 py-2.5 ring-1 ring-line">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[13px] font-semibold text-ink">{a.service}</span>
+                        <span className={`pill ${a.role === "cause" ? "pill-crit" : a.role === "constrained" ? "pill-warn" : a.role === "symptom" ? "pill-info" : "pill-mute"}`}>
+                          {a.role}
+                        </span>
+                      </div>
+                      <div className="mt-1 text-[12px] leading-snug text-ink-3">{a.reason}</div>
+                    </div>
+                  ))}
+                  {v.blast.excludedServices.map((x) => (
+                    <div key={x.service} className="rounded-xl border border-dashed border-line-strong px-3 py-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[13px] font-medium text-ink-3">{x.service}</span>
+                        <span className="pill pill-mute">not affected</span>
+                      </div>
+                      <div className="mt-1 text-[12px] leading-snug text-ink-4">{x.reason}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div className="border-t border-line px-5 py-3 text-[12.5px] text-ink-2">
+              <b className="font-semibold text-ink">{v.severity.severity}</b> — {v.severity.reason}
+            </div>
+          </section>
+        </div>
+
+        {/* ================================================ decision rail */}
+        <aside className="col-span-5 min-w-0">
+          <div className="sticky top-[72px] flex flex-col gap-4">
+            <section className="card overflow-hidden">
+              <div className="border-b border-line bg-surface-2 px-5 py-3.5">
+                <div className="eyebrow">Recommended plan</div>
+                <div className="mt-1 text-[14px] font-semibold tracking-[-0.01em] text-ink">Least invasive first. Never restart the victim.</div>
+              </div>
+              {v.plan && v.plan.actions.length ? (
+                <PlanPanel actions={v.plan.actions} gates={v.gates} autonomy={v.autonomy} scenario={v.run.scenarioId} />
+              ) : (
+                <div className="px-5 py-6 text-[13px] leading-relaxed text-ink-3">
+                  No plan yet: the cause is not established. A human reviews the evidence gaps first.
+                </div>
+              )}
+            </section>
+            {v.plan?.notes.length ? (
+              <div className="rounded-xl bg-surface-2 px-4 py-3 text-[12px] leading-relaxed text-ink-3 ring-1 ring-line">
+                {v.plan.notes.map((n) => (
+                  <p key={n} className="[&+p]:mt-1.5">
+                    {n}
+                  </p>
+                ))}
+              </div>
+            ) : null}
+            <Link href={`/?s=${v.run.scenarioId}`} className="link flex items-center gap-1.5 px-1 text-[12.5px]">
+              <RefreshCw size={13} /> Back to edge health
+            </Link>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- */
+
+function Key({ k, v, sub, tone, small }: { k: string; v: string; sub?: string; tone?: "crit"; small?: boolean }) {
+  return (
+    <div className="min-w-0 px-4 py-3.5">
+      <div className="label">{k}</div>
+      <div className={`num mt-1 font-semibold tracking-[-0.02em] ${small ? "text-[16px]" : "text-[21px]"} ${tone === "crit" ? "text-crit" : "text-ink"}`}>{v}</div>
+      {sub && <div className="mt-0.5 truncate text-[11.5px] text-ink-3">{sub}</div>}
+    </div>
+  );
+}
+
+function Mini({ k, v, sub, tone }: { k: string; v: string; sub?: string; tone?: "crit" }) {
+  return (
+    <div className="rounded-xl bg-surface-2 px-3 py-2.5 ring-1 ring-line-2">
+      <div className="text-[11px] font-medium text-ink-3">{k}</div>
+      <div className={`mt-0.5 truncate text-[13.5px] font-semibold ${tone === "crit" ? "text-crit-ink" : "text-ink"}`}>{v}</div>
+      {sub && <div className="mt-0.5 truncate text-[11.5px] text-ink-4">{sub}</div>}
+    </div>
+  );
+}
+
+function Avatar({ email }: { email?: string }) {
+  return (
+    <span className="grid h-9 w-9 flex-none place-items-center rounded-full bg-[conic-gradient(from_140deg,#13955f,#a8e6b9,#f3d27a,#13955f)] p-[2px]">
+      <span className="grid h-full w-full place-items-center rounded-full bg-surface text-[11.5px] font-bold text-ink">{email ? initials(email) : <User size={14} />}</span>
+    </span>
+  );
+}
+
+function KindTag({ k }: { k?: string }) {
+  if (!k) return null;
+  const tone = k === "human" ? "bg-info-soft text-info" : k === "bot" ? "bg-violet/10 text-violet" : "bg-surface-3 text-ink-3";
+  return <span className={`ml-1.5 rounded px-1 py-[1px] text-[10.5px] font-semibold ${tone}`}>{k.replace("_", " ")}</span>;
+}
+
+function YamlDiff({ changes }: { changes: { field: string; previousValue: string; currentValue: string }[] }) {
+  type L = { kind: "ctx" | "del" | "add"; indent: number; text: string };
+  const lines: L[] = [];
+  const opened: string[] = [];
+  for (const c of changes) {
+    const segs = c.field.split(".");
+    const leaf = segs.pop()!;
+    let common = 0;
+    while (common < segs.length && opened[common] === segs[common]) common++;
+    opened.length = common;
+    for (let i = common; i < segs.length; i++) {
+      lines.push({ kind: "ctx", indent: i, text: `${segs[i]}:` });
+      opened.push(segs[i]);
+    }
+    lines.push({ kind: "del", indent: segs.length, text: `${leaf}: ${c.previousValue}` });
+    lines.push({ kind: "add", indent: segs.length, text: `${leaf}: ${c.currentValue}` });
+  }
+  let n = 10;
+  return (
+    <div className="diff py-1.5">
+      {lines.map((l, i) => {
+        const num = l.kind === "add" ? "" : String(++n);
+        const [k, ...rest] = l.text.split(": ");
+        return (
+          <div key={i} className={`ln ${l.kind === "ctx" ? "" : l.kind}`}>
+            <span>{num}</span>
+            <span>{l.kind === "del" ? "−" : l.kind === "add" ? "+" : ""}</span>
+            <span style={{ paddingLeft: l.indent * 14 }}>
+              <span className="tok-k">{k}</span>
+              {rest.length > 0 && (
+                <>
+                  <span className="tok-k">: </span>
+                  <span className="tok-v">{rest.join(": ")}</span>
+                </>
+              )}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ChangeTimeline({ points }: { points: { t: number; label: string; tone?: "warn" | "crit" | "accent" }[] }) {
+  const t0 = points[0].t;
+  void t0;
+  return (
+    <div className="px-5 pb-6 pt-8">
+      <div className="relative mx-2 h-[54px]">
+        <div className="absolute left-0 right-0 top-[7px] h-[2px] rounded-full bg-gradient-to-r from-line-strong via-warn/60 to-crit/70" />
+        {points.slice(1).map((p, i) => (
+          <span
+            key={p.label}
+            className="num absolute top-[-14px] -translate-x-1/2 rounded-full bg-surface px-1.5 text-[10.5px] font-semibold text-ink-3 ring-1 ring-line"
+            style={{ left: `${((i + 0.5) / Math.max(1, points.length - 1)) * 100}%` }}
+          >
+            +{minutes((p.t - points[i].t) / 60_000)}
+          </span>
+        ))}
+        {points.map((p, i) => {
+          const left = (i / Math.max(1, points.length - 1)) * 100;
+          const c = p.tone === "crit" ? "border-crit" : p.tone === "warn" ? "border-warn" : p.tone === "accent" ? "border-accent" : "border-ink-3";
+          const align = i === 0 ? "items-start" : i === points.length - 1 ? "items-end" : "items-center";
+          const shift = i === 0 ? "translate-x-0" : i === points.length - 1 ? "-translate-x-full" : "-translate-x-1/2";
+          return (
+            <div key={p.label} className={`absolute top-0 flex flex-col ${align} ${shift}`} style={{ left: `${left}%` }}>
+              <span className={`h-4 w-4 rounded-full border-[3px] bg-surface ${c}`} />
+              <span className="mt-1.5 whitespace-nowrap text-[12px] font-semibold text-ink">{p.label}</span>
+              <span className="num whitespace-nowrap text-[11px] text-ink-3">
+                {hhmmss(p.t)}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function ModeBar({ modes }: { modes: { mode: string; label: string; attempts: number }[] }) {
+  const total = modes.reduce((s, m) => s + m.attempts, 0) || 1;
+  const colors = ["bg-crit", "bg-warn", "bg-info", "bg-violet", "bg-ink-3"];
+  return (
+    <div className="px-5 pt-4">
+      <div className="flex h-2.5 overflow-hidden rounded-full bg-surface-3">
+        {modes.map((m, i) => (
+          <div key={m.mode} className={`${colors[i % colors.length]} h-full`} style={{ width: `${(m.attempts / total) * 100}%` }} title={`${m.label}: ${m.attempts}`} />
+        ))}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+        {modes.map((m, i) => (
+          <span key={m.mode} className="flex items-center gap-1.5 text-[12px] text-ink-2">
+            <span className={`h-2 w-2 rounded-sm ${colors[i % colors.length]}`} />
+            {m.label}
+            <span className="num text-ink-3">{int(m.attempts)}</span>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function IncidentSkeleton() {
+  return (
+    <div>
+      <section className="border-b border-line">
+        <div className="mx-auto max-w-[1120px] px-8 pb-7 pt-7">
+          <div className="skeleton h-4 w-40" />
+          <div className="skeleton mt-6 h-9 w-[820px]" />
+          <div className="skeleton mt-3 h-9 w-[540px]" />
+          <div className="skeleton mt-8 h-[78px] w-full !rounded-2xl" />
+        </div>
+      </section>
+      <div className="mx-auto grid max-w-[1120px] grid-cols-12 gap-6 px-8 pt-7">
+        <div className="col-span-8 flex flex-col gap-6">
+          <div className="skeleton h-[360px] !rounded-2xl" />
+          <div className="skeleton h-[240px] !rounded-2xl" />
+        </div>
+        <div className="skeleton col-span-4 h-[520px] !rounded-2xl" />
+      </div>
+    </div>
+  );
+}

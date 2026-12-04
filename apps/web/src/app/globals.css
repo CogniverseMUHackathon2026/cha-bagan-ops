@@ -1,26 +1,498 @@
 @import "tailwindcss";
 
+/* ------------------------------------------------------------------
+   Cha-Bagan Ops — design tokens
+   Ink is a green-black (not navy); the accent is a deep tea green.
+   The signature gradient runs tea field → young leaf → tea liquor → dawn.
+------------------------------------------------------------------- */
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light;
+  --canvas: #f4f7f5;
+  --surface: #ffffff;
+  --surface-2: #f8faf9;
+  --surface-3: #eef3f0;
+  --sunken: #f1f5f3;
+  --ink: #0a2018;
+  --ink-2: #3c5449;
+  --ink-3: #6a8077;
+  --ink-4: #98aaa2;
+  --line: #e1e9e4;
+  --line-2: #edf2ef;
+  --line-strong: #cfdcd5;
+
+  --accent: #0a7a54;
+  --accent-strong: #065e40;
+  --accent-ink: #075d40;
+  --accent-soft: #e3f3eb;
+  --accent-soft-2: #f0f8f4;
+  --leaf: #2fbf7e;
+
+  --crit: #d9324a;
+  --crit-ink: #b0213a;
+  --crit-soft: #fdecef;
+  --warn: #c27a12;
+  --warn-ink: #9a5f08;
+  --warn-soft: #fdf3e1;
+  --info: #2f6fd6;
+  --info-soft: #e9f0fc;
+  --violet: #6b4fd8;
+
+  --chart-raw: #97a9a0;
+  --chart-grid: #e6ede9;
+
+  --shadow-sm: 0 1px 1px rgb(10 32 24 / 0.04), 0 1px 2px rgb(10 32 24 / 0.06);
+  --shadow-card: 0 1px 1px rgb(10 32 24 / 0.03), 0 2px 4px -1px rgb(10 32 24 / 0.05), 0 0 0 1px rgb(10 32 24 / 0.06);
+  --shadow-float: 0 50px 100px -20px rgb(6 40 28 / 0.22), 0 30px 60px -30px rgb(0 0 0 / 0.28),
+    0 0 0 1px rgb(10 32 24 / 0.05);
+  --shadow-pop: 0 18px 40px -12px rgb(6 40 28 / 0.25), 0 0 0 1px rgb(10 32 24 / 0.08);
+
+  --terrace: linear-gradient(100deg, #04301f 0%, #08603f 18%, #13955f 34%, #4cc98a 48%, #a8e6b9 58%, #f3d27a 72%, #f2a45a 86%, #e9744e 100%);
+  --terrace-soft: linear-gradient(100deg, #e3f3eb 0%, #f0f8f4 45%, #fdf3e1 100%);
+  --ring: 0 0 0 3px rgb(10 122 84 / 0.28);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #060f0b;
+  --surface: #0b1712;
+  --surface-2: #0e1c16;
+  --surface-3: #13241d;
+  --sunken: #08130e;
+  --ink: #e4efe9;
+  --ink-2: #a8bcb2;
+  --ink-3: #76908a;
+  --ink-4: #4f665d;
+  --line: #1a2c24;
+  --line-2: #14241d;
+  --line-strong: #25392f;
+
+  --accent: #3dd391;
+  --accent-strong: #5fe0a5;
+  --accent-ink: #6fe6ae;
+  --accent-soft: rgb(61 211 145 / 0.12);
+  --accent-soft-2: rgb(61 211 145 / 0.06);
+  --leaf: #3dd391;
+
+  --crit: #ff5d6c;
+  --crit-ink: #ff8a95;
+  --crit-soft: rgb(255 93 108 / 0.12);
+  --warn: #f2b544;
+  --warn-ink: #f6c96f;
+  --warn-soft: rgb(242 181 68 / 0.12);
+  --info: #6ea2ff;
+  --info-soft: rgb(110 162 255 / 0.12);
+  --violet: #a08bff;
+
+  --chart-raw: #5d7369;
+  --chart-grid: #16271f;
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-card: 0 0 0 1px rgb(255 255 255 / 0.045), 0 2px 6px -2px rgb(0 0 0 / 0.5);
+  --shadow-float: 0 50px 100px -20px rgb(0 0 0 / 0.7), 0 30px 60px -30px rgb(0 0 0 / 0.6),
+    0 0 0 1px rgb(255 255 255 / 0.07);
+  --shadow-pop: 0 18px 40px -12px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.08);
+  --terrace-soft: linear-gradient(100deg, rgb(61 211 145 / 0.1) 0%, rgb(61 211 145 / 0.03) 45%, rgb(242 181 68 / 0.08) 100%);
+  --ring: 0 0 0 3px rgb(61 211 145 / 0.35);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-sunken: var(--sunken);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-ink-4: var(--ink-4);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-soft-2: var(--accent-soft-2);
+  --color-leaf: var(--leaf);
+  --color-crit: var(--crit);
+  --color-crit-ink: var(--crit-ink);
+  --color-crit-soft: var(--crit-soft);
+  --color-warn: var(--warn);
+  --color-warn-ink: var(--warn-ink);
+  --color-warn-soft: var(--warn-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-violet: var(--violet);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, "SFMono-Regular", monospace;
+  --shadow-card: var(--shadow-card);
+  --shadow-float: var(--shadow-float);
+  --shadow-pop: var(--shadow-pop);
+  --shadow-xs: var(--shadow-sm);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+/* ---------------- base ---------------- */
+html {
+  background: var(--canvas);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+body {
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  font-feature-settings: "ss01", "cv11";
+}
+::selection {
+  background: color-mix(in oklab, var(--accent) 22%, transparent);
+}
+:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+  border-radius: 6px;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum", "zero";
+}
+.mono {
+  font-family: var(--font-mono);
+  font-feature-settings: "zero";
+}
+
+/* Display type: tight, confident, two-tone like an editorial deck. */
+.display {
+  font-weight: 600;
+  letter-spacing: -0.034em;
+  line-height: 1.04;
+  text-wrap: balance;
+}
+.display .muted {
+  color: var(--ink-3);
+}
+.eyebrow {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--accent-ink);
+}
+.label {
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--ink-3);
+}
+
+/* ---------------- surfaces ---------------- */
+.card {
+  background: var(--surface);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+}
+.card-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px 0;
+}
+.card-title {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.card-sub {
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+.hairline {
+  border-color: var(--line);
+}
+
+/* Dashed vertical guides behind the page, Stripe-style structure made our own. */
+.guides {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: linear-gradient(to right, var(--line) 1px, transparent 1px);
+  background-size: calc((100% - 1px) / 4) 100%;
+  mask-image: repeating-linear-gradient(to bottom, #000 0 4px, transparent 4px 8px);
+  opacity: 0.85;
+}
+
+/* ---------------- badges ---------------- */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  white-space: nowrap;
+}
+.pill-crit {
+  background: var(--crit-soft);
+  color: var(--crit-ink);
+}
+.pill-warn {
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+}
+.pill-ok {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.pill-info {
+  background: var(--info-soft);
+  color: var(--info);
+}
+.pill-mute {
+  background: var(--surface-3);
+  color: var(--ink-2);
+}
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: currentColor;
+  flex: none;
+}
+.dot-live {
+  position: relative;
+}
+.dot-live::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 99px;
+  background: currentColor;
+  opacity: 0.35;
+  animation: ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+@keyframes ping {
+  75%,
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* ---------------- buttons ---------------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  transition:
+    background 160ms ease,
+    box-shadow 160ms ease,
+    transform 160ms ease,
+    color 160ms ease;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.btn:active {
+  transform: translateY(0.5px);
+}
+.btn-primary {
+  background: var(--accent);
+  color: #fff;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.16),
+    0 1px 2px rgb(6 60 40 / 0.3),
+    0 0 0 1px color-mix(in oklab, var(--accent) 80%, black);
+}
+[data-theme="dark"] .btn-primary {
+  color: #03140d;
+}
+.btn-primary:hover {
+  background: var(--accent-strong);
+}
+.btn-ghost {
+  color: var(--ink-2);
+}
+.btn-ghost:hover {
+  background: var(--surface-3);
+  color: var(--ink);
+}
+.btn-outline {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow:
+    0 0 0 1px var(--line-strong),
+    var(--shadow-sm);
+}
+.btn-outline:hover {
+  background: var(--surface-2);
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.link {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.link:hover {
+  color: var(--accent-strong);
+}
+
+/* ---------------- segmented control ---------------- */
+.seg {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 10px;
+  background: var(--surface-3);
+}
+.seg > * {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-3);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition:
+    background 160ms,
+    color 160ms,
+    box-shadow 160ms;
+}
+.seg > *:hover {
+  color: var(--ink);
+}
+.seg > [data-on="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-card);
+}
+
+/* ---------------- signature: the terrace band ---------------- */
+.terrace {
+  background: var(--terrace);
+}
+.kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  color: var(--ink-3);
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--line-strong),
+    0 1px 0 var(--line-strong);
+}
+
+/* ---------------- motion ---------------- */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rise {
+  animation: rise 520ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+@keyframes flow {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+.flow {
+  stroke-dasharray: 4 8;
+  animation: flow 900ms linear infinite;
+}
+@keyframes shimmer {
+  0% {
+    background-position: -400px 0;
+  }
+  100% {
+    background-position: 400px 0;
+  }
+}
+.skeleton {
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--surface-3) 0, var(--line-2) 50%, var(--surface-3) 100%);
+  background-size: 800px 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* ---------------- code / diff ---------------- */
+.diff {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.75;
+}
+.diff .ln {
+  display: grid;
+  grid-template-columns: 34px 18px 1fr;
+  padding-right: 12px;
+}
+.diff .ln > :first-child {
+  color: var(--ink-4);
+  text-align: right;
+  padding-right: 8px;
+  user-select: none;
+}
+.diff .del {
+  background: var(--crit-soft);
+}
+.diff .del > :nth-child(2) {
+  color: var(--crit);
+}
+.diff .add {
+  background: var(--accent-soft);
+}
+.diff .add > :nth-child(2) {
+  color: var(--accent);
+}
+.diff .tok-k {
+  color: var(--ink-2);
+}
+.diff .tok-v {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
 }

@@ -1,0 +1,274 @@
+// One view model per stored run, for the console UI. Everything here is computed from stored
+// observations + the current config through the pure core: nothing is hard-coded per scenario.
+
+import {
+  actionDigest,
+  assignSeverity,
+  attribute,
+  classify,
+  factsFromRawContext,
+  measureBlastRadius,
+  proposePlan,
+  resolveRules,
+  runSafetyChain,
+  safetyPolicyFrom,
+  sloPolicyFor,
+  type AttributionResult,
+  type AutonomyLevel,
+  type BlastRadius,
+  type ConfigRevision,
+  type FailureMechanism,
+  type GateDecision,
+  type LogLine,
+  type MetricSample,
+  type RemediationPlan,
+  type ScenarioRun,
+  type SeverityDecision,
+  type TraceSpan,
+} from "@ops/core";
+import type { Ctx } from "./context";
+import { computeHealth, type HealthView } from "./health";
+import { playScenario, readFixtureIndex } from "./scenarios";
+
+export interface SeriesPoint {
+  t: number;
+  rawTotal: number;
+  rawBad: number;
+  userTotal: number;
+  userBad: number;
+}
+
+export interface ScenarioTab {
+  id: string;
+  title: string;
+  runId: string | null;
+}
+
+export interface RunView {
+  scenarios: ScenarioTab[];
+  run: ScenarioRun;
+  health: HealthView;
+  bucketMs: number;
+  series: SeriesPoint[];
+  attribution: AttributionResult;
+  blast: BlastRadius;
+  severity: SeverityDecision;
+  plan: RemediationPlan | null;
+  gates: { actionId: string; decision: GateDecision }[];
+  autonomy: AutonomyLevel;
+  revisions: ConfigRevision[];
+  trace: { traceId: string; spans: TraceSpan[]; orphanIds: string[] } | null;
+  evidenceLogs: LogLine[];
+  evidenceMetrics: MetricSample[];
+  routes: { route: string; total: number; bad: number }[];
+  context: Record<string, unknown>;
+}
+
+const g = globalThis as unknown as { __opsPlaying?: Map<string, Promise<unknown>> };
+
+/** Latest run for a scenario; replays the fixture once when the scenario was never played. */
+async function resolveRun(ctx: Ctx, scenarioId: string): Promise<ScenarioRun | null> {
+  const runs = await ctx.scenarios.listRuns(200);
+  const hit = runs.find((r) => r.scenarioId === scenarioId);
+  if (hit) return hit;
+  g.__opsPlaying ??= new Map();
+  let p = g.__opsPlaying.get(scenarioId);
+  if (!p) {
+    p = playScenario(ctx, scenarioId, "console").finally(() => g.__opsPlaying?.delete(scenarioId));
+    g.__opsPlaying.set(scenarioId, p);
+  }
+  const res = (await p) as Awaited<ReturnType<typeof playScenario>>;
+  return res.ok ? res.run : null;
+}
+
+function mechanismFor(att: AttributionResult): FailureMechanism {
+  const m = att.mechanism;
+  if (!m) return "unknown";
+  if (m.segment === "canary") return "canary";
+  if (m.segment === "pod") return "pod_crash";
+  switch (m.mode) {
+    case "pool_overflow":
+      return "pool_overflow";
+    case "host_ejection":
+      return "host_ejection";
+    case "deadline_exceeded":
+      return "deadline";
+    case "upstream_error":
+      return "upstream_error";
+    case "rate_limited":
+      return "rate_limited";
+    default:
+      return "unknown";
+  }
+}
+
+export async function buildRunView(ctx: Ctx, scenarioId: string, autonomy: AutonomyLevel = "L2"): Promise<RunView | null> {
+  const index = readFixtureIndex();
+  const run = await resolveRun(ctx, scenarioId);
+  if (!run) return null;
+
+  const [health, requests, metrics, logs, spans, revisions, { config }, runs] = await Promise.all([
+    computeHealth(ctx, run),
+    ctx.observations.requests(run.id),
+    ctx.observations.metrics(run.id),
+    ctx.observations.queryLogs(run.id),
+    ctx.observations.querySpans(run.id),
+    ctx.observations.listChanges(run.id),
+    ctx.config.current(),
+    ctx.scenarios.listRuns(200),
+  ]);
+
+  const policy = sloPolicyFor(config, "payments-api");
+  const directory = new Map(config.services.map((s) => [s.id, s]));
+
+  // 10-second buckets: what a dashboard counts (every attempt) vs what users felt.
+  const bucketMs = 10_000;
+  const n = Math.max(1, Math.ceil((run.windowEndMs - run.windowStartMs) / bucketMs));
+  const series: SeriesPoint[] = Array.from({ length: n }, (_, i) => ({
+    t: run.windowStartMs + i * bucketMs,
+    rawTotal: 0,
+    rawBad: 0,
+    userTotal: 0,
+    userBad: 0,
+  }));
+  const slot = (ts: number) => Math.min(n - 1, Math.max(0, Math.floor((ts - run.windowStartMs) / bucketMs)));
+  const edgeRows = requests.filter((r) => directory.get(r.service)?.edgePath !== false);
+  for (const r of edgeRows) {
+    const p = series[slot(r.tsMs)];
+    p.rawTotal++;
+    if (r.outcome === "error") p.rawBad++;
+  }
+  const kept = classify(requests, resolveRules(policy.exclusions), { services: directory }).kept;
+  const routeMap = new Map<string, { route: string; total: number; bad: number }>();
+  for (const k of kept) {
+    const p = series[slot(k.tsMs)];
+    p.userTotal++;
+    if (k.outcome === "error") p.userBad++;
+    const rt = routeMap.get(k.route) ?? { route: k.route, total: 0, bad: 0 };
+    rt.total++;
+    if (k.outcome === "error") rt.bad++;
+    routeMap.set(k.route, rt);
+  }
+
+  const facts = factsFromRawContext(run.context);
+  const attribution = attribute({
+    requests,
+    metrics,
+    logs,
+    spans,
+    revisions,
+    facts,
+    services: config.services,
+    dependencies: config.dependencies,
+    safety: config.safety,
+    evaluationMs: run.evaluationMs,
+  });
+  const blast = measureBlastRadius({
+    requests,
+    metrics,
+    services: config.services,
+    dependencies: config.dependencies,
+    policy,
+    facts,
+    attribution,
+  });
+  const severity = assignSeverity({ slo: health.edge, blast, attribution });
+
+  // Plan + safety gate for each proposed action, at the chosen autonomy level.
+  let plan: RemediationPlan | null = null;
+  const gates: RunView["gates"] = [];
+  if (attribution.kind === "attributed" || attribution.kind === "external") {
+    const cause = attribution.cause;
+    const rev =
+      cause?.changeEvent.kind === "revision"
+        ? (revisions.find((r) => r.id === (cause.changeEvent as { revisionId: string }).revisionId) ?? null)
+        : null;
+    let k = 0;
+    plan = proposePlan({
+      incidentId: `INC-${run.scenarioId}`,
+      planId: `PLAN-${run.scenarioId}`,
+      mechanism: mechanismFor(attribution),
+      failingService: attribution.mechanism?.caller ?? "payments-api",
+      constrainedService: attribution.mechanism?.upstream ?? attribution.externalUpstream ?? undefined,
+      attribution: cause
+        ? {
+            objectKind: cause.objectKind,
+            objectName: cause.objectName,
+            field: cause.field,
+            previousValue: cause.previousValue,
+            currentValue: cause.currentValue,
+            changeEvent: cause.changeEvent.kind === "revision" ? cause.changeEvent.commitSha : cause.changeEvent.description,
+            revisionId: cause.changeEvent.kind === "revision" ? cause.changeEvent.revisionId : undefined,
+          }
+        : null,
+      revision: rev,
+      pod: attribution.mechanism?.pod ?? undefined,
+      canaryRollout: cause?.objectKind === "Rollout" ? cause.objectName : undefined,
+      newActionId: () => `ACT-${String(++k).padStart(3, "0")}`,
+    });
+    const safety = safetyPolicyFrom(config);
+    const gitops = facts.gitops
+      ? {
+          controller: facts.gitops.controller,
+          repository: facts.gitops.repository,
+          selfHeal: facts.gitops.selfHeal,
+          managedPaths: facts.gitops.managedPaths,
+          reconcileIntervalSeconds: facts.gitops.reconcileIntervalSeconds,
+          syncWindow: facts.gitops.syncWindow ? { open: false, reason: facts.gitops.syncWindow } : null,
+        }
+      : null;
+    for (const action of plan.actions) {
+      const target = action.revertsRevisionId ? revisions.find((r) => r.id === action.revertsRevisionId) : (rev ?? undefined);
+      gates.push({
+        actionId: action.id,
+        decision: runSafetyChain({
+          action,
+          argsDigest: actionDigest(action),
+          targetRevision: target ?? undefined,
+          changeRecords: facts.changeRecords.map((c) => ({ id: c.id, type: c.type, status: c.status, openedBy: c.openedBy })),
+          gitops,
+          autonomy,
+          killSwitch: false,
+          nowMs: run.evaluationMs,
+          policy: safety,
+        }),
+      });
+    }
+  }
+
+  // A trace that shows the failure: prefer one holding an orphan CLIENT span.
+  const orphanIds = attribution.evidence.orphanClientSpans;
+  const pick =
+    spans.find((s) => orphanIds.includes(s.id)) ??
+    spans.find((s) => (s.statusCode ?? 0) >= 500) ??
+    spans[0];
+  const trace = pick
+    ? { traceId: pick.traceId, spans: spans.filter((s) => s.traceId === pick.traceId), orphanIds }
+    : null;
+
+  const logIds = new Set(attribution.evidence.logs.map((e) => e.id));
+  const metIds = new Set(attribution.evidence.metrics.map((e) => e.id));
+
+  const latest = new Map<string, string>();
+  for (const r of runs) if (!latest.has(r.scenarioId)) latest.set(r.scenarioId, r.id);
+
+  return {
+    scenarios: index.scenarios.map((s) => ({ id: s.id, title: s.title, runId: latest.get(s.id) ?? null })),
+    run,
+    health,
+    bucketMs,
+    series,
+    attribution,
+    blast,
+    severity,
+    plan,
+    gates,
+    autonomy,
+    revisions,
+    trace,
+    evidenceLogs: logs.filter((l) => logIds.has(l.id)),
+    evidenceMetrics: metrics.filter((m) => metIds.has(m.id)),
+    routes: [...routeMap.values()].sort((a, b) => b.bad - a.bad),
+    context: run.context,
+  };
+}
