@@ -46,7 +46,9 @@ Database migrations run automatically on the first request.
 
 | What | URL |
 |---|---|
-| Console (Overview, Incidents, SLO policy, Changes, Topology, Agent, Audit log) | http://localhost:3000 (pages take `?s=A` … `?s=H`) |
+| Console (Overview, Incidents, SLO policy, Changes, Topology, Agent, Reliability, Audit log) | http://localhost:3000 (pages take `?s=A` … `?s=R`; `/incidents/A` opens the incident of the newest run of A) |
+| Reliability workspace (R8 72-hour SLO, retry storm M, gray failure N, alert storm O, review and calibration R14) | http://localhost:3000/reliability (`?tab=storm`, `gray`, `alerts`, `review`) |
+| Autonomy and kill switch (real server state) | `GET /api/settings`; change with `PUT /api/settings` or the console |
 | Health, readiness, platform metrics | `/api/livez`, `/api/readyz`, `/api/metrics` |
 | Grafana dashboard | http://localhost:3300/d/cha-bagan-ops |
 | Prometheus alerts | http://localhost:9090/alerts |
@@ -85,6 +87,8 @@ All variables live in one `.env` at the repo root. The web app and the worker bo
 | `GIT_SIM_CI_DELAY_MS` | `0` | Delay simulated CI so the worker finishes the Git saga |
 | `GIT_SIM_CI_FAIL` | unset | `1` makes simulated CI fail, so you can watch the saga compensate |
 | `WORKER_POLL_MS`, `WORKER_BATCH`, `WORKER_ID` | `1000`, `25`, host-pid | Worker tuning |
+| `APPROVAL_TIMEOUT_MS` | unset (15 min from the safety policy) | The worker escalates an approval left undecided this long. It never auto-approves. |
+| `APPROVAL_SWEEP_MS` | `15000` | How often the worker looks for timed-out approvals; `0` turns the sweep off |
 
 To swap an adapter live, change `REASONING_ADAPTER` (for example `gemini` → `deepseek` or `rules`) or `TELEMETRY_ADAPTER`, restart, and run the same incident again. Nothing else changes.
 
@@ -92,23 +96,34 @@ To swap an adapter live, change `REASONING_ADAPTER` (for example `gemini` → `d
 
 ```bash
 pnpm typecheck                # every package
-pnpm check                    # behaviour checks: attribution A–H, safety gate + lifecycle, agent (Q, R),
-                              #   R8 72 h SLO evaluation, advanced scenarios I–R + R14 calibration
-pnpm check:api                # HTTP end-to-end against the running server (BASE_URL=http://localhost:8088 for nginx)
-pnpm test                     # vitest: architecture, core, agent, contracts, replay, chaos
+pnpm check                    # behaviour checks, fixtures only (no server needed): attribution A–H,
+                              #   safety gate + lifecycle, agent (Q, R), R8 72 h SLO, advanced I–R + R14
+                              #   calibration, R10/R11 variants, attribution from the Appendix A columns alone
+pnpm test                     # vitest (see the table below)
 pnpm slo:report               # print the SLI / burn report for each scenario
+
+# These three need `pnpm dev` (and `pnpm worker`) running. They write to the demo database.
+pnpm check:api                # HTTP end-to-end: whole lifecycle, idempotency, roles, corrections, leases
+pnpm check:api-security       # 95 checks: body parsing, directory roles, validated claims, field allow-lists, limits
+pnpm check:replay             # replays scenarios I–R through the API and compares each attribution with the core's
 ```
 
-`pnpm check:api` opens about 20 test incidents in the demo database. Run the demo reset in [`docs/demo-script.md`](docs/demo-script.md) afterwards.
+`BASE_URL=http://localhost:8088` points the three API checks at nginx instead of :3000.
 
-`pnpm test` runs every file in `tests/`. The Postgres-backed tests use a separate database (`chabagan_test`), so test runs never show up in the demo. If Postgres is down, those tests are skipped with the reason printed. Live Gemini and DeepSeek contract runs are opt-in: `RUN_LIVE_LLM=1 pnpm test` with real keys in the environment.
+The API checks open many incidents, replay scenarios and change settings (they should leave autonomy at L2 with the kill switch off). Run them before the demo reset in [`docs/demo-script.md`](docs/demo-script.md), never during the demo, and check `curl -s localhost:3000/api/settings` afterwards.
+
+`pnpm check` runs seven scripts: `check-attribution`, `check-safety`, `check-agent`, `check-r8`, `check-advanced`, `check-variants`, `check-spec-columns`. Fixture generators: `pnpm fixtures` (A–H), `pnpm fixtures:advanced` (I–R and the 72 h data), `pnpm fixtures:variants` (R10/R11 variants).
+
+`pnpm test` runs every file in `tests/`. The Postgres-backed tests use a separate database (`chabagan_test`), so test runs never show up in the demo. If Postgres is down, those tests are skipped with the reason printed. Opt-in runs: `RUN_LIVE_LLM=1` (live Gemini and DeepSeek, real keys needed) and `LIVE_TELEMETRY_RUN=<run>` (live Prometheus/Loki/Tempo contract against a replayed run).
 
 | Folder | What it proves |
 |---|---|
 | `tests/architecture` | The core imports no adapter, framework, driver or ambient I/O. The build fails otherwise. |
-| `tests/core` | SLI and burn ladder numbers, each safety guard, every lifecycle transition, ladder and saga |
+| `tests/core` | SLI and burn ladder numbers, each safety guard, every lifecycle transition, ladder and saga, severity, the IncidentCommand bus, the stage pipeline (equal to the app's analysis for A–H), the R10/R11 variants, the Appendix A column-only attribution |
 | `tests/agent` | Every guardrail by name; each scenario R fault caught by the right one |
-| `tests/contracts` | One suite per port, run against every adapter (fixture, Postgres, rules/fault/Gemini/DeepSeek, simulated cluster, Git PR, outbox, operator corrections, idempotency lease) |
+| `tests/contracts` | One suite per port, run against every adapter: telemetry, the four change sources, reasoning (rules/fault/Gemini/DeepSeek), stores, simulated cluster, Git PR, outbox, notifiers, operator corrections, idempotency lease |
+| `tests/telemetry` | The single telemetry read path: live rows, per-signal failover to the Postgres copy, no-data as unknown, both paths down → read-only |
+| `tests/worker` | The approval-timeout sweep escalates exactly once and never approves |
 | `tests/replay` | Folding the event stream rebuilds the incident at every point; the Postgres store agrees |
 | `tests/chaos` | The model dies mid-run, the agent is killed, 20 submissions race across two pools, the worker is killed mid-delivery. No action is lost or applied twice. |
 
@@ -118,31 +133,37 @@ The timed script, with who says what, exact clicks, expected numbers, backup pla
 
 1. **Overview** http://localhost:3000/?s=A: 14.2% of payments failing (4,260 of 30,000), burn 142× against 99.9%, tier 1 pages on both windows, 1.64% of the 30-day budget used. Every exclusion rule is listed with its count.
 2. **Incident** http://localhost:3000/incidents/A: DestinationRule `ledger-service`, `maxConnections` 200 → 20 (and `http1MaxPendingRequests` 1024 → 10) in commit `a41f9c2`, flag UO, with metric, log and span evidence. The Git revert is held: a human changed it 8 minutes ago.
-3. **Approve as platform-engineer** → the approval, one execution (revert PR → CI → sync → verify) and "cause removed: yes · symptom resolved: yes" → **Close incident**. Replaying the same idempotency key returns the stored outcome.
-4. **Part II:** `/slo` (objective and exclusions recomputed live), `/changes`, `/topology`, `/agent` (trajectory, prompt injection Q, faulty model R, kill switch), `/audit`, Grafana and Prometheus alerts.
+3. **AI agent card** on the same page: run the agent, compare its cause with the platform's, and adopt it as a named human with a reason.
+4. **Approve as platform-engineer** → the approval, one execution (revert PR → CI → sync → verify) and "cause removed: yes · symptom resolved: yes" → **Close incident**. Replaying the same idempotency key returns the stored outcome.
+5. **Safety:** `/incidents/E` at L2 needs approval; set the server's autonomy to L3 and the same action "can run"; `/incidents/F` is still held at L3; set it back to L2. `/incidents/G` refuses a live patch the GitOps controller would undo. `/incidents/H` removes the cause, the symptom stays, and it escalates.
+6. **Part II:** `/slo` (objective and exclusions recomputed live), `/changes`, `/topology`, `/agent` (trajectory, prompt injection Q, faulty model R, kill switch), `/reliability` (R8, M, N, O, R14), `/audit`, Grafana and Prometheus alerts.
 
 ### Demo roles
 
-Identity is demo-grade: the caller names itself in `actor`. These fictional identities carry a role:
+Identity is demo-grade: the caller names itself in `actor`, and the server takes the role from a small directory of fictional people (a role sent in the request must match it, or the call gets `403 ROLE_MISMATCH`). Ids outside the directory are unverified: they cannot close incidents, edit plans or change policy.
 
 | Actor | Role | Used in the demo for |
 |---|---|---|
-| `sre-demo` | sre-on-call | approving pod and default actions (scenario E), closing incidents, autonomy and kill switch |
+| `sre-demo` | sre-on-call | approving pod and default actions (scenario E), adopting a cause, closing incidents, raising autonomy, releasing the kill switch |
 | `platform-demo` | platform-engineer | approving mesh changes such as the DestinationRule revert in A, F, G and H |
-| `owner-demo` | service-owner | approving Rollout, Deployment and feature-flag actions |
-| `manager-demo` | engineering-manager | a human role with no default approvals |
+| `owner-demo` | service-owner | approving Rollout, Deployment and feature-flag actions; the wrong-role example in the demo |
+| `manager-demo` | engineering-manager | no default approvals; may raise autonomy and release the kill switch |
 
-Which role must approve an action comes from the safety policy (`core/safety/types.ts`), not from the UI. A human with the wrong role gets `403 ROLE_REQUIRED`. An agent id (`auto-agent`, `agent-*`, `*[bot]`) can never approve, confirm a cause, change autonomy or close: those calls return `403`.
+Which role must approve an action comes from the safety policy (`core/safety/types.ts`), not from the UI. A human with the wrong role gets `403 ROLE_REQUIRED`, and the console shows the server's message as it is. The server requires a reason to approve, reject, escalate, decline a cause, change severity or status, and change settings; the console asks for one at every checkpoint. Any directory human may lower autonomy or engage the kill switch; raising autonomy or releasing the switch needs sre-on-call or engineering-manager. An agent id (`auto-agent`, `agent-*`, `*[bot]`) can never approve, confirm a cause, change autonomy or close: those calls return `403`. An approval left undecided escalates after `APPROVAL_TIMEOUT_MS` (15 minutes by default).
 
 ### Reset and seed
 
 ```bash
 pnpm fixtures [--seed 42]     # regenerate scenarios A–H (pnpm fixtures:advanced for I–R)
 curl -s -X POST localhost:3000/api/incidents -H 'content-type: application/json' \
-  -d '{"scenario_id":"A","actor":"sre-demo"}'          # a fresh scenario A incident
+  -d '{"scenario_id":"A","actor":"sre-demo"}'          # a fresh scenario A incident (I–R work the same way)
+curl -s -X PUT localhost:3000/api/settings -H 'content-type: application/json' \
+  -d '{"autonomy":"L2","kill_switch":false,"actor":"sre-demo","reason":"demo reset"}'
 ```
 
-On the incident page, the approval dialog of a resolved incident offers **Replay as a fresh incident**. Incident history is append-only; replaying opens a new incident and never edits an old one. The full reset is in [`docs/demo-script.md`](docs/demo-script.md#2-reset-before-the-demo).
+On the incident page, a resolved incident offers **Replay as a fresh incident**. Incident history is append-only; replaying opens a new incident and never edits an old one. `R8-72H` (the 72-hour counters) is evaluated on `/reliability`, not replayed: replaying it answers `422 NOT_REPLAYABLE`. The full reset is in [`docs/demo-script.md`](docs/demo-script.md#2-reset-before-the-demo).
+
+After a `git pull`, restart `pnpm dev`: the dev server keeps its adapters in memory across hot reloads, and an old instance can fail every scenario page.
 
 The same flow works from the command line:
 
@@ -150,17 +171,19 @@ The same flow works from the command line:
 curl -X POST localhost:3000/api/scenarios/A/play -H 'content-type: application/json' -d '{"actor":"sre-demo"}'
 curl 'localhost:3000/api/incidents'                 # find the incident id
 curl localhost:3000/api/incidents/INC-001           # plan, gate decisions, timeline
-pnpm check:api                                      # scripted end-to-end check of the API
+curl localhost:3000/api/settings                    # autonomy, kill switch, who may change them
 ```
 
 ### Known limitations
 
-Every requirement and scenario is mapped to code, tests and demo steps in [`docs/requirements-map.md`](docs/requirements-map.md), with the gaps listed honestly. In short: scenarios I–P are verified by `pnpm check` but have no page of their own; the incident page's `?autonomy=` switch is a preview (execution uses `PUT /api/settings`); the Collector-outage and API-instance-kill drills are scripts, not automated tests; and the mesh, cluster and Git remote are simulated.
+Every requirement and scenario is mapped to code, tests and demo steps in [`docs/requirements-map.md`](docs/requirements-map.md), with the gaps listed honestly. In short: the R11 extras (forward-fix PR on a revert conflict, silent-regression guard) are verified in the core and are being wired into the app now; the HTTP routes and the app's analysis do not yet run through the core's `IncidentCommand` handler and stage `Pipeline`; the R10 variants have no page; the Collector-outage and API-instance-kill drills are scripts, not automated tests; and the mesh, cluster and Git remote are simulated.
 
 ## Architecture in one page
 
 - **Hexagonal.** `packages/core` holds every decision: SLI, burn ladder, attribution, blast radius, safety chain, lifecycle, remediation, agent and guardrails. It has zero dependencies and imports nothing outside itself. A test enforces this.
-- **Adapters.** `packages/adapters` implements the core's ports: fixtures, Postgres, Prometheus/Loki/Tempo, Gemini/DeepSeek/rules/fault reasoning, a simulated cluster and Git pull requests.
+- **Adapters.** `packages/adapters` implements the core's ports: fixtures, Postgres, Prometheus/Loki/Tempo, Gemini/DeepSeek/rules/fault reasoning, a simulated cluster, Git pull requests, four change sources (Git, GitOps sync, Kubernetes audit, feature flags) and notifiers (console, webhook, outbox, memory, fan-out).
+- **Section 19 ports.** `IncidentCommand` is a core driving port with a pure handler (validation → idempotency → safety chain → state machine) and an in-memory command bus; the stage `Pipeline` runs measure → attribute → blast radius → severity → plan → gate and matches the app's analysis for A–H. The HTTP routes and the app's analysis are being moved onto them; today they call the same core functions directly.
+- **Telemetry.** Every analysis reads metrics, logs and traces through one path. In live mode each signal fails over to the Postgres copy on its own and the page says so; the platform traces its own stages, gate, agent tools and LLM calls (R13).
 - **Driving side.** `apps/web` (Next.js API + UI) and `apps/worker` build adapters from the environment and call the core.
 - **Pipeline.** Collect → Observe → Correlate → Attribute → Decide → Remediate → Verify → Learn. Any stage can stop the chain with a recorded reason.
 - **Safety chain** (Chain of Responsibility): human recency → emergency → self-heal ownership → sync window → idempotency → blast radius → autonomy → approval. A block cannot be approved away.
