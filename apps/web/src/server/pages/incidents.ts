@@ -88,7 +88,7 @@ export async function listIncidents(): Promise<{ rows: IncidentRow[]; quiet: { i
   const index = readFixtureIndex();
   // Sequential on first touch would replay 8 scenarios one by one; in parallel they share the DB pool.
   const views = await Promise.all(
-    index.scenarios.map(async (s) => {
+    index.scenarios.filter((s) => s.replayable !== false).map(async (s) => {
       try {
         const v = await runView(s.id);
         if (!v) return { s, v, live: null };

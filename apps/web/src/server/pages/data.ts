@@ -37,9 +37,9 @@ export async function attempt<T>(fn: () => Promise<T>): Promise<Loaded<T>> {
   }
 }
 
-/** Whether an id names a scenario in the replay catalog (exact match). */
+/** Whether an id names a replayable scenario in the catalog (exact match; R8-72H and missing advanced fixtures are not). */
 export function isKnownScenario(id: string): boolean {
-  return readFixtureIndex().scenarios.some((x) => x.id === id);
+  return readFixtureIndex().scenarios.some((x) => x.id === id && x.replayable !== false);
 }
 
 /**
