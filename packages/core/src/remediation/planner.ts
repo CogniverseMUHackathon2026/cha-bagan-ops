@@ -27,6 +27,13 @@ export interface PlanInput {
   attribution?: AttributionRef | null;
   /** The revision behind the attribution, for revert actions. */
   revision?: ConfigRevision | null;
+  /**
+   * The value the (simulated) cluster holds now for the revision's field. Revisions say what Git declared; this says
+   * what is live. When it already equals the revision's previous value the cause is reverted: the revert is not
+   * proposed again and the plan climbs the ladder instead. Any precondition (`args.from`) uses it. Omitted or null:
+   * not observed, the revision's current value is assumed live.
+   */
+  liveValue?: string | null;
   route?: string;
   pod?: string;
   canaryRollout?: string;
@@ -41,8 +48,12 @@ export function proposePlan(input: PlanInput): RemediationPlan {
 
   const rev = input.revision ?? null;
   const at = input.attribution ?? null;
+  const live = input.liveValue ?? null;
+  /** The cause is already reverted on the cluster: reverting it again would fail its precondition or loop. */
+  const causeReverted = !!rev && live !== null && live === rev.previousValue && live !== rev.currentValue;
 
-  if (input.mechanism === "retry_storm") {
+  // Metastable retry storm, or the revert already landed and the symptom outlived it: the next rung is load shedding.
+  if (input.mechanism === "retry_storm" || causeReverted) {
     add({
       level: "circuit_break",
       title: `Shed load on ${input.route ?? "the affected route"}`,
@@ -93,11 +104,17 @@ export function proposePlan(input: PlanInput): RemediationPlan {
     });
   }
 
-  if (rev && at) {
+  if (rev && at && causeReverted) {
+    notes.push(
+      `Not proposed: reverting ${rev.commitSha} again; ${rev.objectKind}/${rev.objectName} ${rev.field} already holds ${rev.previousValue} on the cluster, so the cause is removed and a second revert would change nothing.`,
+    );
+  } else if (rev && at) {
     const objectRef = `${rev.objectKind}/${rev.objectName}`;
+    // The precondition is the live value when it was observed (it may have drifted from what Git declared).
+    const from = live ?? rev.currentValue;
     const common = {
       target: { kind: rev.objectKind, name: rev.objectName, field: rev.field, repository: rev.repository, path: rev.path },
-      args: { object: objectRef, field: rev.field, from: rev.currentValue, to: rev.previousValue, revert_of: rev.commitSha },
+      args: { object: objectRef, field: rev.field, from, to: rev.previousValue, revert_of: rev.commitSha },
       idempotency: "idempotent" as const,
       reversible: true,
       blastRadius: { scope: "single_object" as const, objects: [objectRef], services: [input.constrainedService ?? rev.objectName], description: `one field of ${objectRef}` },
@@ -107,7 +124,7 @@ export function proposePlan(input: PlanInput): RemediationPlan {
       ...common,
       level: "roll_back",
       title: `Revert ${rev.commitSha} through Git`,
-      description: `Open a pull request in ${rev.repository} setting ${rev.field} back from ${rev.currentValue} to ${rev.previousValue}`,
+      description: `Open a pull request in ${rev.repository} setting ${rev.field} back from ${from} to ${rev.previousValue}`,
       reversibility: "revert the revert; Git keeps the full history",
       channel: "git_pr",
       allowlisted: false,

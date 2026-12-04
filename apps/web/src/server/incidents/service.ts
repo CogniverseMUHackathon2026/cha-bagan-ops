@@ -62,6 +62,22 @@ export interface Loaded {
   plan: RemediationPlan | null;
   settings: PlatformSettings;
   nowMs: number;
+  /** What the simulated cluster holds now for the attributed field (null: not seeded yet / no cause). */
+  liveCauseValue?: string | null;
+}
+
+/**
+ * The live value of the attributed field, keyed by the loaded state, so buildPlan (synchronous, called with
+ * `l.state`) plans against the world as it is rather than the revision history: after a revert landed the cluster
+ * holds the previous value and the same revert must not be proposed again with a stale `from`.
+ */
+const liveCauseOf = new WeakMap<IncidentState, string | null>();
+
+async function readLiveCause(ctx: IncidentCtx, runId: string, state: IncidentState): Promise<string | null> {
+  const cause = state.processing.attribution?.cause;
+  if (!cause) return null;
+  // No seed here: an unseeded run has had nothing applied, so the revision's own current value is the live one.
+  return new SimulatedCluster(ctx.sql, runId).get(`${cause.objectKind}/${cause.objectName}`, cause.field);
 }
 
 export async function loadIncident(ctx: IncidentCtx, id: string): Promise<Loaded> {
@@ -71,10 +87,16 @@ export async function loadIncident(ctx: IncidentCtx, id: string): Promise<Loaded
   }
   const run = await ctx.scenarios.getRun(loaded.row.runId);
   if (!run) throw notFound("RUN_NOT_FOUND", `Run "${loaded.row.runId}" of ${id} was not found`, "The incident's telemetry is missing");
-  const [analysis, plans, settings] = await Promise.all([analyzeRun(ctx, run), ctx.incidents.plans(id), ctx.settings.get()]);
+  const [analysis, plans, settings, liveCauseValue] = await Promise.all([
+    analyzeRun(ctx, run),
+    ctx.incidents.plans(id),
+    ctx.settings.get(),
+    readLiveCause(ctx, loaded.row.runId, loaded.state),
+  ]);
+  liveCauseOf.set(loaded.state, liveCauseValue);
   const planId = loaded.state.processing.planId;
   const plan = planId ? (plans.find((p) => p.id === planId) ?? null) : null;
-  return { ...loaded, analysis, plans, plan, settings, nowMs: incidentNow(loaded.row) };
+  return { ...loaded, analysis, plans, plan, settings, nowMs: incidentNow(loaded.row), liveCauseValue };
 }
 
 /** Dispatch a command on a state; returns the events or the lifecycle error. */
@@ -116,6 +138,8 @@ export function buildPlan(
   incidentNumber: number,
   seq: number,
   mechanism: FailureMechanism = a.mechanism,
+  /** The live value of the attributed field; defaults to what loadIncident read for this state. */
+  liveValue: string | null | undefined = liveCauseOf.get(state),
 ): RemediationPlan {
   const cause = state.processing.attribution?.cause ?? null;
   let k = 0;
@@ -127,6 +151,7 @@ export function buildPlan(
     constrainedService: a.constrainedService,
     attribution: cause,
     revision: revisionFor(a, cause),
+    liveValue: liveValue ?? null,
     pod: a.attribution.mechanism?.pod ?? undefined,
     canaryRollout: cause?.objectKind === "Rollout" ? cause.objectName : undefined,
     newActionId: () => `ACT-${seq}-${++k}`,

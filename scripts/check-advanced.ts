@@ -278,7 +278,10 @@ const results = new Map<string, AttributionResult>();
   const slo = evaluateSlo({ rows: s.requests, services: config.services, policy, ladder: config.burnLadder, nowMs: s.evaluationMs, dataStartMs: s.windowStartMs });
   const blast = measureBlastRadius({ requests: s.requests, metrics: s.metrics, services: config.services, dependencies: config.dependencies, policy, facts: factsFromRawContext(s.context), attribution: a });
   const sev = assignSeverity({ slo, blast, attribution: a });
-  check("calibrated insufficient evidence: declined, NEEDS_REVIEW, UNATTRIBUTED, no cause named", a.kind === "declined" && a.status === "NEEDS_REVIEW" && a.cause === null && sev.severity === "UNATTRIBUTED" && a.evidenceAssessment.verdict === "insufficient");
+  check("calibrated insufficient evidence: declined, NEEDS_REVIEW, no cause named, flagged UNATTRIBUTED", a.kind === "declined" && a.status === "NEEDS_REVIEW" && a.cause === null && sev.unattributed && /Cause not yet attributed/.test(sev.reason) && a.evidenceAssessment.verdict === "insufficient");
+  // Severity comes from measured impact and the burn rate (Section 3/8), never from whether a cause was named.
+  const sevFromBurn = slo.decision === "page" ? "SEV-1" : blast.subset ? "SEV-2" : "SEV-3";
+  check(`severity from the burn, not the attribution: ${sev.severity} (decision ${slo.decision}${slo.firing ? `, tier ${slo.firing.tier}` : ""})`, sev.severity === sevFromBurn, sev.reason);
   const want: [string, boolean, RegExp][] = [
     ["traces", s.spans.length === 0, /trace/],
     ["response flags", /RESPONSE_FLAGS/.test(raw.context.telemetry?.access_log_format ?? ""), /response flags/],

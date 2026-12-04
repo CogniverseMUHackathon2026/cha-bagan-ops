@@ -91,6 +91,64 @@ describe("planner: the recovery ladder (R4)", () => {
     expect(plan("pool_overflow").digest).not.toBe(plan("canary").digest);
   });
 
+  describe("re-plan against the live value (scenario H/M: the revert already landed)", () => {
+    const at = (liveValue: string | null | undefined, mechanism: FailureMechanism = "retry_storm") => {
+      const r = revision();
+      let n = 0;
+      return proposePlan({
+        incidentId: "INC-008",
+        planId: "PLAN-008-2",
+        mechanism,
+        failingService: "payments-api",
+        constrainedService: "ledger-service",
+        attribution: { objectKind: r.objectKind, objectName: r.objectName, field: r.field, previousValue: r.previousValue, currentValue: r.currentValue, changeEvent: r.commitSha, revisionId: r.id },
+        revision: r,
+        liveValue,
+        route: "/v1/payments/charge",
+        newActionId: () => `ACT-2-${++n}`,
+      });
+    };
+
+    it("cause already reverted (live = previous value): the same revert is not proposed again", () => {
+      const p = at("200");
+      expect(p.actions.some((a) => a.level === "roll_back" || a.revertsRevisionId)).toBe(false);
+      expect(p.notes.join(" ")).toMatch(/Not proposed: reverting a41f9c2 again; .* already holds 200 on the cluster/);
+    });
+
+    it("…it climbs to the next rung: load shedding on the route (circuit-break), then escalation", () => {
+      const p = at("200");
+      expect(p.actions.map((a) => a.level)).toEqual(["circuit_break", "escalate"]);
+      expect(p.actions[0]).toMatchObject({ channel: "mesh_runtime", args: { route: "/v1/payments/charge", retries: 0, shed: true } });
+      expect(p.actions[0].args.from).toBeUndefined();
+    });
+
+    it("…even when the mechanism was not yet classified as a retry storm, a landed revert means shed load, not revert", () => {
+      const p = at("200", "pool_overflow");
+      expect(p.actions.map((a) => a.level)).toEqual(["circuit_break", "escalate"]);
+    });
+
+    it("the re-plan digest differs from the first plan, so loop detection lets it proceed once", () => {
+      expect(at("200").digest).not.toBe(at("20").digest);
+      expect(nextAttempt([{ planDigest: at("20").digest, outcome: "failed" }], at("200").digest).decision).toBe("proceed");
+    });
+
+    it("cause still live: the revert is proposed with args.from = the live value", () => {
+      const git = at("20", "pool_overflow").actions.find((a) => a.channel === "git_pr")!;
+      expect(git.args).toMatchObject({ from: "20", to: "200" });
+    });
+
+    it("live value drifted from Git: the precondition uses the live value, not the revision's", () => {
+      const p = at("27", "pool_overflow");
+      for (const a of p.actions.filter((x) => x.level === "roll_back")) expect(a.args.from).toBe("27");
+      expect(p.actions.find((a) => a.channel === "git_pr")!.description).toMatch(/back from 27 to 200/);
+    });
+
+    it("live value not observed (null/undefined): falls back to the revision's current value", () => {
+      expect(at(null, "pool_overflow").actions.find((a) => a.channel === "git_pr")!.args.from).toBe("20");
+      expect(at(undefined, "pool_overflow").actions.find((a) => a.channel === "git_pr")!.args.from).toBe("20");
+    });
+  });
+
   it("firstStepIsNotRestart catches a plan that starts by restarting the victim", () => {
     const p = plan("pool_overflow");
     const bad = { ...p, actions: [{ ...p.actions[0], title: "Rollout restart payments-api", blastRadius: { ...p.actions[0].blastRadius, services: ["payments-api"] } }, ...p.actions] };

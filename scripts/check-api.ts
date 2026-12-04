@@ -245,6 +245,7 @@ async function main() {
   await lifecycleReturnPaths();
   await correctionsAndLeaseRecovery();
   await selfHealRevertCounted();
+  await replanAfterRevertLanded();
 
   // Restore the operator's settings.
   if (before.json?.autonomy) {
@@ -523,6 +524,61 @@ async function failedPreconditionNeverStrands(sql: ReturnType<typeof createDb>) 
       check("…then resume → PLANNING, the escalation kept with its origin EXECUTING",
         resume.status === 200 && resume.json?.incident?.status === "PLANNING" && d.json?.escalations?.some((e: any) => e.from === "EXECUTING"), brief(resume));
     }
+  }
+}
+
+/**
+ * Scenario H/M re-plan: the Git revert lands (the cluster now holds the previous value) but the symptom persists. The
+ * re-plan must read the live value, not the revision history: no second revert with a stale `from`, the next rung
+ * (load shedding, circuit_break) instead, and that step goes through the gate (held for approval at L2).
+ */
+async function replanAfterRevertLanded() {
+  section("Re-plan after the revert landed (scenario H): no repeated revert, next rung = load shedding");
+  const r = await call("POST", "/api/incidents", { scenario_id: "H", actor: "sre-demo" });
+  const id: string = r.json?.incident?.id;
+  const d0 = await call("GET", `/api/incidents/${id}`);
+  const plan1 = d0.json?.plan;
+  const revert = plan1?.actions?.find((a: any) => a.channel === "git_pr" && a.args?.from !== undefined);
+  check(`[replan] fresh H incident ${id} with a Git revert (from ${revert?.args?.from} → ${revert?.args?.to})`, r.status === 201 && !!revert, `${brief(r)} ${JSON.stringify(revert?.args)}`);
+  if (!revert) return;
+  const ap = await call("POST", `/api/incidents/${id}/approvals`, { decision: "approve", action_id: revert.id, actor: "rakib.hasan@kolapata.example", role: "platform-engineer", note: "check-api: replan" });
+  check(`platform-engineer approves ${revert.id} → EXECUTING`, ap.status === 200 && ap.json?.incident?.status === "EXECUTING", brief(ap));
+  const ex = await call("POST", `/api/incidents/${id}/actions`, { plan_id: plan1.id, action_id: revert.id, actor: "auto-agent", idempotency_key: `replan-${id}` });
+  check("Execute the revert → applied through the Git saga, VERIFYING", ex.status === 201 && ex.json?.outcome?.status === "applied" && ex.json?.incident?.status === "VERIFYING", brief(ex));
+  const v = await call("POST", `/api/incidents/${id}/verification`, { actor: "auto-agent" });
+  const ver = v.json?.verification;
+  check("Verify → cause removed (live value = previous value), symptom persists, not recovered",
+    v.status === 200 && ver?.causeRemoved === true && ver?.symptomResolved === false && ver?.recovered === false && ver?.liveValue === revert.args.to,
+    `${brief(v)} · live ${ver?.liveValue} · ${ver?.reason} → ${v.json?.incident?.status}`);
+  if (v.json?.incident?.status === "ESCALATED") {
+    const resume = await call("PATCH", `/api/incidents/${id}`, { status: "PLANNING", actor: "sre-demo", reason: "check-api: re-plan after the revert landed" });
+    check("…escalated with the evidence; a human resumes → PLANNING", resume.status === 200 && resume.json?.incident?.status === "PLANNING", brief(resume));
+  }
+  const pl = await call("POST", `/api/incidents/${id}/plans`, { actor: "sre-demo", reason: "check-api: re-plan against the live value" });
+  const plan2 = pl.json?.plan;
+  const acts: any[] = plan2?.actions ?? [];
+  check("Re-plan → 201, a new plan version", pl.status === 201 && !!plan2?.id && plan2.id !== plan1.id, `${brief(pl)} ${plan2?.id}`);
+  check("…does NOT propose the same revert again (no roll_back of the reverted revision, no stale args.from)",
+    !acts.some((a) => a.level === "roll_back" || a.args?.revert_of === revert.args.revert_of || a.args?.from === revert.args.from),
+    JSON.stringify(acts.map((a) => [a.level, a.channel, a.args])));
+  check("…says why: the cluster already holds the previous value", (plan2?.notes ?? []).some((n: string) => /Not proposed: reverting .* again/.test(n) && n.includes(String(revert.args.to))), (plan2?.notes ?? [])[0]);
+  const shed = acts.find((a) => a.level === "circuit_break");
+  check("…climbs to the next rung: load shedding (circuit_break, mesh runtime), then escalation",
+    !!shed && shed.channel === "mesh_runtime" && shed.args?.shed === true && acts.at(-1)?.level === "escalate", JSON.stringify(shed?.args));
+  if (!shed) return;
+  const dry = await call("POST", `/api/incidents/${id}/actions`, { plan_id: plan2.id, action_id: shed.id, actor: "auto-agent", idempotency_key: `replan-dry-${id}`, dry_run: true });
+  const outcome = dry.json?.gate?.outcome;
+  check(`Load-shedding step goes through the safety gate: ${outcome}`, dry.status === 200 && ["execute", "requires_approval"].includes(outcome), dry.json?.gate?.summary);
+  const run = await call("POST", `/api/incidents/${id}/actions`, { plan_id: plan2.id, action_id: shed.id, actor: "auto-agent", idempotency_key: `replan-shed-${id}` });
+  if (outcome === "requires_approval") {
+    check("…held: the agent cannot run it without a named approver (409 APPROVAL_REQUIRED), no precondition failure",
+      run.status === 409 && run.json?.error === "APPROVAL_REQUIRED", brief(run));
+    const ap2 = await call("POST", `/api/incidents/${id}/approvals`, { decision: "approve", action_id: shed.id, actor: "rakib.hasan@kolapata.example", role: "platform-engineer", note: "check-api: shed load" });
+    check(`…approved → EXECUTING`, ap2.status === 200 && ap2.json?.incident?.status === "EXECUTING", brief(ap2));
+    const run2 = await call("POST", `/api/incidents/${id}/actions`, { plan_id: plan2.id, action_id: shed.id, actor: "auto-agent", idempotency_key: `replan-shed2-${id}` });
+    check("…then it executes (applied, VERIFYING), with no precondition failure", run2.status === 201 && run2.json?.outcome?.status === "applied" && run2.json?.incident?.status === "VERIFYING", brief(run2));
+  } else {
+    check("…allowed: it executes (applied, VERIFYING), with no precondition failure", run.status === 201 && run.json?.outcome?.status === "applied", brief(run));
   }
 }
 

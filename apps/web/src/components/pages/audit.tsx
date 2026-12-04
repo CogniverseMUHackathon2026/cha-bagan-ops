@@ -39,8 +39,10 @@ function summarize(e: AuditEvent): string {
       if (b.objective !== a.objective) parts.push(`objective ${pct(b.objective)} → ${pct(a.objective)}`);
       if (JSON.stringify(b.exclusions) !== JSON.stringify(a.exclusions)) parts.push("exclusions edited");
       if (b.historyAssumption !== a.historyAssumption) parts.push(`history ${s(b.historyAssumption)} → ${s(a.historyAssumption)}`);
-      return `SLO policy v${s(p.fromVersion)} → v${s(p.toVersion)}${parts.length ? `: ${parts.join(", ")}` : ""}`;
+      return `SLO policy v${s(p.fromVersion)} → v${s(p.toVersion)}${parts.length ? `: ${parts.join(", ")}` : ""}${p.reason ? ` · ${s(p.reason)}` : ""}`;
     }
+    case "config_change_reason":
+      return `SLO policy v${s(p.version)}: ${s(p.reason)}`;
     case "config_seeded":
       return `Policy v${s(p.version)} seeded from ${s(p.source)}`;
     case "scenario_replayed":
@@ -77,8 +79,15 @@ function summarize(e: AuditEvent): string {
       return `${s(p.actionId) || "Action"} not run twice: same idempotency key${p.originalOutcome ? `, original outcome ${s(p.originalOutcome)}` : p.state ? `, original still ${s(p.state).replace(/_/g, " ")}` : ""}`;
     case "transition_refused":
       return `${s(p.command) || "Transition"} refused in ${s(p.status) || "this state"}: ${s(p.reason) || s(p.code).replace(/_/g, " ").toLowerCase()}`;
-    case "action_refused":
+    case "action_refused": {
+      // Scenario G: the self_heal guard refused because a GitOps controller would put Git's value back.
+      const sh = p.selfHealRevert as { controller?: unknown; target?: unknown; reconcileIntervalSeconds?: unknown } | undefined;
+      if (sh) {
+        const within = typeof sh.reconcileIntervalSeconds === "number" ? `~${sh.reconcileIntervalSeconds} s` : "one reconcile";
+        return `Refused: ${s(sh.controller) || "the GitOps controller"} would revert ${s(sh.target) || "the target"} within ${within} — self-heal detected`;
+      }
       return `${s(p.actionId) ? `${s(p.actionId)} refused: ` : ""}${s(p.reason ?? p.code)}`;
+    }
     case "action_executed": {
       const saga = Array.isArray(p.saga) ? (p.saga as { step?: string; detail?: string }[]) : [];
       const pr = saga.find((x) => x.step === "open_revert_pr");
