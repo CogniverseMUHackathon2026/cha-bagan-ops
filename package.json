@@ -15,6 +15,8 @@
     "fixtures:variants": "tsx scripts/fixtures/generate-variants.ts",
     "check": "tsx scripts/check-attribution.ts && tsx scripts/check-safety.ts && tsx scripts/check-agent.ts && tsx scripts/check-r8.ts && tsx scripts/check-advanced.ts && tsx scripts/check-variants.ts",
     "check:api": "tsx scripts/check-api.ts",
+    "check:api-security": "tsx scripts/check-api-security.ts",
+    "check:replay": "tsx scripts/check-replay-ir.ts",
     "infra:up": "docker compose -f infra/docker-compose.observability.yml up -d",
     "test": "vitest run"
   },
