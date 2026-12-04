@@ -217,7 +217,7 @@ export function measureBlastRadius(input: BlastRadiusInput): BlastRadius {
       kind: "pod",
       name: mech.pod,
       service: caller ?? "unknown",
-      reason: `${mech.pod} is ${notReady.get(mech.pod) ?? "not ready"}; ${p ? `${p.failed} of its ${p.attempts} attempts failed` : "it served no traffic"} while the other replicas carry the load`,
+      reason: `${mech.pod} is ${notReady.get(mech.pod) ?? "not ready"}; ${p ? `${p.failed} of its ${p.attempts} attempts failed` : input.attribution?.podInference?.pod === mech.pod ? "the request rows carry no pod, so it is identified from failing spans and logs" : "it served no traffic"} while the other replicas carry the load`,
     };
   } else if (canary && canary.failed > 0 && (mech?.segment === "canary" || userFine)) {
     const c = input.facts.activeCanaries[0];
