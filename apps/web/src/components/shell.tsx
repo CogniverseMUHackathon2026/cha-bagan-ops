@@ -11,7 +11,14 @@ import {
   CornerDownLeft,
   GitCommitHorizontal,
   Gauge,
+  GitBranch,
+  GitPullRequest,
+  FileSearch,
+  FolderGit2,
   History,
+  Link2,
+  ScanSearch,
+  Sparkles,
   LayoutDashboard,
   Loader2,
   Moon,
@@ -42,6 +49,17 @@ const WORKSPACE = [
   { href: "/agent", label: "Agent", icon: ShieldCheck, hint: "R15" },
   { href: "/reliability", label: "Reliability", icon: Activity, hint: "R8" },
   { href: "/audit", label: "Audit log", icon: History, hint: "R6" },
+];
+
+const GITOPS = [
+  { href: "/gitops", label: "Overview", icon: GitBranch, exact: true },
+  { href: "/gitops/connect", label: "Connect Repository", icon: Link2 },
+  { href: "/gitops/repositories", label: "Repositories", icon: FolderGit2 },
+  { href: "/gitops/explorer", label: "Repository Explorer", icon: FileSearch },
+  { href: "/gitops/analysis", label: "Configuration Analysis", icon: ScanSearch },
+  { href: "/gitops/changes", label: "Change History", icon: History },
+  { href: "/gitops/recommendations", label: "AI Recommendations", icon: Sparkles },
+  { href: "/gitops/pull-requests", label: "Pull Requests", icon: GitPullRequest },
 ];
 
 /**
@@ -119,7 +137,7 @@ export function Sidebar() {
   const s = useScenario();
   const open = useOpenIncidents(path);
   return (
-    <aside className="sticky top-0 flex h-dvh w-[232px] flex-none flex-col border-r border-line bg-canvas/70 px-3 pb-3 pt-4 backdrop-blur">
+    <aside className="sticky top-0 flex h-dvh w-[232px] flex-none flex-col overflow-y-auto border-r border-line bg-canvas/70 px-3 pb-3 pt-4 backdrop-blur">
       <Link href={`/?s=${s}`} className="flex items-center gap-2.5 rounded-lg px-2 py-1">
         <LogoMark size={28} />
         <div className="leading-tight">
@@ -173,6 +191,21 @@ export function Sidebar() {
             <n.icon size={16} strokeWidth={2} className="opacity-70" />
             {n.label}
             <span className="ml-auto mono text-[10.5px] text-ink-4">{n.hint}</span>
+          </Link>
+        ))}
+      </div>
+
+      <div className="mt-6 px-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-4">GitOps</div>
+      <div className="mt-1.5 flex flex-col gap-0.5">
+        {GITOPS.map((n) => (
+          <Link
+            key={n.href}
+            href={n.href}
+            data-on={n.exact ? path === n.href : path.startsWith(n.href)}
+            className="flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink data-[on=true]:bg-accent-soft data-[on=true]:font-semibold data-[on=true]:text-accent-ink"
+          >
+            <n.icon size={16} strokeWidth={2} className="opacity-70" />
+            {n.label}
           </Link>
         ))}
       </div>

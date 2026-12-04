@@ -11,3 +11,6 @@ coverage/
 # generated fixtures (pnpm fixtures)
 fixtures/*.json
 fixtures/advanced/
+
+# local GitOps demo repositories (scripts/gitops/make-demo-repo.ts)
+.gitops-repos/
