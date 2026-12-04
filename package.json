@@ -7,7 +7,19 @@
     "worker": "pnpm --filter worker dev",
     "db:up": "docker compose up -d postgres",
     "db:down": "docker compose down",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "fixtures": "tsx scripts/fixtures/generate.ts",
+    "slo:report": "tsx scripts/slo-report.ts",
+    "setup": "pnpm install && pnpm fixtures && docker compose up -d postgres"
   },
-  "packageManager": "pnpm@11.18.0"
+  "packageManager": "pnpm@11.18.0",
+  "dependencies": {
+    "@ops/core": "workspace:*",
+    "@ops/adapters": "workspace:*"
+  },
+  "devDependencies": {
+    "tsx": "^4",
+    "typescript": "^5",
+    "@types/node": "^20"
+  }
 }

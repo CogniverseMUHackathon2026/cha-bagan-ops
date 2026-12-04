@@ -1,0 +1,37 @@
+{
+  "services": [
+    { "id": "gateway-edge", "name": "Edge gateway", "owner": "TEAM-PLATFORM", "edgePath": true, "notes": "Where the user-visible indicator is measured." },
+    { "id": "payments-api", "name": "Payments API", "owner": "TEAM-PAYMENTS", "edgePath": true },
+    { "id": "ledger-service", "name": "Ledger core", "owner": "TEAM-LEDGER", "edgePath": true },
+    { "id": "kyc-service", "name": "Identity and KYC", "owner": "TEAM-RISK", "edgePath": true },
+    { "id": "fx-rates-service", "name": "FX rates", "owner": "TEAM-PLATFORM", "edgePath": true },
+    { "id": "fx-rates-cache", "name": "FX rates cache", "owner": "TEAM-PLATFORM", "edgePath": false, "notes": "Near-identical name to fx-rates-service; internal consumer only." },
+    { "id": "settlement-service", "name": "Settlement", "owner": "TEAM-SETTLEMENT", "edgePath": false },
+    { "id": "notification-service", "name": "Notifications", "owner": "TEAM-PLATFORM", "edgePath": false }
+  ],
+  "dependencies": {
+    "gateway-edge": ["payments-api"],
+    "payments-api": ["ledger-service", "kyc-service", "fx-rates-service"],
+    "settlement-service": ["ledger-service", "fx-rates-cache"],
+    "notification-service": []
+  },
+  "slo": {
+    "defaults": {
+      "objective": 0.999,
+      "windowDays": 30,
+      "exclusions": ["off_edge_path", "canary", "rate_limited", "retry_attempt"],
+      "historyAssumption": "sustained"
+    },
+    "perService": {}
+  },
+  "burnLadder": [
+    { "tier": 1, "longWindowMin": 60, "shortWindowMin": 5, "threshold": 14.4, "action": "page" },
+    { "tier": 2, "longWindowMin": 360, "shortWindowMin": 30, "threshold": 6, "action": "page" },
+    { "tier": 3, "longWindowMin": 1440, "shortWindowMin": 120, "threshold": 3, "action": "page" },
+    { "tier": 4, "longWindowMin": 4320, "shortWindowMin": 360, "threshold": 1, "action": "page" }
+  ],
+  "safety": {
+    "humanRecencyMinutes": 30,
+    "emergencyPattern": "^EMERGENCY-"
+  }
+}

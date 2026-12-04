@@ -7,3 +7,6 @@ dist/
 .next/
 coverage/
 .DS_Store
+
+# generated fixtures (pnpm fixtures)
+fixtures/*.json

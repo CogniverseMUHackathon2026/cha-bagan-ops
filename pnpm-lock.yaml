@@ -6,7 +6,24 @@ settings:
 
 importers:
 
-  .: {}
+  .:
+    dependencies:
+      '@ops/adapters':
+        specifier: workspace:*
+        version: link:packages/adapters
+      '@ops/core':
+        specifier: workspace:*
+        version: link:packages/core
+    devDependencies:
+      '@types/node':
+        specifier: ^20
+        version: 20.19.43
+      tsx:
+        specifier: ^4
+        version: 4.23.15
+      typescript:
+        specifier: ^5
+        version: 5.9.3
 
   apps/web:
     dependencies:
@@ -76,6 +93,9 @@ importers:
         specifier: workspace:*
         version: link:../core
     devDependencies:
+      '@types/node':
+        specifier: ^20
+        version: 20.19.43
       typescript:
         specifier: ^5
         version: 5.9.3

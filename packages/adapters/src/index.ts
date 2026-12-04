@@ -1,2 +1,3 @@
 // Adapters implement the core's ports: fixtures, Postgres, Gemini/DeepSeek/rules/fault reasoning, simulated cluster, Git PR.
-export {};
+export * from "./fixtures/loadScenario";
+export * from "./config/loadConfig";
