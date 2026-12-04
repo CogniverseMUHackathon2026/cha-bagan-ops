@@ -12,7 +12,6 @@ Status:
 
 - **done**: the behaviour is implemented and covered by a test or check script.
 - **partial**: the main path works and a named piece is missing.
-- **in progress (lead will confirm)**: the code is being finished right now; do not count it as done until the lead confirms.
 
 Statuses were re-checked on 4 Dec 2026:
 
@@ -96,9 +95,9 @@ Fixtures are in `fixtures/advanced/`. `scripts/check-advanced.ts` (part of `pnpm
 | Architecture test fails if the core imports an adapter | `tests/architecture/boundaries.test.ts` | done |
 | Contract tests per port | `tests/contracts/{telemetry,changes,reasoning,stores,remediation,outbox,notifier,corrections,lease,hardening}.contract.test.ts` | done, with one `todo`: a file-backed fixture adapter for the telemetry query ports (fixture mode reads the Postgres copy instead). Live telemetry is opt-in (`LIVE_TELEMETRY_RUN`). |
 | `IncidentCommand` driving port | `core/ports.ts`, `core/pipeline/command.ts` (pure handler, `InMemoryCommandBus`); `tests/core/commands.test.ts` | port and handler done; the HTTP routes still call the same core functions directly and are not yet routed through the handler |
-| `Notifier` port | `adapters/notify/*` (console, webhook, outbox, memory, fan-out; worker relay); `tests/contracts/notifier.contract.test.ts` | adapters done; the web app and worker do not select a notifier from the environment yet (lifecycle events reach the outbox through `PgIncidentStore.append`) |
-| `ChangeEventSource`, four adapters | `adapters/changes/*`, `core/changes`; `tests/contracts/changes.contract.test.ts` | done |
-| Stage `Pipeline` (Pipes and Filters) | `core/pipeline/{stage,incident}.ts`; `tests/core/pipeline.test.ts` (equal to the app's analysis for A–H) | core done; the app's analysis wiring onto it: **in progress (lead will confirm)** |
+| `Notifier` port | `adapters/notify/*` (console, webhook, outbox, memory, fan-out; worker relay); `tests/contracts/notifier.contract.test.ts` | done. Lifecycle events reach the outbox through `PgIncidentStore.append`; the worker relays each one through `notifierFromEnv` (`NOTIFIER=console` default, `webhook` posts with an Idempotency-Key; a failed send rolls back and backs off). `tests/worker/notify-relay.test.ts` |
+| `ChangeEventSource`, four adapters | `adapters/changes/*`, `core/changes`; `tests/contracts/changes.contract.test.ts` | done; the app gathers every run's revisions with `searchChangeSources` over the four adapters (K lists all five sources in its measure span) |
+| Stage `Pipeline` (Pipes and Filters) | `core/pipeline/{stage,incident}.ts`; `tests/core/pipeline.test.ts` (equal to the app's analysis for A–H) | done. `analysis.ts` runs measure → attribute → blast_radius → severity as the core pipeline and `view.ts` continues it with plan → gate; one R13 span per stage record. `tests/core/pipeline-split.test.ts` proves equality with the previous code for all 24 fixtures |
 | Unit tests per guard and guardrail | `tests/core/safety.test.ts`, `tests/agent/guardrails.test.ts` | done |
 | Replay tests on event history | `tests/replay/eventsourcing.test.ts`, `tests/replay/pg-eventstore.test.ts` | done |
 | Chaos test (kill LLM, agent, executor, worker; race instances) | `tests/chaos/chaos.test.ts` | partial: Collector outage, API-instance kill and Postgres-unreachable are `todo` (they need the running stack) |

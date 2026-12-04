@@ -176,7 +176,7 @@ curl localhost:3000/api/settings                    # autonomy, kill switch, who
 
 ### Known limitations
 
-Every requirement and scenario is mapped to code, tests and demo steps in [`docs/requirements-map.md`](docs/requirements-map.md), with the gaps listed honestly. In short: the R11 extras (forward-fix PR on a revert conflict, silent-regression guard) are verified in the core and are being wired into the app now; the HTTP routes and the app's analysis do not yet run through the core's `IncidentCommand` handler and stage `Pipeline`; the R10 variants have no page; the Collector-outage and API-instance-kill drills are scripts, not automated tests; and the mesh, cluster and Git remote are simulated.
+Every requirement and scenario is mapped to code, tests and demo steps in [`docs/requirements-map.md`](docs/requirements-map.md), with the gaps listed honestly. In short: the HTTP command routes call the core lifecycle functions directly rather than through the `IncidentCommand` handler (the analysis does run through the core stage `Pipeline`); the R11 revert conflict needs the RC variant, which is not in the scenario picker; the R10 variants have no page; the Collector-outage and API-instance-kill drills are scripts, not automated tests; and the mesh, cluster and Git remote are simulated.
 
 ## Architecture in one page
 
