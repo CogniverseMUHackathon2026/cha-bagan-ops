@@ -12,17 +12,20 @@
     "slo:report": "tsx scripts/slo-report.ts",
     "setup": "pnpm install && pnpm fixtures && pnpm fixtures:advanced && docker compose up -d postgres",
     "fixtures:advanced": "tsx scripts/fixtures/generate-advanced.ts",
-    "check": "tsx scripts/check-attribution.ts && tsx scripts/check-safety.ts && tsx scripts/check-agent.ts",
-    "infra:up": "docker compose -f infra/docker-compose.observability.yml up -d"
+    "check": "tsx scripts/check-attribution.ts && tsx scripts/check-safety.ts && tsx scripts/check-agent.ts && tsx scripts/check-r8.ts && tsx scripts/check-advanced.ts",
+    "check:api": "tsx scripts/check-api.ts",
+    "infra:up": "docker compose -f infra/docker-compose.observability.yml up -d",
+    "test": "vitest run"
   },
   "packageManager": "pnpm@11.18.0",
   "dependencies": {
-    "@ops/core": "workspace:*",
-    "@ops/adapters": "workspace:*"
+    "@ops/adapters": "workspace:*",
+    "@ops/core": "workspace:*"
   },
   "devDependencies": {
+    "@types/node": "^20",
     "tsx": "^4",
     "typescript": "^5",
-    "@types/node": "^20"
+    "vitest": "^5.1.2"
   }
 }
