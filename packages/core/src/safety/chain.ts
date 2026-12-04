@@ -61,6 +61,10 @@ export function runSafetyChain(ctx: SafetyContext, guards: Guard[] = DEFAULT_GUA
     escalate: false,
     heldBy,
     trace,
-    summary: approved ? `Cleared: ${approved.reason}` : "Cleared every guard: runs within guardrails (L3), then reports",
+    summary: approved
+      ? `Cleared: ${approved.reason}`
+      : ctx.action.level === "escalate"
+        ? "Escalation changes no system: always allowed, at any autonomy level and with the kill switch on"
+        : `Cleared every guard at ${ctx.autonomy}: runs within guardrails, then reports`,
   };
 }
