@@ -227,7 +227,34 @@ describe("chaos: the executor dies mid-action", () => {
     expect(world.applied).toBe(1);
   });
 
-  it.todo("a reservation left in_progress by a dead worker is recovered after a lease timeout (no lease/expiry exists in IdempotencyStore yet)");
+  it("a reservation left in_progress by a dead worker is recovered after a lease timeout, once, and the takeover is recorded", async () => {
+    let clock = NOW;
+    const store = new InMemoryIdempotencyStore({ leaseMs: 60_000, clock: () => clock });
+    const world = { applied: 0 };
+    const dead = command(world, {
+      execute: () => new Promise<never>(() => {}), // the worker is killed mid-action: never returns, never completes the key
+    });
+    void executeOnce(store, dead, world, human, ctx());
+    await new Promise((r) => setTimeout(r, 0));
+
+    // Inside the lease the key is still held: retries are told IN_PROGRESS.
+    clock = NOW + 59_000;
+    const early = await executeOnce(store, command(world), world, human, ctx());
+    expect(!early.ok && early.error.code).toBe("IN_PROGRESS");
+
+    // After the lease runs out, the same key with the same arguments takes the reservation over and runs.
+    clock = NOW + 61_000;
+    const [a, b] = await Promise.all([executeOnce(store, command(world), world, human, ctx()), executeOnce(store, command(world), world, human, ctx())]);
+    expect(world.applied).toBe(1);
+    expect([a, b].filter((r) => r.ok && r.value.leaseRecovered)).toHaveLength(1);
+    const rec = await store.get("revert-ledger-maxconn");
+    expect(rec).toMatchObject({ state: "done", outcome: { status: "applied" } });
+    expect(rec?.replays.filter((x) => x.kind === "lease_recovered")).toHaveLength(1);
+
+    // Different arguments under the same key are still refused, lease or no lease.
+    const reused = await executeOnce(store, command(world, { argsDigest: "args-2" }), world, human, ctx());
+    expect(!reused.ok && reused.error.code).toBe("IDEMPOTENCY_KEY_REUSED");
+  });
 });
 
 // The worker drains the transactional outbox (apps/worker). Kill it in the middle of a delivery: its

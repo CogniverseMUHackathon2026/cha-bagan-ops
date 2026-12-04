@@ -11,3 +11,4 @@ export * from "./remediation/gitPullRequest";
 export * from "./resilience";
 export * from "./telemetry";
 export * from "./live";
+export * from "./db/correctionStore";

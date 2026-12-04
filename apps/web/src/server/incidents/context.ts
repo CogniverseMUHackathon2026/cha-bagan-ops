@@ -5,6 +5,7 @@
 
 import { migrate } from "@ops/adapters";
 import { PgHeartbeat, PgIdempotencyStore, PgIncidentStore, PgOutbox, PgSettingsStore } from "@ops/adapters/src/db/incidentStore";
+import { PgCorrectionStore } from "@ops/adapters/src/db/correctionStore";
 import { getCtx, type Ctx } from "../context";
 import { repoPath } from "../paths";
 
@@ -14,6 +15,8 @@ export interface IncidentCtx extends Ctx {
   settings: PgSettingsStore;
   outbox: PgOutbox;
   heartbeat: PgHeartbeat;
+  /** R14 operator corrections (recorded on one incident, reused on later ones). */
+  corrections: PgCorrectionStore;
 }
 
 const g = globalThis as unknown as { __opsIncidentMigrated?: Promise<Ctx> };
@@ -37,5 +40,6 @@ export async function getIncidentCtx(): Promise<IncidentCtx> {
     settings: new PgSettingsStore(base.sql),
     outbox: new PgOutbox(base.sql),
     heartbeat: new PgHeartbeat(base.sql),
+    corrections: new PgCorrectionStore(base.sql),
   };
 }

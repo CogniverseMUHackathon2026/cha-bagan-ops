@@ -12,7 +12,10 @@ import {
   fold,
   type Actor,
   type AutonomyLevel,
+  DEFAULT_IDEMPOTENCY_LEASE_MS,
   type ExecutionOutcome,
+  type LeaseClaim,
+  type ReplayEntry,
   type ExecutionRecord,
   type IdempotencyStore,
   type IncidentEvent,
@@ -358,36 +361,67 @@ function summarize(e: IncidentEvent): string {
 // ---------- idempotency ----------
 
 function toExecution(r: any): ExecutionRecord {
+  const inProgress = r.status !== "DONE";
   return {
     idempotencyKey: r.key,
     actionId: r.action_id,
     argsDigest: r.args_digest,
-    state: r.status === "DONE" ? "done" : "in_progress",
+    state: inProgress ? "in_progress" : "done",
     outcome: r.outcome ?? undefined,
     firstAtMs: Number(r.first_at_ms),
     actor: r.actor,
     replays: r.replays ?? [],
+    ...(r.lease_until ? { leaseExpiresAtMs: new Date(r.lease_until).getTime() } : {}),
+    leaseExpired: inProgress && r.lease_expired === true,
   };
 }
 
-/** The core's IdempotencyStore port on Postgres: putIfAbsent is one atomic INSERT … ON CONFLICT DO NOTHING. */
+/** Lease length as a Postgres interval expression parameter (milliseconds, integral). */
+const leaseMsOf = (ms: number | undefined, fallback: number) => Math.max(1, Math.round(ms ?? fallback));
+
+/**
+ * The core's IdempotencyStore port on Postgres: putIfAbsent is one atomic INSERT … ON CONFLICT DO NOTHING.
+ * Reservations carry a lease (lease_until, on the database clock so every API instance agrees); an expired
+ * lease is taken over by one atomic UPDATE … WHERE lease_until < now() RETURNING, so exactly one claimant wins.
+ */
 export class PgIdempotencyStore implements IdempotencyStore {
+  private readonly leaseMs: number;
   constructor(
     private sql: Sql,
     private incidentId: string | null = null,
-  ) {}
+    opts: { leaseMs?: number } = {},
+  ) {
+    this.leaseMs = opts.leaseMs ?? DEFAULT_IDEMPOTENCY_LEASE_MS;
+  }
 
   async get(key: string) {
-    const [r] = await this.sql`SELECT * FROM idempotency_keys WHERE key = ${key}`;
+    const [r] = await this.sql`SELECT *, (lease_until < now()) AS lease_expired FROM idempotency_keys WHERE key = ${key}`;
     return r ? toExecution(r) : undefined;
   }
 
   async putIfAbsent(rec: ExecutionRecord) {
+    const ms = leaseMsOf(rec.leaseMs, this.leaseMs);
     const rows = await this.sql`
-      INSERT INTO idempotency_keys (key, incident_id, action_id, args_digest, status, actor, first_at_ms)
+      INSERT INTO idempotency_keys (key, incident_id, action_id, args_digest, status, actor, first_at_ms, lease_until)
       VALUES (${rec.idempotencyKey}, ${this.incidentId}, ${rec.actionId}, ${rec.argsDigest}, 'IN_PROGRESS',
-              ${this.sql.json(clean(rec.actor) as any)}, ${rec.firstAtMs})
+              ${this.sql.json(clean(rec.actor) as any)}, ${rec.firstAtMs}, now() + ${ms}::int * interval '1 millisecond')
       ON CONFLICT (key) DO NOTHING RETURNING key`;
+    return rows.length === 1;
+  }
+
+  async takeOverExpired(key: string, claim: LeaseClaim) {
+    const ms = leaseMsOf(claim.leaseMs, this.leaseMs);
+    const entry = clean({ atMs: claim.atMs, actor: claim.actor, kind: "lease_recovered" });
+    // One statement: the row lock serialises concurrent claimants, and the loser's WHERE is re-checked
+    // against the winner's renewed lease_until, so it matches no row.
+    const rows = await this.sql`
+      UPDATE idempotency_keys
+         SET lease_until = now() + ${ms}::int * interval '1 millisecond',
+             replays = replays || ${this.sql.json([entry] as any)}::jsonb,
+             updated_at = now()
+       WHERE key = ${key} AND status = 'IN_PROGRESS' AND args_digest = ${claim.argsDigest}
+         AND lease_until < now()
+      RETURNING key`;
     return rows.length === 1;
   }
 
@@ -397,14 +431,14 @@ export class PgIdempotencyStore implements IdempotencyStore {
       WHERE key = ${key}`;
   }
 
-  async recordReplay(key: string, replay: { atMs: number; actor: Actor }) {
+  async recordReplay(key: string, replay: ReplayEntry) {
     await this.sql`
       UPDATE idempotency_keys SET replays = replays || ${this.sql.json([clean(replay)] as any)}::jsonb, updated_at = now()
       WHERE key = ${key}`;
   }
 
   async forIncident(incidentId: string): Promise<(ExecutionRecord & { incidentId: string })[]> {
-    const rows = await this.sql`SELECT * FROM idempotency_keys WHERE incident_id = ${incidentId} ORDER BY created_at`;
+    const rows = await this.sql`SELECT *, (lease_until < now()) AS lease_expired FROM idempotency_keys WHERE incident_id = ${incidentId} ORDER BY created_at`;
     return rows.map((r: any) => ({ ...toExecution(r), incidentId: r.incident_id }));
   }
 }

@@ -23,6 +23,8 @@ export interface OperatorCorrection {
   actor: { id: string; role: string };
   atMs: number;
   rationale: string;
+  /** The service the incident was about (optional; lets a store answer "corrections for this service"). */
+  service?: string;
   /** Where the correction applies on later incidents. */
   match: CorrectionMatch;
   /** attribution_corrected: the object the operator says is the cause for this mechanism. */
@@ -33,23 +35,52 @@ export interface OperatorCorrection {
   exclusion?: { ruleId: string; note: string };
 }
 
-/** Driven port: where corrections live (DB adapter in production; in-memory for tests and demos). */
+export interface CorrectionFilter {
+  kind?: CorrectionKind;
+  incidentId?: string;
+  /** Corrections made on incidents about this service. */
+  service?: string;
+  /** Corrections naming this object (as the correct cause or as the rejected candidate). */
+  object?: { objectKind?: string; objectName: string };
+  /** Corrections whose match applies to this failure mode (or to any mode). */
+  mode?: FailureMode;
+}
+
+/** Driven port: where corrections live (DB adapter in production; in-memory for tests and demos). Lists oldest first. */
 export interface CorrectionStore {
   record(c: OperatorCorrection): Promise<OperatorCorrection>;
-  list(filter?: { kind?: CorrectionKind; incidentId?: string }): Promise<OperatorCorrection[]>;
+  list(filter?: CorrectionFilter): Promise<OperatorCorrection[]>;
 }
+
+/** The object a correction is about: its correct cause or its rejected candidate. */
+export function correctionTarget(c: OperatorCorrection): { objectKind: string; objectName: string; field?: string } | undefined {
+  return c.kind === "attribution_corrected" ? c.correctCause : c.kind === "candidate_rejected" ? c.rejected : undefined;
+}
+
+export function correctionMatchesFilter(c: OperatorCorrection, f: CorrectionFilter): boolean {
+  const t = correctionTarget(c);
+  return (
+    (!f.kind || c.kind === f.kind) &&
+    (!f.incidentId || c.incidentId === f.incidentId) &&
+    (!f.service || c.service === f.service) &&
+    (!f.mode || !c.match.mode || c.match.mode === f.mode) &&
+    (!f.object || (!!t && t.objectName === f.object.objectName && (!f.object.objectKind || t.objectKind === f.object.objectKind)))
+  );
+}
+
+export const CORRECTION_NEEDS_RATIONALE = "A correction needs a rationale (Section 20: recorded with person, role, time and rationale)";
 
 export class InMemoryCorrectionStore implements CorrectionStore {
   private readonly items: OperatorCorrection[] = [];
   async record(c: OperatorCorrection): Promise<OperatorCorrection> {
-    if (!c.rationale.trim()) throw new Error("A correction needs a rationale (Section 20: recorded with person, role, time and rationale)");
+    if (!c.rationale.trim()) throw new Error(CORRECTION_NEEDS_RATIONALE);
     const existing = this.items.findIndex((x) => x.id === c.id);
     if (existing >= 0) return this.items[existing]; // idempotent by id
     this.items.push({ ...c });
     return c;
   }
-  async list(filter: { kind?: CorrectionKind; incidentId?: string } = {}): Promise<OperatorCorrection[]> {
-    return this.items.filter((c) => (!filter.kind || c.kind === filter.kind) && (!filter.incidentId || c.incidentId === filter.incidentId));
+  async list(filter: CorrectionFilter = {}): Promise<OperatorCorrection[]> {
+    return this.items.filter((c) => correctionMatchesFilter(c, filter)).sort((a, b) => a.atMs - b.atMs);
   }
 }
 
