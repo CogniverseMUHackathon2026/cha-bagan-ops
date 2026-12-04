@@ -9,10 +9,11 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
-    "@ops/core": "workspace:*"
+    "@ops/core": "workspace:*",
+    "postgres": "^4.2.0"
   },
   "devDependencies": {
-    "typescript": "^5",
-    "@types/node": "^20"
+    "@types/node": "^20",
+    "typescript": "^5"
   }
 }
