@@ -42,6 +42,14 @@ export class Breaker {
     this.state = "closed";
   }
 
+  /**
+   * Returns a half-open trial slot without a verdict (the call never reached the dependency, e.g. the
+   * bulkhead rejected it). Without this the breaker would wait forever for a trial that never ran.
+   */
+  release() {
+    this.trialInFlight = false;
+  }
+
   failure(err?: string) {
     this.failures++;
     this.trialInFlight = false;
@@ -223,9 +231,16 @@ export class ResilientHttp {
         this.breaker.success();
         return res;
       } catch (e) {
-        if (e instanceof BulkheadFullError) throw new HttpCallError(e.message, null, false, "bulkhead_full");
+        if (e instanceof BulkheadFullError) {
+          // The call never reached the dependency: no verdict, but a half-open trial slot must be returned.
+          this.breaker.release();
+          throw new HttpCallError(e.message, null, false, "bulkhead_full");
+        }
         last = e instanceof HttpCallError ? e : new HttpCallError(String(e), null, true, "network");
-        if (last.kind !== "http" || last.retryable) this.breaker.failure(last.message);
+        // A non-retryable HTTP answer (4xx) means the dependency is up and answered: a success for the
+        // breaker (it also ends a half-open trial). Timeouts, network errors, 429 and 5xx are failures.
+        if (last.kind === "http" && !last.retryable) this.breaker.success();
+        else this.breaker.failure(last.message);
         if (!last.retryable) break;
       }
     }

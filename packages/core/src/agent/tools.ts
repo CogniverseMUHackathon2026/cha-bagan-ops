@@ -124,6 +124,10 @@ export function authorizeTool(
   const contract = TOOL_CONTRACTS[tool];
   if (!contract) return { guard: "tool.allowlist", verdict: "reject", detail: `"${tool}" is not an allowlisted tool` };
   const effective: AutonomyLevel = killSwitch ? "L0" : level;
+  // An autonomy value outside L0-L3 would compare as undefined (every `<` false → allowed): fail closed instead.
+  if (!Object.hasOwn(AUTONOMY_ORDER, effective)) {
+    return { guard: "tool.privilege", verdict: "reject", detail: `unknown autonomy level "${String(effective)}": ${tool} refused (failing closed)` };
+  }
   if (AUTONOMY_ORDER[effective] < AUTONOMY_ORDER[contract.minLevel]) {
     return {
       guard: killSwitch ? "control.kill_switch" : "tool.privilege",

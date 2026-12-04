@@ -18,8 +18,12 @@ export interface VerifyInput {
   nowMs: number;
   /** Whether the attributed change is no longer in effect (e.g. synced revision shows the old value). */
   causeRemoved: boolean;
-  /** Below this many requests a snapshot proves nothing (low-traffic guard). */
+  /** Below this many requests a snapshot proves nothing (low-traffic guard); it also breaks the good run. */
   minRequests?: number;
+  /** Snapshot bucket width; inferred from the snapshot spacing when absent (60 s when it cannot be inferred). */
+  bucketMs?: number;
+  /** How old the newest usable snapshot may be at nowMs (default: one bucket). */
+  maxStalenessMs?: number;
 }
 
 export interface VerificationResult {
@@ -33,35 +37,80 @@ export interface VerificationResult {
   next?: "hold_load_shedding" | "back_to_planning" | "keep_watching";
 }
 
+/** Median spacing between consecutive snapshots: the bucket the evaluator produced them at. */
+function inferBucketMs(snaps: IndicatorSnapshot[]): number | undefined {
+  const gaps: number[] = [];
+  for (let i = 1; i < snaps.length; i++) {
+    const g = snaps[i].atMs - snaps[i - 1].atMs;
+    if (g > 0) gaps.push(g);
+  }
+  if (gaps.length === 0) return undefined;
+  gaps.sort((a, b) => a - b);
+  return gaps[Math.floor(gaps.length / 2)];
+}
+
+const duration = (ms: number) => (ms >= 60_000 ? `${Math.round(ms / 60_000)} min` : `${Math.round(ms / 1000)} s`);
+
+/**
+ * Recovery = the indicator observed at target, continuously, for the hold period, up to now. Missing data is
+ * never read as healthy: a snapshot below minRequests BREAKS the good run (no traffic is not success), the hold
+ * is measured only up to the latest usable snapshot, and that snapshot must be recent (within one bucket of
+ * nowMs, or maxStalenessMs) — otherwise the result is "no data for N min — cannot confirm recovery".
+ */
 export function verifyRecovery(input: VerifyInput): VerificationResult {
   const allowed = 1 - input.objective;
   const minReq = input.minRequests ?? 1;
   const snaps = [...input.snapshots].sort((a, b) => a.atMs - b.atMs);
-  const usable = snaps.filter((s) => s.total >= minReq);
+  const usableAt = (i: number) => snaps[i].total >= minReq;
   const pct = (x: number) => `${(x * 100).toFixed(3)}%`;
+  const bucketMs = input.bucketMs ?? inferBucketMs(snaps) ?? 60_000;
+  const maxStalenessMs = input.maxStalenessMs ?? bucketMs;
+  const notRecovered = (heldForMs: number, reason: string, next: VerificationResult["next"]): VerificationResult => ({
+    causeRemoved: input.causeRemoved,
+    symptomResolved: false,
+    recovered: false,
+    heldForMs,
+    reason,
+    next,
+  });
 
-  if (usable.length === 0) {
-    return {
-      causeRemoved: input.causeRemoved,
-      symptomResolved: false,
-      recovered: false,
-      heldForMs: 0,
-      reason: "No usable traffic observed since the action; recovery cannot be verified",
-      next: "keep_watching",
-    };
+  let latestIdx = -1;
+  for (let i = snaps.length - 1; i >= 0 && latestIdx < 0; i--) if (usableAt(i)) latestIdx = i;
+  if (latestIdx < 0) {
+    return notRecovered(
+      0,
+      snaps.length === 0
+        ? "No traffic observed since the action — cannot confirm recovery"
+        : `No usable traffic since the action (${snaps.length} snapshot(s), all below ${minReq} request(s)) — cannot confirm recovery`,
+      "keep_watching",
+    );
   }
+  const latest = snaps[latestIdx];
 
-  // Longest run of good snapshots ending at the latest one.
+  // The trailing run of good, usable snapshots ending at the latest usable one. A snapshot without enough
+  // traffic ends the run just like a bad one: the indicator was not observed at target there.
   let runStart: number | null = null;
-  for (let i = usable.length - 1; i >= 0; i--) {
-    if (usable[i].errorRate <= allowed) runStart = usable[i].atMs;
-    else break;
+  for (let i = latestIdx; i >= 0; i--) {
+    if (!usableAt(i) || snaps[i].errorRate > allowed) break;
+    runStart = snaps[i].atMs;
   }
-  const latest = usable[usable.length - 1];
-  const heldForMs = runStart === null ? 0 : Math.max(0, input.nowMs - runStart);
+  // Measured to the latest usable snapshot, never to nowMs: time without data is not time at target.
+  const heldForMs = runStart === null ? 0 : Math.max(0, latest.atMs - runStart);
   const atTarget = runStart !== null;
-  const symptomResolved = atTarget && heldForMs >= input.holdMs;
 
+  // Data gap: newer snapshots without enough traffic, or nothing recent at all.
+  const silentAfter = snaps.length - 1 - latestIdx;
+  const staleMs = input.nowMs - latest.atMs;
+  if (silentAfter > 0 || staleMs > maxStalenessMs) {
+    const why = silentAfter > 0 ? `${silentAfter} later snapshot(s) below ${minReq} request(s)` : `newest usable snapshot is ${duration(staleMs)} old (bound ${duration(maxStalenessMs)})`;
+    return notRecovered(
+      heldForMs,
+      `No data for ${duration(Math.max(0, staleMs))} — cannot confirm recovery (${why}; last usable error rate ${pct(latest.errorRate)})`,
+      "keep_watching",
+    );
+  }
+
+  const symptomResolved = atTarget && heldForMs >= input.holdMs;
   let reason: string;
   let next: VerificationResult["next"];
   if (symptomResolved) {
@@ -142,9 +191,16 @@ export interface CauseRemoval {
 /** Cause removed = a later revision restored the old value and synced, and the mechanism's own signal went quiet. */
 export function assessCauseRemoved(input: CauseRemovalInput): CauseRemoval {
   const c = input.cause;
-  const revert = input.revisions
-    .filter((r) => r.objectKind === c.objectKind && r.objectName === c.objectName && r.field === c.field && r.previousValue === c.currentValue)
-    .sort((a, b) => (b.syncedAtMs ?? b.committedAtMs) - (a.syncedAtMs ?? a.committedAtMs))[0];
+  const when = (r: ConfigRevision) => r.syncedAtMs ?? r.mergedAtMs ?? r.committedAtMs;
+  const sameField = input.revisions.filter((r) => r.objectKind === c.objectKind && r.objectName === c.objectName && r.field === c.field);
+  // The cause is the LATEST revision that set the bad value (it may have been re-applied after an earlier
+  // revert, from any prior value); only a revision after it can have removed it — an older revert does not count.
+  const causeRev = sameField
+    .filter((r) => r.currentValue === c.currentValue && r.previousValue !== c.currentValue)
+    .sort((a, b) => when(b) - when(a))[0];
+  const revert = sameField
+    .filter((r) => r.previousValue === c.currentValue && (!causeRev || when(r) > when(causeRev)))
+    .sort((a, b) => when(b) - when(a))[0];
   const evidence: string[] = [];
   let removed = false;
   if (revert) {
@@ -152,7 +208,11 @@ export function assessCauseRemoved(input: CauseRemovalInput): CauseRemoval {
     removed = effective <= input.appliedAtMs + 60_000;
     evidence.push(`${revert.id}: ${c.objectKind}/${c.objectName} ${c.field} ${revert.previousValue} → ${revert.currentValue}, ${revert.syncedAtMs ? "synced" : "committed"} at ${new Date(effective).toISOString()}`);
     if (revert.currentValue !== c.previousValue) evidence.push(`the restored value ${revert.currentValue} differs from the pre-incident value ${c.previousValue}`);
-  } else evidence.push(`no revision restores ${c.objectKind}/${c.objectName} ${c.field} from ${c.currentValue}`);
+  } else {
+    evidence.push(
+      `no revision restores ${c.objectKind}/${c.objectName} ${c.field} from ${c.currentValue}${causeRev ? ` after ${causeRev.id} (${new Date(when(causeRev)).toISOString()})` : ""}`,
+    );
+  }
   const after = input.metrics.filter((m) => input.mechanismSignals.includes(m.name) && m.windowStartMs >= input.appliedAtMs - 1000);
   const active = after.filter((m) => m.value > 0);
   if (after.length > 0) {
@@ -183,6 +243,8 @@ export interface PostRemediationInput {
   executedPlanDigest: string;
   history: RemediationAttempt[];
   minRequests?: number;
+  bucketMs?: number;
+  maxStalenessMs?: number;
 }
 
 export interface PostRemediationVerdict extends VerificationResult {
@@ -203,6 +265,8 @@ export function verifyAfterRemediation(input: PostRemediationInput): PostRemedia
     nowMs: input.nowMs,
     causeRemoved: input.causeRemoval.removed,
     minRequests: input.minRequests,
+    bucketMs: input.bucketMs,
+    maxStalenessMs: input.maxStalenessMs,
   });
   const explanation: string[] = [];
   explanation.push(`Cause removed: ${input.causeRemoval.removed ? "YES" : "NO"} — ${input.causeRemoval.evidence.join("; ")}.`);

@@ -67,8 +67,8 @@ export class UnknownExclusionRuleError extends Error {
 
 export function resolveRules(ids: string[]): ExclusionRule[] {
   return ids.map((id) => {
-    const rule = EXCLUSION_RULES[id];
-    if (!rule) throw new UnknownExclusionRuleError(id);
-    return rule;
+    // Own keys only: "constructor", "__proto__", "toString" … are not rules.
+    if (!Object.hasOwn(EXCLUSION_RULES, id)) throw new UnknownExclusionRuleError(id);
+    return EXCLUSION_RULES[id];
   });
 }

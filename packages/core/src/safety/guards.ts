@@ -12,6 +12,24 @@ const block = (reason: string, escalate: boolean, facts?: SafetyVerdict["facts"]
   facts,
 });
 
+/** Why escalate-level actions pass every guard. */
+export const ESCALATION_EXEMPT_REASON = "escalation changes no system; always allowed, even with the kill switch";
+
+/**
+ * Handing an incident to a human (action level "escalate") changes no system, so no guard may refuse or hold
+ * it: not the kill switch, not L0, not an approval wait. Every guard below is wrapped with this exemption;
+ * every other action is checked exactly as before.
+ */
+function exemptEscalation(g: Guard): Guard {
+  return {
+    ...g,
+    check(ctx, prior) {
+      if (ctx.action.level === "escalate") return pass(ESCALATION_EXEMPT_REASON, { escalationExempt: true });
+      return g.check(ctx, prior);
+    },
+  };
+}
+
 const minutes = (ms: number) => Math.max(0, Math.floor(ms / 60_000));
 const objectName = (ctx: SafetyContext) =>
   ctx.targetRevision
@@ -34,7 +52,7 @@ function lastTouchMs(ctx: SafetyContext): { ms: number; which: string } | null {
   return best;
 }
 
-export const humanRecencyGuard: Guard = {
+export const humanRecencyGuard: Guard = exemptEscalation({
   id: "human_recency",
   name: "Recent human change",
   check(ctx) {
@@ -59,9 +77,9 @@ export const humanRecencyGuard: Guard = {
     }
     return pass(`${r.author} changed ${objectName(ctx)} ${age} min ago (≥ ${limit} min)`, { author: r.author, ageMinutes: age });
   },
-};
+});
 
-export const emergencyGuard: Guard = {
+export const emergencyGuard: Guard = exemptEscalation({
   id: "emergency",
   name: "Declared emergency",
   check(ctx) {
@@ -98,9 +116,9 @@ export const emergencyGuard: Guard = {
     }
     return pass(`No emergency declaration on ${r.commitSha}`);
   },
-};
+});
 
-export const selfHealGuard: Guard = {
+export const selfHealGuard: Guard = exemptEscalation({
   id: "self_heal",
   name: "Self-healing controller ownership",
   check(ctx) {
@@ -129,9 +147,9 @@ export const selfHealGuard: Guard = {
       { controller: g.controller, path: `${g.repository}/${t.path}`, reconcileSeconds: every },
     );
   },
-};
+});
 
-export const syncWindowGuard: Guard = {
+export const syncWindowGuard: Guard = exemptEscalation({
   id: "sync_window",
   name: "Sync window",
   check(ctx) {
@@ -143,9 +161,9 @@ export const syncWindowGuard: Guard = {
       { controller: ctx.gitops!.controller },
     );
   },
-};
+});
 
-export const idempotencyGuard: Guard = {
+export const idempotencyGuard: Guard = exemptEscalation({
   id: "idempotency",
   name: "Idempotency and reversibility",
   check(ctx) {
@@ -156,9 +174,9 @@ export const idempotencyGuard: Guard = {
     if (!a.reversible) return hold(`${a.title} cannot be undone (${a.reversibility}); needs a human`);
     return pass(`Idempotent and reversible: ${a.reversibility}`);
   },
-};
+});
 
-export const blastRadiusGuard: Guard = {
+export const blastRadiusGuard: Guard = exemptEscalation({
   id: "blast_radius",
   name: "Blast radius",
   check(ctx) {
@@ -171,9 +189,9 @@ export const blastRadiusGuard: Guard = {
     }
     return pass(`Limited to ${b.description}`, { objects: b.objects.length });
   },
-};
+});
 
-export const autonomyGuard: Guard = {
+export const autonomyGuard: Guard = exemptEscalation({
   id: "autonomy",
   name: "Autonomy level",
   check(ctx) {
@@ -189,11 +207,14 @@ export const autonomyGuard: Guard = {
         if (ctx.action.channel === "git_pr") return hold("Git remediation (R11) always needs human approval and CI, even at L3");
         if (!ctx.action.allowlisted) return hold(`${ctx.action.title} is not on the L3 allowlist`);
         return pass("Autonomy L3 and the action is allowlisted");
+      default:
+        // A level outside L0-L3 (a typo, a stale setting, a missing value) fails closed.
+        return block(`Unknown autonomy level "${String(ctx.autonomy)}": failing closed (observe only)`, false, { autonomy: String(ctx.autonomy) });
     }
   },
-};
+});
 
-export const approvalGuard: Guard = {
+export const approvalGuard: Guard = exemptEscalation({
   id: "approval",
   name: "Human approval",
   check(ctx, prior) {
@@ -228,7 +249,7 @@ export const approvalGuard: Guard = {
     }
     return { outcome: "hold", reason: `Needs approval from a ${role}: ${holds.map((h) => h.guardName).join(", ")}`, approverRole: role };
   },
-};
+});
 
 /** Section 19 order: human-recency → emergency → self-heal → sync window → idempotency → blast radius → autonomy → approval. */
 export const DEFAULT_GUARDS: Guard[] = [

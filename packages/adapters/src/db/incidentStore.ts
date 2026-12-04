@@ -373,6 +373,7 @@ function toExecution(r: any): ExecutionRecord {
     replays: r.replays ?? [],
     ...(r.lease_until ? { leaseExpiresAtMs: new Date(r.lease_until).getTime() } : {}),
     leaseExpired: inProgress && r.lease_expired === true,
+    ...(r.lease_owner ? { leaseOwner: r.lease_owner as string } : {}),
   };
 }
 
@@ -383,9 +384,11 @@ const leaseMsOf = (ms: number | undefined, fallback: number) => Math.max(1, Math
  * The core's IdempotencyStore port on Postgres: putIfAbsent is one atomic INSERT … ON CONFLICT DO NOTHING.
  * Reservations carry a lease (lease_until, on the database clock so every API instance agrees); an expired
  * lease is taken over by one atomic UPDATE … WHERE lease_until < now() RETURNING, so exactly one claimant wins.
+ * Fencing (migration 007): lease_owner is the holder's token; renewLease and complete only touch the row while
+ * that owner still holds the IN_PROGRESS reservation, so a slow executor that lost its lease cannot overwrite.
  */
 export class PgIdempotencyStore implements IdempotencyStore {
-  private readonly leaseMs: number;
+  readonly leaseMs: number;
   constructor(
     private sql: Sql,
     private incidentId: string | null = null,
@@ -402,9 +405,10 @@ export class PgIdempotencyStore implements IdempotencyStore {
   async putIfAbsent(rec: ExecutionRecord) {
     const ms = leaseMsOf(rec.leaseMs, this.leaseMs);
     const rows = await this.sql`
-      INSERT INTO idempotency_keys (key, incident_id, action_id, args_digest, status, actor, first_at_ms, lease_until)
+      INSERT INTO idempotency_keys (key, incident_id, action_id, args_digest, status, actor, first_at_ms, lease_until, lease_owner)
       VALUES (${rec.idempotencyKey}, ${this.incidentId}, ${rec.actionId}, ${rec.argsDigest}, 'IN_PROGRESS',
-              ${this.sql.json(clean(rec.actor) as any)}, ${rec.firstAtMs}, now() + ${ms}::int * interval '1 millisecond')
+              ${this.sql.json(clean(rec.actor) as any)}, ${rec.firstAtMs}, now() + ${ms}::int * interval '1 millisecond',
+              ${rec.leaseOwner ?? null})
       ON CONFLICT (key) DO NOTHING RETURNING key`;
     return rows.length === 1;
   }
@@ -417,6 +421,7 @@ export class PgIdempotencyStore implements IdempotencyStore {
     const rows = await this.sql`
       UPDATE idempotency_keys
          SET lease_until = now() + ${ms}::int * interval '1 millisecond',
+             lease_owner = ${claim.owner ?? null},
              replays = replays || ${this.sql.json([entry] as any)}::jsonb,
              updated_at = now()
        WHERE key = ${key} AND status = 'IN_PROGRESS' AND args_digest = ${claim.argsDigest}
@@ -425,10 +430,27 @@ export class PgIdempotencyStore implements IdempotencyStore {
     return rows.length === 1;
   }
 
-  async complete(key: string, outcome: ExecutionOutcome) {
-    await this.sql`
-      UPDATE idempotency_keys SET status = 'DONE', outcome = ${this.sql.json(clean(outcome) as any)}, updated_at = now()
-      WHERE key = ${key}`;
+  async renewLease(key: string, owner: string, leaseMs?: number) {
+    const ms = leaseMsOf(leaseMs, this.leaseMs);
+    const rows = await this.sql`
+      UPDATE idempotency_keys SET lease_until = now() + ${ms}::int * interval '1 millisecond', updated_at = now()
+       WHERE key = ${key} AND status = 'IN_PROGRESS' AND lease_owner = ${owner}
+      RETURNING key`;
+    return rows.length === 1;
+  }
+
+  /** Fenced completion: only the current owner of an IN_PROGRESS reservation completes it (false = lease lost). */
+  async complete(key: string, outcome: ExecutionOutcome, owner?: string) {
+    const json = this.sql.json(clean(outcome) as any);
+    const rows =
+      owner === undefined
+        ? await this.sql`
+            UPDATE idempotency_keys SET status = 'DONE', outcome = ${json}, updated_at = now()
+             WHERE key = ${key} AND status = 'IN_PROGRESS' RETURNING key`
+        : await this.sql`
+            UPDATE idempotency_keys SET status = 'DONE', outcome = ${json}, updated_at = now()
+             WHERE key = ${key} AND status = 'IN_PROGRESS' AND lease_owner = ${owner} RETURNING key`;
+    return rows.length === 1;
   }
 
   async recordReplay(key: string, replay: ReplayEntry) {
@@ -456,13 +478,18 @@ export interface PlatformSettings {
   updatedAtMs: number;
 }
 
+const AUTONOMY_LEVELS: readonly AutonomyLevel[] = ["L0", "L1", "L2", "L3"];
+
 export class PgSettingsStore {
   constructor(private sql: Sql) {}
 
-  async get(): Promise<PlatformSettings> {
-    const rows = await this.sql`SELECT key, value, updated_by, updated_at FROM platform_settings WHERE key IN ('autonomy', 'kill_switch', 'git_ci_delay_ms')`;
+  /** Reads the settings with the given connection (the pool, or a transaction holding the settings lock). */
+  async get(db: any = this.sql): Promise<PlatformSettings> {
+    const rows = await db`SELECT key, value, updated_by, updated_at FROM platform_settings WHERE key IN ('autonomy', 'kill_switch', 'git_ci_delay_ms')`;
     const by = new Map(rows.map((r: any) => [r.key as string, r]));
-    const autonomy = ((by.get("autonomy") as any)?.value ?? "L2") as AutonomyLevel;
+    const storedAutonomy = (by.get("autonomy") as any)?.value;
+    // Missing → the L2 default; a stored value outside L0-L3 (corrupt or hand-edited) fails closed to L0.
+    const autonomy: AutonomyLevel = storedAutonomy === undefined || storedAutonomy === null ? "L2" : AUTONOMY_LEVELS.includes(storedAutonomy) ? storedAutonomy : "L0";
     const killSwitch = Boolean((by.get("kill_switch") as any)?.value ?? false);
     const latest = rows.reduce((a: any, b: any) => (!a || b.updated_at > a.updated_at ? b : a), null as any);
     return {
@@ -475,15 +502,22 @@ export class PgSettingsStore {
     };
   }
 
-  /** Updates settings and writes the audit event + notification in the same transaction. */
+  /**
+   * Updates settings and writes the audit event + notification in the same transaction. Requests are serialised
+   * by an advisory lock and `before` is read under it, so concurrent requests never see a stale `before`.
+   * Every requested field is written and audited, even when it already holds that value (an idempotent set):
+   * a kill-switch engage racing a release is never silently dropped, and each request leaves an audit row.
+   */
   async update(
     change: { autonomy?: AutonomyLevel; killSwitch?: boolean; gitCiDelayMs?: number },
     actor: Actor,
     reason: string,
   ): Promise<{ before: PlatformSettings; after: PlatformSettings }> {
-    const before = await this.get();
+    let before!: PlatformSettings;
+    let after!: PlatformSettings;
     await this.sql.begin(async (tx: any) => {
       await tx`SELECT pg_advisory_xact_lock(727274)`;
+      before = await this.get(tx);
       const audit = async (eventType: string, payload: Record<string, unknown>) => {
         const id = newEventId();
         await tx`
@@ -494,22 +528,31 @@ export class PgSettingsStore {
           VALUES ('notification', 'platform-settings', ${"notify:" + id},
                   ${tx.json({ channel: "oncall", eventType, eventId: id, actor: actor.id, subject: `Platform: ${eventType.replace(/_/g, " ")}`, body: `${JSON.stringify(payload)} — ${reason}` } as any)})`;
       };
-      if (change.autonomy !== undefined && change.autonomy !== before.autonomy) {
-        await tx`UPDATE platform_settings SET value = ${tx.json(change.autonomy)}, updated_by = ${actor.id}, updated_at = now() WHERE key = 'autonomy'`;
-        await audit("autonomy_changed", { from: before.autonomy, to: change.autonomy });
-      }
-      if (change.killSwitch !== undefined && change.killSwitch !== before.killSwitch) {
-        await tx`UPDATE platform_settings SET value = ${tx.json(change.killSwitch)}, updated_by = ${actor.id}, updated_at = now() WHERE key = 'kill_switch'`;
-        await audit("kill_switch", { on: change.killSwitch, effectiveAutonomy: change.killSwitch ? "L0" : (change.autonomy ?? before.autonomy) });
-      }
-      if (change.gitCiDelayMs !== undefined && change.gitCiDelayMs !== before.gitCiDelayMs) {
+      const set = async (key: string, value: unknown) => {
         await tx`
-          INSERT INTO platform_settings (key, value, updated_by) VALUES ('git_ci_delay_ms', ${tx.json(change.gitCiDelayMs)}, ${actor.id})
+          INSERT INTO platform_settings (key, value, updated_by) VALUES (${key}, ${tx.json(value as any)}, ${actor.id})
           ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`;
-        await audit("settings_changed", { field: "gitCiDelayMs", from: before.gitCiDelayMs, to: change.gitCiDelayMs });
+      };
+      if (change.autonomy !== undefined) {
+        await set("autonomy", change.autonomy);
+        await audit("autonomy_changed", { from: before.autonomy, to: change.autonomy, unchanged: change.autonomy === before.autonomy });
       }
+      if (change.killSwitch !== undefined) {
+        await set("kill_switch", change.killSwitch);
+        await audit("kill_switch", {
+          on: change.killSwitch,
+          wasOn: before.killSwitch,
+          unchanged: change.killSwitch === before.killSwitch,
+          effectiveAutonomy: change.killSwitch ? "L0" : (change.autonomy ?? before.autonomy),
+        });
+      }
+      if (change.gitCiDelayMs !== undefined) {
+        await set("git_ci_delay_ms", change.gitCiDelayMs);
+        await audit("settings_changed", { field: "gitCiDelayMs", from: before.gitCiDelayMs, to: change.gitCiDelayMs, unchanged: change.gitCiDelayMs === before.gitCiDelayMs });
+      }
+      after = await this.get(tx);
     });
-    return { before, after: await this.get() };
+    return { before, after };
   }
 }
 

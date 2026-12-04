@@ -247,7 +247,7 @@ export class BudgetGuard {
   exceeded(nowMs: number): GuardDecision | null {
     const b = this.budget;
     if (this.steps >= b.maxSteps) return { guard: "budget.steps", verdict: "stop", detail: `${this.steps} steps reached the limit of ${b.maxSteps}` };
-    if (this.toolCalls > b.maxToolCalls) return { guard: "budget.tool_calls", verdict: "stop", detail: `${this.toolCalls} tool calls exceed ${b.maxToolCalls}` };
+    if (this.toolCalls >= b.maxToolCalls) return { guard: "budget.tool_calls", verdict: "stop", detail: `${this.toolCalls} tool calls reached the limit of ${b.maxToolCalls}` };
     if (this.reasoningCalls >= b.maxReasoningCalls) return { guard: "budget.reasoning_calls", verdict: "stop", detail: `${this.reasoningCalls} model calls reached the limit of ${b.maxReasoningCalls}` };
     if (this.tokens > b.maxTokens) return { guard: "budget.tokens", verdict: "stop", detail: `${this.tokens} tokens exceed ${b.maxTokens}` };
     if (nowMs - this.startMs > b.maxWallMs) return { guard: "budget.wall_clock", verdict: "stop", detail: `${nowMs - this.startMs} ms exceeds ${b.maxWallMs} ms` };

@@ -2,9 +2,12 @@
 // OpenTelemetry Collector. Failed batches are never silently lost: they are spooled to disk and can
 // be flushed exactly once when the collector is back (no double counting: each record keeps its
 // original timestamp and id, and only batches that were NOT accepted are re-sent).
+// A batch the collector refuses for good (non-retryable HTTP 4xx, e.g. 400 malformed or 413 too large) is not
+// spooled — re-sending it can never succeed and would block every batch behind it. It goes to a dead-letter
+// folder (kept for inspection, never re-sent automatically) and is logged.
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HttpCallError, ResilientHttp } from "../resilience";
 
@@ -106,14 +109,24 @@ export interface ExportResult {
   status: number | null;
   error?: string;
   spooled?: string;
+  /** Set when the collector refused the batch for good: where it was parked (or "" when no folder is configured). */
+  deadLettered?: string;
   records: number;
 }
 
 export interface OtlpExporterOptions {
   endpoint?: string; // default http://localhost:4318
   spoolDir?: string; // where undelivered batches go; omit to disable spooling
+  /** Where batches the collector refuses for good go (default: <spoolDir>/dead-letter). */
+  deadLetterDir?: string;
   timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+  /** Where dead-letter notices are logged (default console.warn). */
+  log?: (message: string) => void;
 }
+
+/** A refusal that re-sending cannot fix: the collector answered with a non-retryable HTTP status (4xx except 429). */
+const isPermanent = (e: unknown) => e instanceof HttpCallError && e.kind === "http" && !e.retryable;
 
 export class OtlpHttpJsonExporter {
   readonly endpoint: string;
@@ -128,7 +141,31 @@ export class OtlpHttpJsonExporter {
       cooldownMs: 10_000,
       maxConcurrent: 4,
       maxCallsPerMinute: 10_000,
+      ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
     });
+  }
+
+  private get deadLetterDir(): string | undefined {
+    return this.opts.deadLetterDir ?? (this.opts.spoolDir ? join(this.opts.spoolDir, "dead-letter") : undefined);
+  }
+
+  private log(message: string) {
+    (this.opts.log ?? ((m: string) => console.warn(m)))(message);
+  }
+
+  /** Parks a batch the collector refused for good; returns its path ("" when no folder is configured). */
+  private deadLetter(signal: Signal, body: unknown, records: number, err: HttpCallError, fromFile?: string): string {
+    const dir = this.deadLetterDir;
+    let where = "";
+    if (dir) {
+      mkdirSync(dir, { recursive: true });
+      const json = JSON.stringify({ signal, records, body, status: err.status, error: err.message, deadLetteredAtMs: Date.now() });
+      where = join(dir, `${Date.now()}-${signal}-${createHash("sha1").update(json).digest("hex").slice(0, 12)}.json`);
+      writeFileSync(where, json);
+      if (fromFile) rmSync(fromFile);
+    }
+    this.log(`otlp: ${signal} batch of ${records} record(s) refused by the collector (${err.message.slice(0, 200)}); not retryable — ${where ? `moved to dead-letter ${where}` : "dropped (no dead-letter folder configured)"}`);
+    return where;
   }
 
   async export(signal: Signal, body: unknown, records: number): Promise<ExportResult> {
@@ -146,6 +183,9 @@ export class OtlpHttpJsonExporter {
       return { signal, ok: true, status: res.status, records };
     } catch (e) {
       const err = e instanceof HttpCallError ? e : new HttpCallError(String(e), null, true, "network");
+      if (isPermanent(err)) {
+        return { signal, ok: false, status: err.status, error: err.message, deadLettered: this.deadLetter(signal, body, records, err), records };
+      }
       const spooled = this.spool(signal, body, records);
       return { signal, ok: false, status: err.status, error: err.message, spooled, records };
     }
@@ -164,16 +204,34 @@ export class OtlpHttpJsonExporter {
     return file;
   }
 
-  /** Re-sends spooled batches in order; a batch file is deleted only after the collector accepted it. */
-  async flushSpool(): Promise<{ sent: number; failed: number; records: number }> {
+  /**
+   * Re-sends spooled batches in order; a batch file is deleted only after the collector accepted it. A batch the
+   * collector refuses for good (or an unreadable file) moves to the dead-letter folder instead of blocking the rest.
+   */
+  async flushSpool(): Promise<{ sent: number; failed: number; records: number; deadLettered: number }> {
     const dir = this.opts.spoolDir;
-    if (!dir || !existsSync(dir)) return { sent: 0, failed: 0, records: 0 };
+    if (!dir || !existsSync(dir)) return { sent: 0, failed: 0, records: 0, deadLettered: 0 };
     let sent = 0;
     let failed = 0;
     let records = 0;
+    let deadLettered = 0;
     for (const f of readdirSync(dir).filter((x) => x.endsWith(".json")).sort()) {
       const file = join(dir, f);
-      const { signal, body, records: n } = JSON.parse(readFileSync(file, "utf-8")) as { signal: Signal; body: unknown; records: number };
+      let batch: { signal: Signal; body: unknown; records: number };
+      try {
+        batch = JSON.parse(readFileSync(file, "utf-8"));
+      } catch (e) {
+        const dl = this.deadLetterDir;
+        if (dl) {
+          mkdirSync(dl, { recursive: true });
+          renameSync(file, join(dl, f));
+        }
+        this.log(`otlp: spooled batch ${f} is unreadable (${e instanceof Error ? e.message : String(e)}); ${dl ? `moved to dead-letter ${join(dl, f)}` : "left in place"}`);
+        if (!dl) break;
+        deadLettered++;
+        continue;
+      }
+      const { signal, body, records: n } = batch;
       try {
         await this.http.request(`${this.endpoint}/v1/${signal}`, {
           method: "POST",
@@ -183,12 +241,20 @@ export class OtlpHttpJsonExporter {
         rmSync(file);
         sent++;
         records += n;
-      } catch {
+      } catch (e) {
+        if (isPermanent(e)) {
+          // Re-sending can never succeed: park it and go on with the next batch.
+          const where = this.deadLetter(signal, body, n, e as HttpCallError, file);
+          if (where) {
+            deadLettered++;
+            continue;
+          }
+        }
         failed++;
-        break; // keep order: stop at the first failure, retry later
+        break; // keep order: stop at the first (transient) failure, retry later
       }
     }
-    return { sent, failed, records };
+    return { sent, failed, records, deadLettered };
   }
 
   spoolCount(): number {

@@ -32,7 +32,7 @@ export function validateSloPatch(patch: SloPatch): FieldProblem[] {
     if (!Array.isArray(exclusions) || exclusions.some((e) => typeof e !== "string")) {
       problems.push({ field: "exclusions", problem: "must be an array of rule ids" });
     } else {
-      const unknown = exclusions.filter((e) => !EXCLUSION_RULES[e as string]);
+      const unknown = exclusions.filter((e) => !Object.hasOwn(EXCLUSION_RULES, e as string)); // own keys only: not "constructor"/"__proto__"
       if (unknown.length) {
         problems.push({
           field: "exclusions",
