@@ -102,12 +102,21 @@ describe("architecture: the domain core is pure (hexagonal boundary)", () => {
     }
   });
 
-  // IncidentCommand (the driving port for API and UI) is being added by the incident-API lane.
-  const hasIncidentCommand = files.some((f) => /export\s+(interface|type)\s+IncidentCommand\b/.test(readFileSync(f, "utf-8")));
-  it.skipIf(!hasIncidentCommand)("owns the driving port IncidentCommand", () => {
-    expect(hasIncidentCommand).toBe(true);
+  it("owns the driving port IncidentCommand (with its handler and bus) and the Notifier / ChangeEventSource ports", () => {
+    const ports = readFileSync(join(CORE_SRC, "ports.ts"), "utf-8");
+    expect(ports).toMatch(/export\s+type\s+IncidentCommand\b/);
+    for (const port of ["IncidentCommandHandler", "CommandBus", "Notifier", "ChangeEventSource"]) {
+      expect(ports, `port ${port}`).toMatch(new RegExp(`export interface ${port}\\b`));
+    }
   });
-  if (!hasIncidentCommand) it.todo("driving port IncidentCommand: not in packages/core/src yet (incident API lane in progress)");
+
+  it("the pipeline, command handler and change search live in the core and stay pure", () => {
+    for (const dir of ["pipeline", "changes"]) {
+      const inDir = files.filter((f) => f.startsWith(join(CORE_SRC, dir) + sep));
+      expect(inDir.length, `core/src/${dir}`).toBeGreaterThan(0);
+      expect(inDir.flatMap((f) => coreViolations(f, readFileSync(f, "utf-8")))).toEqual([]);
+    }
+  });
 });
 
 describe("architecture: adapters depend on the core, never on the apps", () => {

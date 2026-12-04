@@ -19,3 +19,5 @@ export * from "./agent";
 export * from "./slo/advanced";
 export * from "./correlate";
 export * from "./learn";
+export * from "./pipeline";
+export * from "./changes";

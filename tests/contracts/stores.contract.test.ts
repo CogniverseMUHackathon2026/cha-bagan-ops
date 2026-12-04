@@ -145,7 +145,5 @@ if (PG) {
   });
 }
 
-describe("state ports still being built", () => {
-  it.todo("Notification port adapter (the worker writes notifications rows; no Notification port implementation is declared yet)");
-  // Outbox drain by the worker: tests/contracts/outbox.contract.test.ts
-});
+// Notifier / Notification port adapters (console, webhook, outbox-backed): tests/contracts/notifier.contract.test.ts
+// Outbox drain by the worker: tests/contracts/outbox.contract.test.ts

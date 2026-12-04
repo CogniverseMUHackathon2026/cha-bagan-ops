@@ -2,14 +2,13 @@
 // ObservationStore. One shared suite runs against:
 //   1. a fixture reference built from the scenario file in this test (the oracle: what the fixture says), and
 //   2. the Postgres adapter (PgObservationStore) after the same scenario is replayed into it.
-// Both must give the same answers. The shipped fixture adapter and the live adapters (Prometheus, Loki,
-// Tempo) are listed as todos until their modules exist.
+// Both must give the same answers. The ChangeEvent port is also run over the four R10 source adapters; the live
+// adapters (Prometheus, Loki, Tempo) run when LIVE_TELEMETRY_RUN names a replayed run.
 
-import { existsSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ChangeEvent, ConfigRevision, LogQuery, MetricsQuery, ObservationStore, Page, TraceQuery } from "@ops/core";
-import { PgObservationStore, PgScenarioStore, type ScenarioData } from "@ops/adapters";
-import { repo, scenario } from "../helpers";
+import { PgObservationStore, PgScenarioStore, buildReplay, createLiveTelemetry, fixtureChangeEvent, staticRun, type ScenarioData } from "@ops/adapters";
+import { scenario } from "../helpers";
 import { PG_SKIP_REASON, openTestDb, pgAvailable, resetScenarioTables, type TestDb } from "./pg";
 
 type Telemetry = MetricsQuery & LogQuery & TraceQuery & ChangeEvent & ObservationStore;
@@ -166,10 +165,56 @@ if (PG) {
   });
 }
 
-describe("telemetry contract: adapters still being built", () => {
-  // Section 19: each telemetry port ships a fixture adapter and one live adapter. Neither exists in
-  // packages/adapters yet; when they land, register them with telemetryContract(...) above.
-  it.todo("shipped fixture adapter for MetricsQuery/LogQuery/TraceQuery/ChangeEvent (packages/adapters/src/fixtures)");
-  it.todo(`live adapters: Prometheus (MetricsQuery), Loki (LogQuery), Tempo (TraceQuery)${existsSync(repo("packages/adapters/src/live")) ? " — packages/adapters/src/live exists, wire it in" : " — packages/adapters/src/live not present yet"}`);
-  it.todo("ChangeEvent from four sources (Git, GitOps, Kubernetes audit, feature flags) as separate adapters");
+// ChangeEvent through the four R10 source adapters (Git, GitOps, Kubernetes audit, feature flags), fixture-backed:
+// the same ChangeEvent assertions as the shared suite. Per-adapter contracts: tests/contracts/changes.contract.test.ts.
+describe("telemetry contract: ChangeEvent over the four source adapters (fixture-backed, scenario A)", () => {
+  const d = data();
+  const port: ChangeEvent = fixtureChangeEvent(d, "RUN-FIXTURE");
+  it("revisions with author, merge/sync times and message, filterable by object and time", async () => {
+    expect(plain(byId(await port.listChanges("RUN-FIXTURE")))).toEqual(plain(byId(d.revisions)));
+    const r: ConfigRevision = d.revisions[0];
+    expect(ids(await port.listChanges("RUN-FIXTURE", { objectKind: r.objectKind, objectName: r.objectName }))).toEqual(ids(d.revisions.filter((x) => x.objectName === r.objectName && x.objectKind === r.objectKind)));
+    expect(await port.listChanges("RUN-FIXTURE", { sinceMs: r.committedAtMs + 1 })).toEqual([]);
+    expect(ids(await port.listChanges("RUN-FIXTURE", { untilMs: r.committedAtMs }))).toEqual(ids(d.revisions.filter((x) => x.committedAtMs <= r.committedAtMs)));
+  });
+  it("an unknown run id returns nothing", async () => {
+    expect(await port.listChanges("RUN-DOES-NOT-EXIST")).toEqual([]);
+  });
+});
+
+// Live adapters (Prometheus / Loki / Tempo) need the observability stack with a replayed run. Opt in with
+//   pnpm infra:up && tsx scripts/telemetry/replay.ts --run A && LIVE_TELEMETRY_RUN=A pnpm test
+// (LIVE_TELEMETRY_SCENARIO defaults to the run key; backend URLs come from PROMETHEUS_URL / LOKI_URL / TEMPO_URL).
+const LIVE_RUN = process.env.LIVE_TELEMETRY_RUN;
+describe.skipIf(!LIVE_RUN)("telemetry contract: live adapters (Prometheus, Loki, Tempo) against a replayed run [LIVE_TELEMETRY_RUN]", () => {
+  const sid = process.env.LIVE_TELEMETRY_SCENARIO ?? LIVE_RUN ?? "A";
+  it("MetricsQuery (PromQL): every series of the run, names and values as in the fixture", async () => {
+    const sc = scenario(sid);
+    const lt = createLiveTelemetry(staticRun({ key: LIVE_RUN!, startMs: sc.windowStartMs, endMs: sc.windowEndMs }));
+    const { manifest } = buildReplay(sc, { runKey: LIVE_RUN! });
+    const series = await lt.metrics.querySeries(LIVE_RUN!);
+    expect(series.length).toBe(manifest.expected.metricSeries);
+    const want = new Map(sc.metrics.map((m) => [m.id, m]));
+    expect(series.every((s) => want.get(s.id)?.value === s.value && want.get(s.id)?.name === s.name)).toBe(true);
+  });
+  it("LogQuery (LogQL): every line, ids and trace ids as in the fixture", async () => {
+    const sc = scenario(sid);
+    const lt = createLiveTelemetry(staticRun({ key: LIVE_RUN!, startMs: sc.windowStartMs, endMs: sc.windowEndMs }));
+    const logs = await lt.logs.queryLogs(LIVE_RUN!);
+    expect(logs.length).toBe(buildReplay(sc, { runKey: LIVE_RUN! }).manifest.expected.logs);
+    expect(logs.every((l) => sc.logs.find((x) => x.id === l.id)?.traceId === l.traceId)).toBe(true);
+  });
+  it("TraceQuery (TraceQL): every error trace complete (tail sampling keeps errors)", async () => {
+    const sc = scenario(sid);
+    const lt = createLiveTelemetry(staticRun({ key: LIVE_RUN!, startMs: sc.windowStartMs, endMs: sc.windowEndMs }));
+    for (const t of buildReplay(sc, { runKey: LIVE_RUN! }).manifest.expected.errorTraceIds) {
+      expect((await lt.traces.getTrace(LIVE_RUN!, t)).length).toBe(sc.spans.filter((s) => s.traceId === t).length);
+    }
+  });
+});
+
+describe("telemetry contract: adapters still to be built", () => {
+  // Fixture mode serves metrics/logs/traces from the Postgres copy of the fixture (PgObservationStore, covered above);
+  // a file-backed Metrics/Log/TraceQuery adapter would live in packages/adapters/src/fixtures, which has only the loader.
+  it.todo("file-backed fixture adapter for MetricsQuery/LogQuery/TraceQuery in packages/adapters/src/fixtures (fixture mode reads the Postgres copy instead)");
 });

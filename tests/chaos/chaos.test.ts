@@ -4,7 +4,8 @@
 //   - the agent run is killed and restarted → proposals are idempotent, nothing is recorded twice;
 //   - identical action submissions race → the side effect happens once, every submission is recorded;
 //   - an executor dies mid-action → a retry never applies the side effect a second time;
-//   - the outbox worker is killed mid-delivery → the message is delivered later, exactly once.
+//   - the outbox worker is killed mid-delivery → the message is delivered later, exactly once;
+//   - Postgres is unreachable → remediation execution fails closed (no side effect).
 // Collector and API-instance kills need running infrastructure (nginx, two Next.js instances): todos.
 
 import { afterAll, describe, expect, it } from "vitest";
@@ -18,7 +19,7 @@ import {
   type Reasoning,
   type RemediationCommand,
 } from "@ops/core";
-import { ReasoningHttpError, ResilientReasoning, RulesReasoning, createDb, createFixtureTools, evidenceFromScenario, type FixtureToolExecutor, type Sql } from "@ops/adapters";
+import { PgIdempotencyStore, ReasoningHttpError, ResilientReasoning, RulesReasoning, createDb, createFixtureTools, evidenceFromScenario, type FixtureToolExecutor, type Sql } from "@ops/adapters";
 import { bundleFor, config, human, optionalModule, scenario, steppingClock, symptomServiceOf } from "../helpers";
 import { PG_SKIP_REASON, openTestDb, pgAvailable, type TestDb } from "../contracts/pg";
 
@@ -323,8 +324,27 @@ describe("chaos: the worker is killed mid-delivery", () => {
   });
 });
 
-describe("chaos: process kills that need the in-progress pieces", () => {
-  it.todo("stop the OpenTelemetry Collector for 90 s: labelled degraded mode, no double counting after it returns (R7)");
-  it.todo("kill one API instance behind nginx mid-incident: a replayed action is still applied once (R17, shared Postgres idempotency store)");
-  it.todo("Postgres unreachable: remediation execution fails closed; read-only degraded mode is labelled (14C)");
+describe("chaos: Postgres unreachable (14C)", () => {
+  it("remediation execution fails closed: the shared idempotency store is down, so the action never runs and the error surfaces", async () => {
+    // Port 1 on loopback: connection refused at once, no external network. Same adapter the API uses (R17 shared store).
+    const dead = createDb("postgres://ops:ops@127.0.0.1:1/unreachable");
+    const store = new PgIdempotencyStore(dead, "INC-CHAOS-PG");
+    const world = { applied: 0 };
+    try {
+      await expect(executeOnce(store, command(world, { idempotencyKey: "pg-down-1" }), world, human, ctx())).rejects.toThrow();
+      expect(world.applied).toBe(0); // no reservation could be made → no side effect (never "run anyway")
+      // a retry while it is still down is refused the same way: still nothing applied
+      await expect(executeOnce(store, command(world, { idempotencyKey: "pg-down-1" }), world, human, ctx())).rejects.toThrow();
+      expect(world.applied).toBe(0);
+    } finally {
+      await dead.end({ timeout: 1 }).catch(() => {});
+    }
+  });
+});
+
+describe("chaos: process kills that need running infrastructure", () => {
+  // In-process equivalents are covered above (executor killed mid-action, concurrent replays, worker killed mid-delivery).
+  it.todo("stop the OpenTelemetry Collector for 90 s: labelled degraded mode, no double counting (R7) — needs `pnpm infra:up` + docker stop; run `tsx scripts/telemetry/check-live.ts --outage`");
+  it.todo("kill one API instance behind nginx mid-incident: a replayed action is still applied once (R17) — needs two Next.js instances behind nginx; the test lane must not start servers");
+  it.todo("Postgres unreachable: the API labels read-only degraded mode on /api/health (14C) — needs a running API instance (apps/web, server lane)");
 });
