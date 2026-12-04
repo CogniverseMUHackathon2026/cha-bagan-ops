@@ -4,6 +4,7 @@
 
 import {
   actionDigest,
+  analyseRevert,
   applyCorrections,
   explainExclusionsWithCorrections,
   allowedCommands,
@@ -11,10 +12,13 @@ import {
   digestOf,
   dispatch,
   fold,
+  guardsWithRegressionPrediction,
   makeEvent,
   proposePlan,
+  revertResolutionAction,
   runSafetyChain,
   safetyPolicyFrom,
+  LADDER_LABEL,
   type Actor,
   type ApprovalGrant,
   type AttributionRef,
@@ -27,6 +31,8 @@ import {
   type LifecycleCommand,
   type ProposedAction,
   type RemediationPlan,
+  type RevertAnalysis,
+  type SafetyContext,
 } from "@ops/core";
 import { isLifecycleEvent, newEventId, type IncidentRow, type StoredEvent } from "@ops/adapters/src/db/incidentStore";
 import type { PlatformSettings } from "@ops/adapters/src/db/incidentStore";
@@ -35,6 +41,7 @@ import { GitPullRequestStore } from "@ops/adapters/src/remediation/gitPullReques
 import { analyzeRun, type RunAnalysis } from "./analysis";
 import type { IncidentCtx } from "./context";
 import { conflict, notFound } from "./errors";
+import { gateDecisionAttrs, setSpanAttrs, withStageSpanSync } from "../telemetry";
 
 export const PLATFORM: Actor = { id: "platform", role: "platform", kind: "system" };
 export const ATTRIBUTION_ENGINE: Actor = { id: "attribution-engine", role: "platform", kind: "system" };
@@ -143,7 +150,7 @@ export function buildPlan(
 ): RemediationPlan {
   const cause = state.processing.attribution?.cause ?? null;
   let k = 0;
-  return proposePlan({
+  const plan = proposePlan({
     incidentId: state.id,
     planId: `PLAN-${String(incidentNumber).padStart(3, "0")}-${seq}`,
     mechanism,
@@ -156,6 +163,62 @@ export function buildPlan(
     canaryRollout: cause?.objectKind === "Rollout" ? cause.objectName : undefined,
     newActionId: () => `ACT-${seq}-${++k}`,
   });
+  return withForwardFix(plan, a, state);
+}
+
+// ---------- R11: revert conflicts ----------
+
+/** Revision ids the attribution ties to the cause in the same commit: a fix restores them together. */
+function relatedCauseIds(a: RunAnalysis, cause: ConfigRevision): string[] {
+  return a.attribution.relatedChanges
+    .map((c) => (c.changeEvent.kind === "revision" ? c.changeEvent.revisionId : ""))
+    .filter((id) => !!id && id !== cause.id && a.revisions.some((r) => r.id === id && r.commitSha === cause.commitSha));
+}
+
+/** What reverting the action's commit does to the file's later history (null: not a Git revert / forward-fix). */
+export function revertAnalysisFor(a: RunAnalysis, action: ProposedAction): RevertAnalysis | null {
+  if (action.channel !== "git_pr" || !action.revertsRevisionId) return null;
+  const cause = a.revisions.find((r) => r.id === action.revertsRevisionId);
+  if (!cause || (cause.source !== "git" && cause.source !== "gitops")) return null;
+  return analyseRevert({ cause, relatedCauseIds: relatedCauseIds(a, cause), revisions: a.revisions });
+}
+
+/** A field-level forward-fix action (revertResolutionAction), as opposed to a plain commit revert. */
+export const isForwardFix = (action: ProposedAction) => action.args.forward_fix_of !== undefined;
+
+/** The latest recorded conflict of `git revert <commit>` (an action_refused with code REVERT_CONFLICT). */
+export function recordedRevertConflict(events: IncidentEvent[], commit: string): IncidentEvent | null {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const p = events[i].payload as Record<string, unknown>;
+    if (events[i].type === "action_refused" && p.code === "REVERT_CONFLICT" && (p.revertConflict as { causeCommit?: string } | undefined)?.causeCommit === commit) return events[i];
+  }
+  return null;
+}
+
+/**
+ * Plans against the world as it is: once `git revert <cause>` was found to conflict (recorded on the incident), the
+ * plain revert is not proposed again; the field-level forward-fix (revertResolutionAction) takes its place, in the
+ * same slot and under the same id, and needs its own approval like every R11 Git change.
+ */
+function withForwardFix(plan: RemediationPlan, a: RunAnalysis, state: IncidentState): RemediationPlan {
+  let note: string | null = null;
+  const actions = plan.actions.map((x) => {
+    if (x.channel !== "git_pr" || isForwardFix(x) || typeof x.args.revert_of !== "string") return x;
+    const recorded = recordedRevertConflict(state.events, x.args.revert_of);
+    const an = recorded ? revertAnalysisFor(a, x) : null;
+    if (!recorded || !an || an.strategy !== "field_forward_fix" || an.patch.changes.length === 0) return x;
+    const ff = revertResolutionAction(an, () => x.id, a.constrainedService);
+    note = `git revert ${an.causeCommit} conflicts (recorded ${recorded.id}: ${an.conflicts.map((c) => `${c.laterCommitSha} changed ${c.laterField}`).join("; ")}); ${x.id} is now a field-level forward-fix on ${an.patch.baseCommit} instead of the revert.`;
+    return ff;
+  });
+  if (!note) return plan;
+  const n = plan.actions.length;
+  return {
+    ...plan,
+    actions,
+    digest: digestOf(actions.map(actionDigest)),
+    notes: [...plan.notes.slice(0, -n), note, ...actions.map((x, i) => `${i + 1}. ${LADDER_LABEL[x.level]}: ${x.title}`)],
+  };
 }
 
 /** Apply human edits to a plan's action arguments (stored as corrections by the caller). */
@@ -220,19 +283,46 @@ export function gateFor(
 ): GateDecision {
   const a = l.analysis;
   const pending = l.state.processing.pendingApproval;
-  return runSafetyChain({
-    action,
-    argsDigest: actionDigest(action),
-    targetRevision: targetRevisionFor(a, action),
-    changeRecords: a.facts.changeRecords.map((c) => ({ id: c.id, type: c.type, status: c.status, openedBy: c.openedBy })),
-    gitops: a.gitops,
-    autonomy: l.settings.autonomy,
-    killSwitch: l.settings.killSwitch,
-    approval: opts.approval !== undefined ? opts.approval : opts.withApproval === false ? null : approvalGrantFor(l.events, action.id),
-    approvalRequestedAtMs: pending && pending.actionId === action.id ? pending.requestedAtMs : undefined,
-    nowMs: l.nowMs,
-    policy: safetyPolicyFrom(a.config),
+  const attrs = { "ops.incident.id": l.state.id, "ops.action.id": action.id, "ops.action.level": action.level, "ops.action.channel": action.channel, "ops.autonomy": l.settings.autonomy, "ops.kill_switch": l.settings.killSwitch };
+  return withStageSpanSync("gate", attrs, (span) => {
+    const d = runSafetyChain(
+      {
+        action,
+        argsDigest: actionDigest(action),
+        targetRevision: targetRevisionFor(a, action),
+        changeRecords: a.facts.changeRecords.map((c) => ({ id: c.id, type: c.type, status: c.status, openedBy: c.openedBy })),
+        gitops: gitopsForGate(a),
+        autonomy: l.settings.autonomy,
+        killSwitch: l.settings.killSwitch,
+        approval: opts.approval !== undefined ? opts.approval : opts.withApproval === false ? null : approvalGrantFor(l.events, action.id),
+        approvalRequestedAtMs: pending && pending.actionId === action.id ? pending.requestedAtMs : undefined,
+        nowMs: l.nowMs,
+        policy: safetyPolicyFrom(a.config),
+      },
+      INCIDENT_GUARDS,
+    );
+    setSpanAttrs(span, gateDecisionAttrs(d));
+    return d;
   });
+}
+
+/**
+ * The incident gate: the default chain plus the R11 silent-regression guard (right after sync_window). A live patch
+ * to a GitOps-managed object while Git still declares the bad value is held, with the predicted regression (controller,
+ * risk, when) in the guard's reason and facts. No existing guard changes.
+ */
+export const INCIDENT_GUARDS = guardsWithRegressionPrediction();
+
+/**
+ * GitOps ownership for the gate, with the controller facts the silent-regression guard reads (controller family, last
+ * reconcile, when a closed sync window opens). RunAnalysis.gitops carries only the base ownership.
+ */
+function gitopsForGate(a: RunAnalysis): SafetyContext["gitops"] {
+  if (!a.gitops) return null;
+  const f = a.facts.gitops;
+  const syncWindow = a.gitops.syncWindow ? { ...a.gitops.syncWindow, opensAtMs: f?.syncWindowOpensAtMs } : a.gitops.syncWindow;
+  const withExtras = { ...a.gitops, syncWindow, kind: f?.kind, lastReconcileAtMs: f?.lastReconcileAtMs };
+  return withExtras;
 }
 
 /** The action a human would most likely approve next: first non-escalation step the gate does not refuse. */

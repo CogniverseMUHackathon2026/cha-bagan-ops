@@ -11,10 +11,12 @@ import {
   fold,
   makeEvent,
   nextAttempt,
+  revertResolutionAction,
   verifyRecovery,
   type Actor,
   type ApprovalGrant,
   type AttributionRef,
+  type ConfigRevision,
   type ExecutionOutcome,
   type IncidentEvent,
   type IncidentState,
@@ -26,11 +28,12 @@ import {
   type RemediationAttempt,
   type RemediationCommand,
   type RemediationPlan,
+  type RevertAnalysis,
   type IndicatorSnapshot,
 } from "@ops/core";
 import { ConcurrencyError, PgIdempotencyStore, type AppendOptions, type IncidentRow } from "@ops/adapters/src/db/incidentStore";
 import { SimulatedCluster, SimulatedClusterRemediation } from "@ops/adapters/src/remediation/simulatedCluster";
-import { GitPullRequestRemediation, GitPullRequestStore } from "@ops/adapters/src/remediation/gitPullRequest";
+import { GitPullRequestRemediation, GitPullRequestStore, gitRevertDryRun } from "@ops/adapters/src/remediation/gitPullRequest";
 import { recordSelfHealRevert } from "../telemetry";
 import { assertKnownFields } from "../http";
 import { HUMAN_ROLES, parseActor, requireHuman, holdersOf } from "./actors";
@@ -44,9 +47,11 @@ import {
   buildPlan,
   eventCtx,
   gateFor,
+  isForwardFix,
   listItem,
   loadIncident,
   recommendedAction,
+  revertAnalysisFor,
   run,
   targetRevisionFor,
   type Loaded,
@@ -172,7 +177,9 @@ async function dispatchAll(ctx: IncidentCtx, l: Loaded, steps: [LifecycleCommand
   let s = l.state;
   for (const [cmd, actor] of steps) {
     const r = run(s, cmd, actor, l.nowMs);
-    if (!r.ok) return lifecycleFail(ctx, l, r.error, actor);
+    // Nothing of the chain is stored on a failure: the incident stays in its stored status, not the chain's
+    // intermediate one (e.g. NEEDS_REVIEW → reviewer_input → ATTRIBUTING → attribute fails: it stays NEEDS_REVIEW).
+    if (!r.ok) return lifecycleFail(ctx, l, { ...r.error, currentStatus: l.state.status }, actor);
     events.push(...r.value);
     s = fold(s.id, [...s.events, ...r.value]);
   }
@@ -473,8 +480,20 @@ function editableArgs(action: ProposedAction): Record<string, ArgRule> {
 const describeRule = (r: ArgRule) =>
   r.kind === "int" ? `a whole number ${r.min}..${r.max}` : r.kind === "bool" ? "true or false" : r.kind === "enum" ? `one of ${r.values.join(", ")}` : "a plain value (letters, digits, . _ - / :), at most 128 characters";
 
+/**
+ * The value a restore-type action must set: a Git revert / forward-fix or a live patch "back to" the revision's previous
+ * value. Editing its `to` to anything else would silently turn the revert into a different change. null: a plain
+ * set-value action, whose `to` stays editable within the field's range.
+ */
+function restoreValueOf(action: ProposedAction, revision: ConfigRevision | undefined): string | null {
+  if (action.level !== "roll_back") return null;
+  if (action.args.forward_fix_of !== undefined) return String(action.args.to);
+  if (action.args.revert_of === undefined && !action.revertsRevisionId) return null;
+  return revision?.previousValue ?? (action.args.to !== undefined ? String(action.args.to) : null);
+}
+
 /** Validates one edit against the action's allow-list; returns the args with values in the plan's own types. */
-function validateEdit(action: ProposedAction, args: Record<string, unknown>, i: number): Record<string, string | number | boolean> {
+function validateEdit(action: ProposedAction, args: Record<string, unknown>, i: number, revision?: ConfigRevision): Record<string, string | number | boolean> {
   const allowed = editableArgs(action);
   const out: Record<string, string | number | boolean> = {};
   const keys = Object.keys(args);
@@ -502,6 +521,16 @@ function validateEdit(action: ProposedAction, args: Record<string, unknown>, i: 
       const sv = typeof v === "number" && Number.isFinite(v) ? String(v) : v;
       if (typeof sv !== "string" || !/^[A-Za-z0-9._:/-]{1,128}$/.test(sv)) throw bad();
       out[k] = sv;
+    }
+    const restore = k === "to" ? restoreValueOf(action, revision) : null;
+    if (restore !== null && !sameValue(String(out[k]), restore)) {
+      const what = action.channel === "git_pr" ? (action.args.forward_fix_of !== undefined ? `a forward-fix of ${String(action.args.forward_fix_of)}` : `a revert of ${String(action.args.revert_of ?? revision?.commitSha ?? "the change")}`) : "a roll-back to the previous value";
+      throw unprocessable(
+        "INVALID_ARGUMENT",
+        `${field} cannot be ${String(out[k])}: ${action.id} is ${what}, which restores ${action.target?.field ?? "the field"} to ${restore}`,
+        `A revert only restores the previous value (${restore}). To set another value, use a forward-fix or a set-value change, not an edit of the revert.`,
+        { field, expected: restore, got: String(out[k]) },
+      );
     }
   }
   return out;
@@ -531,7 +560,10 @@ export async function createPlan(ctx: IncidentCtx, id: string, body: Body) {
   let validEdits: { actionId: string; args: Record<string, string | number | boolean> }[] = [];
   if (edits.length) {
     if (!l.plan) throw notFound("PLAN_NOT_FOUND", `${id} has no plan to edit`, "Create one first with POST /plans (no edits)");
-    validEdits = edits.map((e, i) => ({ actionId: e.actionId, args: validateEdit(findAction(l, e.actionId, l.plan!.id).action, e.args, i) }));
+    validEdits = edits.map((e, i) => {
+      const target = findAction(l, e.actionId, l.plan!.id).action;
+      return { actionId: e.actionId, args: validateEdit(target, e.args, i, targetRevisionFor(l.analysis, target)) };
+    });
     requireHuman(actor, "Editing a plan", undefined, { verified: true });
   }
   await guardStatus(ctx, l, actor, ["ATTRIBUTED", "PLANNING"], "create a plan", "plan");
@@ -739,6 +771,25 @@ function selfHealRevertOf(l: Loaded, action: ProposedAction): SelfHealRevert {
   };
 }
 
+/** R11 evidence for a revert that conflicts: the conflicting commit(s), field(s) and values, and Git's own answer. */
+function revertConflictEvidence(an: RevertAnalysis) {
+  return {
+    causeCommit: an.causeCommit,
+    repository: an.repository,
+    path: an.path,
+    object: an.objectRef,
+    strategy: an.strategy,
+    revertApplies: an.revertApplies,
+    gitDryRun: gitRevertDryRun(an).detail,
+    conflicts: an.conflicts,
+    laterCommits: an.laterCommits.map((c) => ({ commitSha: c.commitSha, author: c.author, committedAt: new Date(c.committedAtMs).toISOString(), message: c.message, revisionIds: c.revisionIds, fields: c.fields })),
+    causingFields: an.causingFields,
+    headValues: an.headValues,
+    decisions: an.decisions,
+    explanation: an.explanation,
+  };
+}
+
 function remediationActionOf(action: ProposedAction): RemediationAction {
   const t = action.target;
   const objectRef = t ? `${t.kind}/${t.name}` : "none";
@@ -780,6 +831,8 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
   await cluster.seed(a.revisions);
   const gate0 = gateFor(l, action);
   const ciDelayMs = l.settings.gitCiDelayMs || Number(process.env.GIT_SIM_CI_DELAY_MS ?? 0) || 0;
+  // R11: a Git revert is conflict-checked against the file's later history before any PR is opened.
+  const revertAnalysis = revertAnalysisFor(a, action);
   const git = () =>
     new GitPullRequestRemediation({
       sql: ctx.sql,
@@ -791,12 +844,15 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
       ciFail: process.env.GIT_SIM_CI_FAIL === "1",
       approvedBy: approvalGrantFor(l.events, action.id)?.approvedBy,
       safetyCheck: async () => ({ ok: gate0.outcome === "execute", detail: gate0.summary }),
+      analysis: revertAnalysis ?? undefined,
+      approvedStrategy: isForwardFix(action) ? "field_forward_fix" : "commit_revert",
     });
   const live = () => new SimulatedClusterRemediation(cluster, action.channel === "mesh_runtime" ? "mesh_runtime" : "live_cluster", actor.id);
 
   if (dryRun) {
     const preview = action.channel === "git_pr" ? await git().dryRun(ra) : action.channel === "none" ? null : await live().dryRun(ra);
-    return { status: 200, body: { dryRun: true, actionId: action.id, preview, gate: gate0, incident: listItem(l.row) } };
+    const revertConflict = revertAnalysis && !revertAnalysis.revertApplies ? revertConflictEvidence(revertAnalysis) : null;
+    return { status: 200, body: { dryRun: true, actionId: action.id, preview, gate: gate0, ...(revertConflict ? { revertConflict } : {}), incident: listItem(l.row) } };
   }
 
   // 3. idempotency (before approval and state: a replay answers with the original outcome even if the incident moved on)
@@ -913,6 +969,96 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
     await refuse("PLAN_SUPERSEDED", 409, `${action.id} belongs to ${plan.id}, which was replaced by ${l.plan.id}`, "Execute an action of the current plan", { currentPlanId: l.plan.id });
   }
 
+  // 5b. R11 revert conflict: the core's conflict-aware saga runs its first steps (safety_check → revert_conflict_check,
+  // with the forge's `git revert` dry-run). A revert that conflicts with a later commit is never forced and nothing is
+  // opened: the field-level forward-fix (revertResolutionAction) is proposed as a NEW action with its own approval.
+  // EXECUTING cannot go back to PLANNING (Section 9), so the incident is escalated with the evidence; a human resumes
+  // (PATCH status=PLANNING) and re-plans, and the new plan carries the forward-fix in the revert's place.
+  if (action.channel === "git_pr" && revertAnalysis) {
+    const check = await git().checkRevert(ra, scopedKey);
+    if (check.blocked) {
+      const an = check.analysis;
+      const evidence = revertConflictEvidence(an);
+      const proposal = check.chosen === "field_forward_fix" ? revertResolutionAction(an, () => `${action.id}-forward-fix`, a.constrainedService) : null;
+      const role = proposal ? approverRoleFor(a, proposal) : approverRoleFor(a, action);
+      const forwardFix = proposal
+        ? {
+            title: proposal.title,
+            description: proposal.description,
+            channel: proposal.channel,
+            target: proposal.target,
+            args: proposal.args,
+            argsDigest: actionDigest(proposal),
+            allowlisted: proposal.allowlisted,
+            requiresApproval: true,
+            approverRole: role,
+            approvers: holdersOf(role),
+            reversibility: proposal.reversibility,
+            patch: { baseCommit: an.patch.baseCommit, changes: an.patch.changes, preserved: an.patch.preserved, untouched: an.patch.untouched, body: an.patch.body },
+            decisions: an.decisions,
+            rationale: proposal.rationale,
+          }
+        : null;
+      const shas = [...new Set(an.conflicts.map((c) => c.laterCommitSha))].join(", ");
+      const code = check.chosen === "commit_revert" ? "FORWARD_FIX_STALE" : "REVERT_CONFLICT";
+      const message =
+        check.chosen === "field_forward_fix"
+          ? `git revert ${an.causeCommit} conflicts with later commit ${shas} in ${an.path}: the revert was not forced and nothing was opened. Proposed instead: ${an.patch.title}, a new action that needs a ${role}'s approval`
+          : check.chosen === "commit_revert"
+            ? `${action.id} is a forward-fix of ${an.causeCommit}, but the revert now applies cleanly: nothing was opened; re-plan`
+            : `git revert ${an.causeCommit} conflicts and no field-level change remains to make: ${check.saga.log.at(-1)?.detail ?? ""}`;
+      const ectx = eventCtx(l.nowMs);
+      const events: IncidentEvent[] = [
+        makeEvent(ectx, id, "action_refused", actor, {
+          actionId: action.id,
+          planId: plan.id,
+          idempotencyKey: key,
+          code,
+          reason: message,
+          blockedBy: "revert_conflict_check",
+          heldBy: [],
+          revertConflict: evidence,
+          forwardFix,
+          saga: check.saga.log,
+        }),
+      ];
+      if (l.state.status === "EXECUTING") {
+        const r = run(fold(id, [...l.state.events, ...events]), { kind: "escalate", reason: message, evidence: an.conflicts.map((c) => c.laterRevisionId) }, PLATFORM, l.nowMs);
+        if (r.ok) {
+          const escalated = r.value.find((e) => e.type === "incident_escalated");
+          if (escalated) Object.assign(escalated.payload, { actionId: action.id, planId: plan.id, code });
+          events.push(...r.value);
+        }
+      }
+      const row = await ctx.incidents.append(id, events);
+      const escalated = row.status === "ESCALATED" && l.state.status !== "ESCALATED";
+      throw new HttpError(
+        409,
+        code,
+        message,
+        escalated
+          ? `The incident left EXECUTING for ESCALATED (the approved revert cannot run as approved). A human resumes it and re-plans; the new plan proposes the forward-fix in place of the revert.`
+          : `The incident stays ${row.status}. Re-plan (POST /api/incidents/${id}/plans): the new plan proposes the forward-fix in place of the revert.`,
+        {
+          actionId: action.id,
+          planId: plan.id,
+          revertConflict: evidence,
+          forwardFix,
+          saga: check.saga,
+          previousStatus: l.state.status,
+          currentStatus: row.status,
+          escalated,
+          nextSteps: [
+            ...(escalated ? [`PATCH /api/incidents/${id} {"status": "PLANNING", "reason": ...} to resume`] : []),
+            `POST /api/incidents/${id}/plans: the plan proposes the forward-fix (${an.patch.title})`,
+            `POST /api/incidents/${id}/approvals {"decision": "approve", "action_id": <the forward-fix>} by a ${role} (${holdersOf(role).join(", ")})`,
+            `POST /api/incidents/${id}/actions {"action_id": <the forward-fix>}: opens the forward-fix PR on ${an.patch.baseCommit} → CI → sync`,
+          ],
+        },
+      );
+    }
+  }
+
   // 6. execute once (Command: idempotency key, precondition, execute, undo)
   let gitAdapter: GitPullRequestRemediation | null = null;
   const cmd: RemediationCommand<null> = {
@@ -921,10 +1067,16 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
     argsDigest,
     precondition: async () => {
       if (action.level === "escalate" || action.args.from === undefined) return { ok: true, value: undefined };
-      const cur = await cluster.get(ra.target, ra.field!);
-      return cur === null || cur === String(action.args.from)
-        ? { ok: true, value: undefined }
-        : { ok: false, error: `${ra.target} ${ra.field} is ${cur} on the cluster, expected ${String(action.args.from)}; the world changed since the plan` };
+      // A forward-fix may restore several fields of one commit: args.field / args.from are comma-joined, in order.
+      const fields = typeof action.args.field === "string" && isForwardFix(action) ? action.args.field.split(",") : [ra.field!];
+      const froms = fields.length > 1 ? String(action.args.from).split(",") : [String(action.args.from)];
+      for (let i = 0; i < fields.length; i++) {
+        const cur = await cluster.get(ra.target, fields[i]);
+        if (cur !== null && cur !== froms[i]) {
+          return { ok: false, error: `${ra.target} ${fields[i]} is ${cur} on the cluster, expected ${froms[i]}; the world changed since the plan` };
+        }
+      }
+      return { ok: true, value: undefined };
     },
     execute: async (): Promise<ExecutionOutcome> => {
       if (action.level === "escalate") return { status: "applied", detail: `Escalated to ${String(action.args.to ?? "sre-on-call")} with the evidence bundle` };
@@ -985,6 +1137,10 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
   const ga = gitAdapter as GitPullRequestRemediation | null;
   const pr = ga?.lastPr;
   const saga = ga?.lastSaga;
+  // R11: which strategy Git allowed (commit revert or field-level forward-fix) and its dry-run answer.
+  const revertCheckView = ga?.lastCheck
+    ? { strategy: ga.lastCheck.chosen, approved: isForwardFix(action) ? "field_forward_fix" : "commit_revert", gitDryRun: ga.lastCheck.dryRun.detail, conflicts: ga.lastCheck.analysis.conflicts.length, preserved: ga.lastCheck.analysis.patch.preserved }
+    : null;
   for (let attempt = 0; ; attempt++) {
     const cur = attempt === 0 ? l : await loadIncident(ctx, id);
     const steps: [LifecycleCommand, Actor][] = [...(attempt === 0 || cur.state.status === "PLANNING" ? pre : [])];
@@ -1007,7 +1163,7 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
       s = fold(id, [...s.events, ...r.value]);
     }
     const executed = events.find((e) => e.type === "action_executed");
-    if (executed) Object.assign(executed.payload, { idempotencyKey: key, detail: outcome.detail, channel: action.channel, planId: plan.id, level: action.level, prNumber: pr?.number ?? null, saga: saga?.log ?? null, leaseRecovered: (result.value.events[0]?.payload as Record<string, unknown> | undefined)?.leaseRecovered ?? null });
+    if (executed) Object.assign(executed.payload, { idempotencyKey: key, detail: outcome.detail, channel: action.channel, planId: plan.id, level: action.level, prNumber: pr?.number ?? null, ...(revertCheckView ? { revertCheck: revertCheckView } : {}), saga: saga?.log ?? null, leaseRecovered: (result.value.events[0]?.payload as Record<string, unknown> | undefined)?.leaseRecovered ?? null });
     const outbox: AppendOptions["outbox"] =
       ciDelayMs > 0 && pr && outcome.status === "applied"
         ? [{ topic: "saga_step", aggregateId: id, dedupeKey: `saga:${scopedKey}`, payload: { kind: "git_pr.continue", incidentId: id, runId: l.row.runId, prNumber: pr.number, actionId: action.id, idempotencyKey: scopedKey, controller: a.gitops?.controller ?? null }, delayMs: ciDelayMs }]
@@ -1025,6 +1181,7 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
           idempotencyKey: key,
           mode: action.level === "escalate" ? "escalation" : gate0.mode,
           pullRequest: pr ?? null,
+          revertCheck: revertCheckView,
           saga: saga ?? null,
           queued: outbox.length > 0,
           incident: listItem(row),

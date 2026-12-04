@@ -3,16 +3,28 @@
 // cluster. The whole thing runs as the core's gitRevertSaga, so on failure the completed steps are compensated
 // in reverse (close the PR, re-apply the previous revision). With a CI delay the CI/merge/sync steps are left
 // to the worker, which continues the saga from the outbox.
+//
+// R11 revert conflicts: given the caller's RevertAnalysis (core analyseRevert), the adapter first runs the core's
+// conflict-aware saga (safety_check → revert_conflict_check, with a simulated `git revert --no-commit` dry-run).
+// A revert that conflicts with a later commit is never forced: unless the approved action IS the field-level
+// forward-fix, nothing is opened and `lastCheck` says why. An approved forward-fix runs the conflict-aware saga to
+// the end (forward-fix PR on HEAD → approval and CI → sync → verify). A clean revert keeps the plain revert saga
+// (same steps and log as before).
 
 import { randomBytes } from "node:crypto";
 import {
+  conflictAwareGitSaga,
   gitRevertSaga,
   runSaga,
   type ConfigRevision,
+  type ConflictAwareContext,
+  type ConflictAwareGitPorts,
+  type ForwardFixPatch,
   type GitRemediationPorts,
   type Remediation,
   type RemediationAction,
   type RemediationResult,
+  type RevertAnalysis,
   type SagaResult,
   type SagaStep,
   type StepResult,
@@ -40,6 +52,8 @@ export interface PullRequestRecord {
   title: string;
   body: string;
   revertsCommit: string;
+  /** revert: `git revert <commit>`; forward_fix: a new commit on HEAD setting only the causing field(s) back (R11). */
+  kind: "revert" | "forward_fix";
   objectRef: string;
   diff: PullRequestDiffLine[];
   status: "open" | "ci_passed" | "ci_failed" | "merged" | "synced" | "closed" | "reverted";
@@ -62,6 +76,7 @@ function toPr(r: any): PullRequestRecord {
     title: r.title,
     body: r.body,
     revertsCommit: r.reverts_commit,
+    kind: String(r.branch ?? "").startsWith("forward-fix/") ? "forward_fix" : "revert",
     objectRef: (r.diff?.[0]?.objectRef as string) ?? "",
     diff: (r.diff ?? []).map((d: any) => ({ field: d.field, from: d.from, to: d.to })),
     status: r.status,
@@ -89,6 +104,25 @@ export interface GitPrOptions {
   /** The safety gate's verdict, already computed by the caller (the gate is code outside this adapter). */
   safetyCheck?: () => Promise<StepResult>;
   clock?: () => number;
+  /**
+   * R11: what reverting the action's commit does to the file's later history (core analyseRevert). When given, the
+   * revert is conflict-checked first and a conflicting revert is never forced.
+   */
+  analysis?: RevertAnalysis;
+  /** The strategy the human approved: the plain revert (default) or the field-level forward-fix. */
+  approvedStrategy?: RevertAnalysis["strategy"];
+}
+
+/** The outcome of the R11 conflict check (conflict-aware saga steps safety_check → revert_conflict_check). */
+export interface RevertCheck {
+  saga: SagaResult;
+  /** The strategy Git allows now (null when the check itself failed). */
+  chosen: RevertAnalysis["strategy"] | null;
+  /** The approved strategy cannot run as approved (a conflicting revert, or a failed check). Nothing was opened. */
+  blocked: boolean;
+  /** The `git revert --no-commit` dry-run answer on the simulated forge. */
+  dryRun: { clean: boolean; detail: string };
+  analysis: RevertAnalysis;
 }
 
 export class GitPullRequestStore {
@@ -119,11 +153,23 @@ export class GitPullRequestStore {
   }
 }
 
+/**
+ * Simulated `git revert --no-commit <cause>` on the forge: it conflicts when a later commit to the same file changed a
+ * line the revert must restore (same field) or its neighbour in the same YAML block (same hunk).
+ */
+export function gitRevertDryRun(an: RevertAnalysis): { clean: boolean; detail: string } {
+  if (an.conflicts.length === 0) return { clean: true, detail: `git revert ${an.causeCommit} applies cleanly to ${an.path}` };
+  const by = [...new Set(an.conflicts.map((c) => c.laterCommitSha))].join(", ");
+  return { clean: false, detail: `CONFLICT (content): Merge conflict in ${an.path} (later commit ${by})` };
+}
+
 export class GitPullRequestRemediation implements Remediation {
   readonly prs: GitPullRequestStore;
   /** The last saga run by apply() or continueQueued(), for the incident record. */
   lastSaga?: SagaResult;
   lastPr?: PullRequestRecord;
+  /** The last R11 conflict check (only with an analysis). */
+  lastCheck?: RevertCheck;
 
   constructor(private o: GitPrOptions) {
     this.prs = new GitPullRequestStore(o.sql);
@@ -145,6 +191,21 @@ export class GitPullRequestRemediation implements Remediation {
   }
 
   async dryRun(action: RemediationAction): Promise<RemediationResult> {
+    const an = this.o.analysis;
+    if (an && (this.o.approvedStrategy === "field_forward_fix" || !an.revertApplies)) {
+      const changes = an.patch.changes;
+      const kept = an.patch.preserved.map((p) => `${p.field}=${p.value} (${p.commitSha})`).join(", ") || "nothing else";
+      return {
+        applied: false,
+        dryRun: true,
+        before: changes.map((c) => `${c.field}=${c.from}`).join(", "),
+        after: changes.map((c) => `${c.field}=${c.to}`).join(", "),
+        note:
+          this.o.approvedStrategy === "field_forward_fix"
+            ? `Would open a forward-fix PR in ${an.repository} on ${an.patch.baseCommit} (${an.path}): ${changes.map((c) => `${c.field} ${c.from} → ${c.to}`).join("; ")}; keeps ${kept}`
+            : `Would NOT open the revert PR: ${gitRevertDryRun(an).detail}. ${an.conflicts.map((c) => c.reason).join("; ")}. The platform proposes a forward-fix instead (${changes.map((c) => `${c.field} ${c.from} → ${c.to}`).join("; ")} on ${an.patch.baseCommit}, keeps ${kept}); it needs its own approval.`,
+      };
+    }
     const { head, lines } = this.revertFor(action);
     return {
       applied: false,
@@ -169,6 +230,23 @@ export class GitPullRequestRemediation implements Remediation {
               ${`Revert ${head.commitSha}: restore ${objectRef} (${this.o.incidentId})`},
               ${`Reverts ${head.commitSha} ("${head.message}") for ${this.o.incidentId}. Opened by CHA-BAGAN OPS AI after a human approved action ${action.actionId}.`},
               ${head.commitSha}, ${this.o.sql.json(diff as any)}, 'open')
+      ON CONFLICT (idempotency_key) DO NOTHING
+      RETURNING *`;
+    return r ? toPr(r) : (await this.prs.byKey(key))!;
+  }
+
+  /** Opens (or finds, for the same key) the field-level forward-fix PR: a new commit on HEAD, not a revert. */
+  async openForwardFixPr(action: RemediationAction, key: string, patch: ForwardFixPatch): Promise<PullRequestRecord> {
+    const existing = await this.prs.byKey(key);
+    if (existing) return existing;
+    const objectRef = `${patch.objectKind}/${patch.objectName}`;
+    const branch = `forward-fix/${patch.forwardFixOf}-${this.o.incidentId.toLowerCase()}`;
+    const diff = patch.changes.map((c) => ({ objectRef, field: c.field, from: c.from, to: c.to }));
+    const body = `${patch.body}\n\nFor ${this.o.incidentId}. Opened by CHA-BAGAN OPS AI after a human approved action ${action.actionId}.`;
+    const [r] = await this.o.sql`
+      INSERT INTO git_pull_requests (run_id, incident_id, action_id, idempotency_key, repository, path, branch, title, body, reverts_commit, diff, status)
+      VALUES (${this.o.cluster.runId}, ${this.o.incidentId}, ${action.actionId}, ${key}, ${patch.repository}, ${patch.path}, ${branch},
+              ${`${patch.title} (${this.o.incidentId})`}, ${body}, ${patch.forwardFixOf}, ${this.o.sql.json(diff as any)}, 'open')
       ON CONFLICT (idempotency_key) DO NOTHING
       RETURNING *`;
     return r ? toPr(r) : (await this.prs.byKey(key))!;
@@ -229,18 +307,85 @@ export class GitPullRequestRemediation implements Remediation {
     };
   }
 
+  /** Ports of the core's conflict-aware saga: the plain ones plus the dry-run and the forward-fix PR. */
+  private conflictPorts(action: RemediationAction, key: string, an: RevertAnalysis): ConflictAwareGitPorts & { pr: () => PullRequestRecord | undefined } {
+    const base = this.ports(action, key);
+    let ff: PullRequestRecord | undefined;
+    const opened = () => ff ?? base.pr();
+    return {
+      pr: opened,
+      safetyCheck: base.safetyCheck,
+      dryRunRevert: async () => gitRevertDryRun(an),
+      openRevertPr: base.openRevertPr,
+      openForwardFixPr: async (patch) => {
+        ff = await this.openForwardFixPr(action, key, patch);
+        return {
+          ok: true,
+          detail: `Forward-fix PR #${ff.number} opened on ${ff.branch} (base ${patch.baseCommit}) in ${ff.repository}: ${ff.diff.map((d) => `${d.field} ${d.from} → ${d.to}`).join("; ")}; keeps ${patch.preserved.map((p) => `${p.field}=${p.value}`).join(", ") || "no later change"}`,
+          data: { number: ff.number },
+        };
+      },
+      closePr: async () => {
+        const cur = opened();
+        if (!cur) return { ok: true, detail: "no PR to close" };
+        await this.prs.setStatus(cur.number, "closed");
+        return { ok: true, detail: `PR #${cur.number} closed without merging` };
+      },
+      awaitApprovalAndCi: async () => this.runCi(opened()!),
+      confirmSync: async () => this.mergeAndSync(opened()!),
+      reapplyPreviousRevision: async () => {
+        const restored = await this.o.cluster.undo(key, this.o.controller ?? "gitops-controller");
+        const cur = opened();
+        if (cur) await this.prs.setStatus(cur.number, "reverted");
+        return { ok: true, detail: `re-applied the previous revision (${restored.map((r) => `${r.field}=${r.restored}`).join(", ") || "nothing synced"}); auto-sync re-enabled` };
+      },
+      verify: base.verify,
+    };
+  }
+
   /**
-   * The Remediation port. Inline (no delay): the full saga. With a CI delay: safety check + open PR now,
-   * and `queued: true` in the note for the caller to put the continuation on the outbox.
+   * R11: run the conflict-aware saga's first steps (safety_check → revert_conflict_check). Opens nothing. `blocked`
+   * when the approved strategy cannot run as approved: a conflicting revert is never forced.
    */
-  async apply(action: RemediationAction, idempotencyKey: string): Promise<RemediationResult> {
-    const p = this.ports(action, idempotencyKey);
-    const all = gitRevertSaga(p);
+  async checkRevert(action: RemediationAction, key = `check:${action.actionId}`): Promise<RevertCheck> {
+    const an = this.o.analysis;
+    if (!an) throw new Error("checkRevert needs the revert analysis (GitPrOptions.analysis)");
+    const ctx: ConflictAwareContext = { analysis: an };
+    const saga = await runSaga(conflictAwareGitSaga(this.conflictPorts(action, key, an)).slice(0, 2), ctx, this.clock);
+    const chosen = saga.status === "completed" ? (ctx.chosen ?? null) : null;
+    const check: RevertCheck = { saga, chosen, blocked: chosen !== (this.o.approvedStrategy ?? "commit_revert"), dryRun: gitRevertDryRun(an), analysis: an };
+    this.lastCheck = check;
+    return check;
+  }
+
+  /** With an analysis: check first. Blocked → nothing opened. Forward-fix → the conflict-aware saga to the end. Clean revert → null (plain saga). */
+  private async applyConflictAware(action: RemediationAction, key: string): Promise<RemediationResult | null> {
+    const an = this.o.analysis!;
+    const check = await this.checkRevert(action, key);
+    if (check.blocked) {
+      this.lastSaga = check.saga;
+      this.lastPr = undefined;
+      const why =
+        check.chosen === "field_forward_fix"
+          ? `git revert ${an.causeCommit} conflicts; not forced (${check.dryRun.detail}). Proposed instead: ${an.patch.title}, which needs its own approval`
+          : check.chosen === "commit_revert"
+            ? `git revert ${an.causeCommit} applies cleanly now; the approved forward-fix is no longer the change to make. Re-plan`
+            : `revert conflict check failed: ${check.saga.log.at(-1)?.detail ?? "unknown"}`;
+      return { applied: false, dryRun: false, note: why };
+    }
+    if (check.chosen === "commit_revert") return null;
+    const p = this.conflictPorts(action, key, an);
+    const all = conflictAwareGitSaga(p);
+    const ctx: ConflictAwareContext = { analysis: an, chosen: "field_forward_fix" };
     const delayed = (this.o.ciDelayMs ?? 0) > 0;
-    const steps: SagaStep<void>[] = delayed ? all.slice(0, 2) : all;
-    const saga = await runSaga(steps, undefined, this.clock);
+    const tail = await runSaga(delayed ? all.slice(2, 3) : all.slice(2), ctx, this.clock);
+    const saga: SagaResult = { ...tail, log: [...check.saga.log, ...tail.log] };
     this.lastSaga = saga;
     this.lastPr = p.pr() ? ((await this.prs.byNumber(p.pr()!.number)) ?? undefined) : undefined;
+    return this.resultOf(saga, delayed);
+  }
+
+  private resultOf(saga: SagaResult, delayed: boolean): RemediationResult {
     const before = this.lastPr?.diff.map((d) => `${d.field}=${d.from}`).join(", ");
     const after = this.lastPr?.diff.map((d) => `${d.field}=${d.to}`).join(", ");
     if (saga.status !== "completed") {
@@ -253,8 +398,27 @@ export class GitPullRequestRemediation implements Remediation {
       after: delayed ? `pending sync (${after})` : after,
       note: delayed
         ? `PR #${this.lastPr?.number} opened; CI, merge and sync queued for the worker in ${Math.round((this.o.ciDelayMs ?? 0) / 1000)} s`
-        : `${saga.log.filter((l) => l.step !== "safety_check" && l.step !== "verify").map((l) => l.detail).join(" | ")}`,
+        : `${saga.log.filter((l) => !["safety_check", "revert_conflict_check", "verify"].includes(l.step)).map((l) => l.detail).join(" | ")}`,
     };
+  }
+
+  /**
+   * The Remediation port. Inline (no delay): the full saga. With a CI delay: safety check + open PR now,
+   * and `queued: true` in the note for the caller to put the continuation on the outbox.
+   */
+  async apply(action: RemediationAction, idempotencyKey: string): Promise<RemediationResult> {
+    if (this.o.analysis) {
+      const r = await this.applyConflictAware(action, idempotencyKey);
+      if (r) return r;
+    }
+    const p = this.ports(action, idempotencyKey);
+    const all = gitRevertSaga(p);
+    const delayed = (this.o.ciDelayMs ?? 0) > 0;
+    const steps: SagaStep<void>[] = delayed ? all.slice(0, 2) : all;
+    const saga = await runSaga(steps, undefined, this.clock);
+    this.lastSaga = saga;
+    this.lastPr = p.pr() ? ((await this.prs.byNumber(p.pr()!.number)) ?? undefined) : undefined;
+    return this.resultOf(saga, delayed);
   }
 
   /** Worker side: continue a queued saga (CI → merge → sync), compensating in reverse on failure. */
@@ -264,7 +428,7 @@ export class GitPullRequestRemediation implements Remediation {
     const action: RemediationAction = { actionId: pr.actionId, kind: "roll_back", target: pr.objectRef };
     const p = this.ports(action, pr.idempotencyKey);
     const all = gitRevertSaga(p);
-    // The PR already exists: its step re-finds it (idempotent by key), so its compensation still closes it.
+    // The PR (revert or forward-fix) already exists: its step re-finds it by key, so its compensation still closes it.
     const saga = await runSaga([all[1], all[2], all[3], all[4]], undefined, this.clock);
     this.lastSaga = saga;
     return { saga, pr: (await this.prs.byNumber(prNumber))! };
