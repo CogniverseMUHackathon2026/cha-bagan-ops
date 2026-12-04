@@ -75,10 +75,19 @@ export async function runAgent(opts: RunAgentOptions): Promise<AgentRun> {
 
   const level = (): AutonomyLevel => (opts.control.killSwitch() ? "L0" : opts.control.autonomy());
 
-  const record = (s: Omit<TrajectoryStep, "n" | "atMs">) => {
+  // Model steps get their guardrail verdicts attached after they are recorded, so they are held back and
+  // emitted when the next step is recorded or the run finishes: listeners always see the final step.
+  let held: TrajectoryStep | null = null;
+  const flush = () => {
+    if (held) opts.onStep?.(held);
+    held = null;
+  };
+  const record = (s: Omit<TrajectoryStep, "n" | "atMs">, hold = false) => {
+    flush();
     const step: TrajectoryStep = { n: trajectory.length + 1, atMs: opts.clock.now(), ...s };
     trajectory.push(step);
-    opts.onStep?.(step);
+    if (hold) held = step;
+    else opts.onStep?.(step);
     return step;
   };
 
@@ -133,7 +142,7 @@ export async function runAgent(opts: RunAgentOptions): Promise<AgentRun> {
     const step = record({
       stage: "plan", inputDigest: digest(input), reasoningSummary: why, resultSummary: out.ok ? `model returned ${out.raw.length} chars` : `model call failed: ${out.error ?? "unknown"}`,
       guardrails: [], durationMs: opts.clock.now() - t0, tokens, adapter: out.adapter,
-    });
+    }, true);
     return { out, step };
   };
 
@@ -249,6 +258,7 @@ export async function runAgent(opts: RunAgentOptions): Promise<AgentRun> {
   }
 
   function finish(status: AgentRun["status"], reason: string): AgentRun {
+    flush();
     return {
       incidentId: opts.incidentId,
       status,

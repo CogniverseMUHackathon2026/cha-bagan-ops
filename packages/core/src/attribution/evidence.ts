@@ -45,7 +45,7 @@ const MODE_LOG_PATTERNS: Record<FailureMode, RegExp> = {
   connect_failure: /\bUF\b|CrashLoopBackOff|OOMKilled|connect(ion)? (error|failure|refused)/i,
   connection_termination: /\bUC\b|connection termination/i,
   rate_limited: /\bRL\b|local_rate_limited|x-envoy-ratelimited/i,
-  upstream_error: /error|timeout|rejected/i,
+  upstream_error: /error|timeout|timed out|rejected|not available|exhausted|queue full/i,
   application_error: /panic|exception|error/i,
   unclassified: /error/i,
 };

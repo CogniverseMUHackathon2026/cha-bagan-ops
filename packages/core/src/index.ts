@@ -16,3 +16,6 @@ export * from "./lifecycle";
 export * from "./safety";
 export * from "./remediation";
 export * from "./agent";
+export * from "./slo/advanced";
+export * from "./correlate";
+export * from "./learn";

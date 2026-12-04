@@ -46,6 +46,73 @@ export interface PlatformFacts {
   gitops: GitOpsFacts | null;
   activeCanaries: ActiveCanary[];
   changeRecords: ChangeRecord[];
+  /** Part II (optional): every change source the platform searched, with reachability. */
+  changeSources?: ChangeSourceInfo[];
+  /** Part II (optional): telemetry pipeline facts that create blind spots. */
+  telemetry?: TelemetryFacts;
+  /** Part II (optional): Git history integrity (force-push / rewritten commits). */
+  gitHistory?: GitHistoryFacts;
+  /** Part II (optional): values observed in the live cluster, compared with Git. */
+  liveState?: LiveValue[];
+  /** Part II (optional): metric scrape gaps. */
+  scrapeGaps?: ScrapeGapFact[];
+  /** Part II (optional): a remediation already applied in this incident. */
+  remediation?: AppliedRemediationFact | null;
+  /** Part II (optional): route retry policy in force. */
+  retryPolicy?: { route: string; retryOn: string; maxRetries: number } | null;
+  /** Part II (optional): threshold latency SLO for this service. */
+  latencySlo?: { thresholdMs: number; objective: number } | null;
+  /** Part II (optional): services outside the platform configuration (scenario O). */
+  extraServices?: ExtraServiceFact[];
+}
+
+export interface ChangeSourceInfo {
+  source: string;
+  /** Repository, controller, cluster or service name. */
+  name: string;
+  reachable: boolean | null;
+}
+
+export interface TelemetryFacts {
+  traceSamplingRate?: number;
+  errorTracesKept?: number;
+  tailSampling?: boolean;
+  envoyClusterStats?: string;
+  accessLogFormat?: string;
+}
+
+export interface GitHistoryFacts {
+  repository: string;
+  forcePushDetected: boolean;
+  forcePushAtMs?: number;
+  ref?: string;
+  unreachableCommits?: number;
+}
+
+export interface LiveValue {
+  /** "Kind/name" */
+  object: string;
+  field: string;
+  value: string;
+}
+
+export interface ScrapeGapFact {
+  job: string;
+  fromMs: number;
+  toMs: number;
+}
+
+export interface AppliedRemediationFact {
+  action: string;
+  appliedAtMs?: number;
+  causeRemoved?: boolean;
+}
+
+export interface ExtraServiceFact {
+  id: string;
+  owner: string;
+  edgePath: boolean;
+  dependsOn: string[];
 }
 
 export const EMPTY_FACTS: PlatformFacts = { workloads: {}, gitops: null, activeCanaries: [], changeRecords: [] };
@@ -103,5 +170,80 @@ export function factsFromRawContext(raw: unknown): PlatformFacts {
         summary: r.summary ? str(r.summary) : undefined,
       };
     }),
+    ...partTwoFacts(ctx),
   };
+}
+
+const time = (v: unknown): number | undefined => {
+  if (typeof v !== "string") return undefined;
+  const ms = Date.parse(v);
+  return Number.isNaN(ms) ? undefined : ms;
+};
+
+/** Optional Part II context blocks; a key is only present when the fixture/run carries it. */
+function partTwoFacts(ctx: Record<string, unknown>): Partial<PlatformFacts> {
+  const out: Partial<PlatformFacts> = {};
+  if (Array.isArray(ctx.change_sources)) {
+    out.changeSources = ctx.change_sources.map((x) => {
+      const r = rec(x);
+      return {
+        source: str(r.source, "unknown"),
+        name: str(r.repository ?? r.controller ?? r.cluster ?? r.service ?? r.name, str(r.source)),
+        reachable: typeof r.reachable === "boolean" ? r.reachable : null,
+      };
+    });
+  }
+  if (ctx.telemetry && typeof ctx.telemetry === "object") {
+    const t = rec(ctx.telemetry);
+    out.telemetry = {
+      traceSamplingRate: typeof t.trace_sampling_rate === "number" ? t.trace_sampling_rate : undefined,
+      errorTracesKept: typeof t.error_traces_kept === "number" ? t.error_traces_kept : undefined,
+      tailSampling: typeof t.tail_sampling === "boolean" ? t.tail_sampling : undefined,
+      envoyClusterStats: typeof t.envoy_cluster_stats === "string" ? t.envoy_cluster_stats : undefined,
+      accessLogFormat: typeof t.access_log_format === "string" ? t.access_log_format : undefined,
+    };
+  }
+  if (ctx.git && typeof ctx.git === "object") {
+    const g = rec(ctx.git);
+    out.gitHistory = {
+      repository: str(g.repository),
+      forcePushDetected: g.force_push_detected === true,
+      forcePushAtMs: time(g.force_push_at),
+      ref: typeof g.ref === "string" ? g.ref : undefined,
+      unreachableCommits: typeof g.unreachable_commits === "number" ? g.unreachable_commits : undefined,
+    };
+  }
+  if (ctx.live_state && typeof ctx.live_state === "object") {
+    out.liveState = [];
+    for (const [object, fields] of Object.entries(rec(ctx.live_state))) {
+      for (const [field, value] of Object.entries(rec(fields))) out.liveState.push({ object, field, value: String(value) });
+    }
+  }
+  if (Array.isArray(ctx.scrape_gaps)) {
+    out.scrapeGaps = ctx.scrape_gaps
+      .map((x) => {
+        const r = rec(x);
+        return { job: str(r.job), fromMs: time(r.from) ?? NaN, toMs: time(r.to) ?? NaN };
+      })
+      .filter((g) => Number.isFinite(g.fromMs) && Number.isFinite(g.toMs));
+  }
+  if (ctx.remediation && typeof ctx.remediation === "object") {
+    const r = rec(ctx.remediation);
+    out.remediation = { action: str(r.action), appliedAtMs: time(r.applied_at), causeRemoved: typeof r.cause_removed === "boolean" ? r.cause_removed : undefined };
+  }
+  if (ctx.retry_policy && typeof ctx.retry_policy === "object") {
+    const r = rec(ctx.retry_policy);
+    out.retryPolicy = { route: str(r.route), retryOn: str(r.retry_on), maxRetries: num(r.max_retries) };
+  }
+  if (ctx.latency_slo && typeof ctx.latency_slo === "object") {
+    const r = rec(ctx.latency_slo);
+    if (typeof r.threshold_ms === "number" && typeof r.objective === "number") out.latencySlo = { thresholdMs: r.threshold_ms, objective: r.objective };
+  }
+  if (Array.isArray(ctx.extra_services)) {
+    out.extraServices = ctx.extra_services.map((x) => {
+      const r = rec(x);
+      return { id: str(r.id), owner: str(r.owner, "unknown"), edgePath: r.edge_path === true, dependsOn: arr(r.depends_on).map((d) => str(d)) };
+    });
+  }
+  return out;
 }

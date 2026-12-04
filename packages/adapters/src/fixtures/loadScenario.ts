@@ -2,6 +2,7 @@
 // translates it into core records. Malformed input is rejected with a clear error, never guessed.
 
 import { readFileSync } from "node:fs";
+import type { SloCounterData } from "@ops/core/src/slo/advanced/types";
 import type {
   ChangeSource,
   ConfigRevision,
@@ -152,4 +153,64 @@ export function parseScenario(doc: any): ScenarioData {
     revisions,
     context: doc.context ?? {},
   };
+}
+
+// ---------- R8: 72 h of 1-minute counters (fixtures/advanced/slo-72h.json) ----------
+// Additive: translates the counter fixture into core R8 records. Columns are located by name; a missing
+// column or a non-numeric count is rejected, never guessed.
+
+
+export function loadSloCountersFile(path: string): SloCounterData {
+  return parseSloCounters(JSON.parse(readFileSync(path, "utf-8")));
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function parseSloCounters(doc: any): SloCounterData {
+  const startMs = parseTime(doc?.window?.start, "window.start");
+  const endMs = parseTime(doc?.window?.end, "window.end");
+  const stepMs = Number(doc?.window?.step_seconds ?? 60) * 1000;
+  if (!(stepMs > 0)) throw new FixtureFormatError("window.step_seconds must be positive");
+  const minutes = Number(doc?.window?.minutes ?? Math.round((endMs - startMs) / stepMs));
+  const table = (name: string, required: string[]) => {
+    const t = doc?.[name];
+    const cols: string[] = t?.columns;
+    if (!Array.isArray(cols) || !Array.isArray(t?.rows)) throw new FixtureFormatError(`${name}: columns/rows missing`);
+    for (const c of required) if (!cols.includes(c)) throw new FixtureFormatError(`${name} is missing required column "${c}"`);
+    const at = Object.fromEntries(cols.map((c, i) => [c, i])) as Record<string, number>;
+    return { cols, rows: t.rows as unknown[][], at };
+  };
+  const num = (v: unknown, where: string) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) throw new FixtureFormatError(`${where}: expected a number, got ${JSON.stringify(v)}`);
+    return n;
+  };
+
+  const e = table("edge_counters", ["minute", "route", "requests_total", "errors_total"]);
+  const edge = e.rows.map((r, i) => ({
+    minute: num(r[e.at.minute], `edge_counters row ${i + 1}`),
+    route: String(r[e.at.route]),
+    requestsTotal: num(r[e.at.requests_total], `edge_counters row ${i + 1}`),
+    errorsTotal: num(r[e.at.errors_total], `edge_counters row ${i + 1}`),
+  }));
+
+  const l = table("latency_histogram", ["minute"]);
+  const bucketCols = l.cols.filter((c) => /^le_/.test(c));
+  if (bucketCols.length === 0) throw new FixtureFormatError("latency_histogram has no le_* bucket columns");
+  const le = bucketCols.map((c) => (/inf$/i.test(c) ? Infinity : num(c.slice(3), `latency_histogram column ${c}`)));
+  const order = le.map((v, i) => [v, i] as const).sort((a, b) => a[0] - b[0]);
+  const latency = l.rows.map((r, i) => ({
+    minute: num(r[l.at.minute], `latency_histogram row ${i + 1}`),
+    le: order.map(([v]) => v),
+    counts: order.map(([, k]) => num(r[l.at[bucketCols[k]]], `latency_histogram row ${i + 1}`)),
+  }));
+
+  const m = table("merchant_counters", ["minute", "merchant_id", "requests", "errors"]);
+  const merchants = m.rows.map((r, i) => ({
+    minute: num(r[m.at.minute], `merchant_counters row ${i + 1}`),
+    merchantId: String(r[m.at.merchant_id]),
+    requests: num(r[m.at.requests], `merchant_counters row ${i + 1}`),
+    errors: num(r[m.at.errors], `merchant_counters row ${i + 1}`),
+  }));
+
+  return { startMs, endMs, stepMs, minutes, edge, latency, merchants };
 }
