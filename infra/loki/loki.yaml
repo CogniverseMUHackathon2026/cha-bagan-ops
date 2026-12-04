@@ -30,6 +30,22 @@ limits_config:
   allow_structured_metadata: true
   reject_old_samples: false
   volume_enabled: true
+  # Replays carry original timestamps; each replay run is its own stream (ops_run), so a run can be
+  # backfilled in order without tripping out-of-order rejection on a shared service stream.
+  unordered_writes: true
+  otlp_config:
+    resource_attributes:
+      attributes_config:
+        - action: index_label
+          attributes: [ops.run]
 
 analytics:
   reporting_enabled: false
+
+# Replayed fixtures carry their original (past) timestamps. By default Loki only asks the ingester
+# about the last ~2-3 h of wall-clock time, so a freshly backfilled (not yet flushed) run would read
+# back as empty. -1 = the ingester answers for the whole range (single-binary: it also covers the store).
+ingester:
+  query_store_max_look_back_period: -1ns
+querier:
+  query_ingesters_within: 0

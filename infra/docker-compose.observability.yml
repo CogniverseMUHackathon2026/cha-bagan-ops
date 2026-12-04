@@ -26,7 +26,7 @@ services:
     ports:
       - "4317:4317"   # OTLP gRPC
       - "4318:4318"   # OTLP HTTP
-      - "8889:8889"   # Prometheus exporter (metrics pipeline output)
+      - "8888:8888"   # collector self-metrics (scraped by Prometheus directly)
       - "13133:13133" # health_check extension
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -40,9 +40,12 @@ services:
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --web.enable-remote-write-receiver
-      - --storage.tsdb.retention.time=3d
+      - --enable-feature=exemplar-storage
+      - --storage.tsdb.retention.time=30d
+      - --web.enable-lifecycle
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules:/etc/prometheus/rules:ro
       - prometheus-data:/prometheus
     ports:
       - "9090:9090"

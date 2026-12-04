@@ -1,13 +1,27 @@
+# Prometheus is the metrics backend (R7: one backend per signal). Everything the platform and the
+# fixture replay emit arrives by remote write from the OpenTelemetry Collector; Prometheus only
+# scrapes the collector's own health metrics (so a dead collector is visible as up == 0) and itself.
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
 
+# Replayed fixtures carry their original (past) timestamps. Accept samples up to 30 days old so a
+# replay is a faithful, idempotent backfill rather than a time-shifted copy.
+storage:
+  tsdb:
+    out_of_order_time_window: 30d
+  exemplars:
+    max_exemplars: 200000
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
 scrape_configs:
-  # Everything the Collector receives (OTLP metrics + its own scrapes) is exposed here.
-  - job_name: otel-collector-export
-    honor_labels: true
+  # The collector's internal telemetry. up{job="otel-collector"} == 0 marks a collector outage (R7 drill).
+  - job_name: otel-collector
+    scrape_interval: 5s
     static_configs:
-      - targets: ["otel-collector:8889"]
+      - targets: ["otel-collector:8888"]
   - job_name: prometheus
     static_configs:
       - targets: ["localhost:9090"]

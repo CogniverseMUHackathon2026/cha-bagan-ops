@@ -12,6 +12,7 @@ import {
 } from "@ops/adapters";
 import type { Clock } from "@ops/core";
 import { repoPath } from "./paths";
+import { selectTelemetry, type TelemetrySelection } from "./telemetry/select";
 
 export interface Ctx {
   sql: Sql;
@@ -20,6 +21,8 @@ export interface Ctx {
   observations: PgObservationStore;
   audit: PgAuditStore;
   clock: Clock;
+  /** Metrics, logs and traces ports: fixture rows by default, Prometheus/Loki/Tempo with TELEMETRY_ADAPTER=live. */
+  telemetry: TelemetrySelection;
 }
 
 const g = globalThis as unknown as { __opsCtx?: Promise<Ctx> };
@@ -53,12 +56,8 @@ async function init(): Promise<Ctx> {
     });
   }
 
-  return {
-    sql,
-    config,
-    scenarios: new PgScenarioStore(sql),
-    observations: new PgObservationStore(sql),
-    audit,
-    clock: { now: () => Date.now() },
-  };
+  const scenarios = new PgScenarioStore(sql);
+  const observations = new PgObservationStore(sql);
+  const telemetry = selectTelemetry({ fixture: observations, scenarios });
+  return { sql, config, scenarios, observations, audit, clock: { now: () => Date.now() }, telemetry };
 }

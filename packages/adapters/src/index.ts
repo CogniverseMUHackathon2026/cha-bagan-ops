@@ -8,3 +8,6 @@ export * from "./agent-tools/fixtureTools";
 export * from "./db/incidentStore";
 export * from "./remediation/simulatedCluster";
 export * from "./remediation/gitPullRequest";
+export * from "./resilience";
+export * from "./telemetry";
+export * from "./live";

@@ -1,0 +1,144 @@
+# Alerting for CHA-BAGAN OPS AI.
+#  - The three 14B alerts (R13): page burn, worker stall / action-queue age, self-heal revert.
+#  - The platform's own SLO (R13), computed from its own spans via the collector's spanmetrics.
+#  - A dead-man's switch (R13): an always-firing watchdog plus a heartbeat-absence alert.
+#  - Collector outage (R7): labelled degraded mode while the collector is down.
+# Without Alertmanager, firing/clearing is visible at http://localhost:9090/alerts and as the
+# ALERTS{alertname=...} series (graph it over the drill window for evidence of firing and clearing).
+
+groups:
+  # ---------------------------------------------------------------- recording rules
+  - name: ops-edge-sli
+    interval: 15s
+    rules:
+      # Edge (user-visible) SLI with the statement's exclusions applied in the query itself:
+      # canary traffic, retry attempts and rate-limited (429) requests are excluded.
+      - record: ops:edge_requests:rate5m
+        expr: sum by (service, ops_run) (rate(edge_requests_total{rollout!="canary", attempt="1", status_code!="429"}[5m]))
+      - record: ops:edge_errors:rate5m
+        expr: sum by (service, ops_run) (rate(edge_requests_total{rollout!="canary", attempt="1", status_code!="429", outcome="error"}[5m]))
+      - record: ops:edge_requests:rate1h
+        expr: sum by (service, ops_run) (rate(edge_requests_total{rollout!="canary", attempt="1", status_code!="429"}[1h]))
+      - record: ops:edge_errors:rate1h
+        expr: sum by (service, ops_run) (rate(edge_requests_total{rollout!="canary", attempt="1", status_code!="429", outcome="error"}[1h]))
+      # Burn rate = error ratio / (1 - objective). Objective 0.999 = config/platform.json slo.defaults.
+      - record: ops:edge_burn_rate:5m
+        expr: (ops:edge_errors:rate5m / ops:edge_requests:rate5m) / (1 - 0.999)
+      - record: ops:edge_burn_rate:1h
+        expr: (ops:edge_errors:rate1h / ops:edge_requests:rate1h) / (1 - 0.999)
+
+  - name: ops-platform-sli
+    interval: 15s
+    rules:
+      # The platform's own API, from its own SERVER spans (spanmetrics connector in the collector).
+      - record: ops:platform_requests:rate5m
+        expr: sum(rate(traces_span_metrics_calls_total{job=~"cha-bagan-api.*", span_kind="SPAN_KIND_SERVER"}[5m]))
+      - record: ops:platform_errors:rate5m
+        expr: sum(rate(traces_span_metrics_calls_total{job=~"cha-bagan-api.*", span_kind="SPAN_KIND_SERVER", status_code="STATUS_CODE_ERROR"}[5m])) or vector(0)
+      - record: ops:platform_requests:rate1h
+        expr: sum(rate(traces_span_metrics_calls_total{job=~"cha-bagan-api.*", span_kind="SPAN_KIND_SERVER"}[1h]))
+      - record: ops:platform_errors:rate1h
+        expr: sum(rate(traces_span_metrics_calls_total{job=~"cha-bagan-api.*", span_kind="SPAN_KIND_SERVER", status_code="STATUS_CODE_ERROR"}[1h])) or vector(0)
+      # Platform objective: 99% of API requests succeed (30-day budget = 1%).
+      - record: ops:platform_burn_rate:5m
+        expr: (ops:platform_errors:rate5m / ops:platform_requests:rate5m) / (1 - 0.99)
+      - record: ops:platform_burn_rate:1h
+        expr: (ops:platform_errors:rate1h / ops:platform_requests:rate1h) / (1 - 0.99)
+      - record: ops:platform_latency_p95_seconds:5m
+        expr: histogram_quantile(0.95, sum by (le) (rate(traces_span_metrics_duration_milliseconds_bucket{job=~"cha-bagan-api.*", span_kind="SPAN_KIND_SERVER"}[5m]))) / 1000
+
+  # ---------------------------------------------------------------- the three 14B alerts
+  - name: ops-14b
+    rules:
+      # 14B (1): the indicator crosses the page burn threshold (tier 1: 14.4x on 1 h AND 5 min).
+      # Recovery: either window drops below 14.4x (the short window clears it within ~5 min).
+      - alert: SLOPageBurn
+        expr: ops:edge_burn_rate:5m > 14.4 and ops:edge_burn_rate:1h > 14.4
+        for: 1m
+        labels:
+          severity: page
+          alert_set: 14b
+        annotations:
+          summary: "{{ $labels.service }} burning error budget at {{ $value | printf \"%.1f\" }}x (page threshold 14.4x on 1h and 5m)"
+          condition: "edge burn rate > 14.4 on both the 1 h and the 5 min window, sustained 1 min"
+          window: "1h long / 5m short"
+          recovery: "either window below 14.4x"
+          query: "ops:edge_burn_rate:5m and ops:edge_burn_rate:1h"
+
+      # 14B (2): the worker stalls or the action queue ages. Metrics come from the API's /api/metrics
+      # (scraped by the collector): chabagan_worker_heartbeat_age_seconds (seconds since the freshest worker
+      # heartbeat, -1 = never beat) and chabagan_outbox_lag_seconds (age of the oldest due, undispatched message).
+      - alert: WorkerStalledOrQueueAged
+        expr: |
+          (max(chabagan_worker_heartbeat_age_seconds) > 60)
+          or
+          (max(chabagan_worker_heartbeat_age_seconds) < 0)
+          or
+          (max(chabagan_outbox_lag_seconds) > 120)
+        for: 30s
+        labels:
+          severity: page
+          alert_set: 14b
+        annotations:
+          summary: "Worker stalled (no heartbeat > 60 s) or oldest queued action older than 120 s"
+          condition: "time() - last worker heartbeat > 60 s, or oldest pending outbox action > 120 s"
+          window: "instant, sustained 30 s"
+          recovery: "worker heartbeat fresh and queue age under 120 s"
+
+      # 14B (3): a self-healing controller reverted a platform action.
+      # ops_selfheal_reverts_total: counter, pushed over OTLP by recordSelfHealRevert() in
+      # apps/web/src/server/telemetry (and/or exposed on /api/metrics).
+      - alert: SelfHealReverted
+        # The second arm catches the first revert: a counter series born at 1 has increase() == 0.
+        expr: |
+          (sum(increase(ops_selfheal_reverts_total[10m])) > 0)
+          or
+          (count(ops_selfheal_reverts_total unless ops_selfheal_reverts_total offset 10m) > 0)
+        labels:
+          severity: page
+          alert_set: 14b
+        annotations:
+          summary: "A GitOps/self-heal controller reverted a platform action in the last 10 minutes"
+          condition: "increase(ops_selfheal_reverts_total[10m]) > 0"
+          window: "10 min"
+          recovery: "no revert for 10 min"
+
+  # ---------------------------------------------------------------- platform SLO + dead-man's switch (R13)
+  - name: ops-meta
+    rules:
+      - alert: PlatformSLOBurn
+        expr: ops:platform_burn_rate:5m > 14.4 and ops:platform_burn_rate:1h > 14.4
+        for: 1m
+        labels:
+          severity: page
+        annotations:
+          summary: "CHA-BAGAN API is burning its own 99% SLO at {{ $value | printf \"%.1f\" }}x"
+
+      # Standard watchdog: always firing. If it is ever NOT firing, the alert pipeline itself is broken.
+      - alert: DeadMansSwitch
+        expr: vector(1)
+        labels:
+          severity: none
+        annotations:
+          summary: "Watchdog: always firing while rule evaluation works"
+
+      # Heartbeat absence: the platform pushes ops_platform_heartbeat_total every 15 s over OTLP
+      # through the collector. Silence for 2 min means the platform or its telemetry path is dead.
+      - alert: PlatformHeartbeatMissing
+        expr: absent_over_time(ops_platform_heartbeat_total[2m])
+        labels:
+          severity: page
+        annotations:
+          summary: "No platform heartbeat for 2 min (API down, or the telemetry path is broken)"
+
+  # ---------------------------------------------------------------- R7 pipeline health
+  - name: ops-pipeline
+    rules:
+      - alert: TelemetryCollectorDown
+        expr: up{job="otel-collector"} == 0 or absent(up{job="otel-collector"})
+        for: 15s
+        labels:
+          severity: warning
+        annotations:
+          summary: "OpenTelemetry Collector down: platform analysis is in labelled degraded mode; data for this window is a gap, not zero"
+          recovery: "collector scrape succeeds again"
