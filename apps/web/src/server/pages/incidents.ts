@@ -1,8 +1,61 @@
 // Incident list: one incident per replayed scenario run that shows a failure.
+// Status is the real lifecycle status of the event-sourced incident API (the same record the detail page
+// acts on), not something inferred from attribution; the analysis only fills in where the API says less.
 
 import type { Severity } from "@ops/core";
+import { getIncidentCtx } from "../incidents/context";
+import { ensureIncidentForRun } from "../incidents/service";
 import { readFixtureIndex } from "../scenarios";
+import type { RunView } from "../view";
 import { runView } from "./data";
+
+/** The API incident behind a replayed run: its id (INC-0xx) and lifecycle status. */
+export type LiveIncident = { id: string; status: string } | null;
+
+export interface IncidentStatus {
+  label: string;
+  tone: "ok" | "warn" | "info";
+  /** resolved = closed after a verified fix; human = escalated, unproven or outside the mesh; active = the agent is on it. */
+  key: "resolved" | "human" | "active";
+}
+
+const STAGES = ["Detected", "Attributed", "Planned", "Awaiting approval", "Executing", "Verifying", "Resolved"] as const;
+/** Lifecycle status → stage, as on the incident page (PLANNING keeps the analysis-derived stage). */
+const STATUS_STAGE: Record<string, number> = {
+  DETECTED: 0,
+  ATTRIBUTING: 0,
+  ATTRIBUTED: 1,
+  NEEDS_REVIEW: 1,
+  AWAITING_APPROVAL: 3,
+  EXECUTING: 4,
+  VERIFYING: 5,
+  RESOLVED: 6,
+  ESCALATED: 3,
+};
+
+/** Status pill for a run: the API lifecycle first, the analysis only where the API says nothing more specific. */
+export function statusOf(v: RunView, live: LiveIncident): IncidentStatus {
+  const att = v.attribution;
+  if (live?.status === "RESOLVED") return { label: "Resolved", tone: "ok", key: "resolved" };
+  if (live?.status === "ESCALATED") return { label: "Escalated to a human", tone: "warn", key: "human" };
+  if (live?.status === "NEEDS_REVIEW" || att.status === "NEEDS_REVIEW") return { label: "Needs human review", tone: "warn", key: "human" };
+  const firstGate = v.gates[0]?.decision;
+  const derived = !v.plan ? 1 : firstGate?.outcome === "requires_approval" ? 3 : firstGate?.outcome === "execute" ? 4 : 2;
+  const stage = live && live.status !== "PLANNING" && live.status in STATUS_STAGE ? STATUS_STAGE[live.status] : derived;
+  return { label: STAGES[stage], tone: "info", key: att.kind === "external" ? "human" : "active" };
+}
+
+/** Open (or reuse) the API incident for a run; null when the run opened none or the store is unavailable. */
+export async function liveIncidentFor(runId: string, opts: { create?: boolean } = {}): Promise<LiveIncident> {
+  try {
+    const ctx = await getIncidentCtx();
+    const row = opts.create === false ? await ctx.incidents.getByRun(runId) : (await ensureIncidentForRun(ctx, runId)).incident;
+    return row ? { id: row.id, status: row.status } : null;
+  } catch (err) {
+    console.error("[incidents] lifecycle status unavailable for", runId, err);
+    return null;
+  }
+}
 
 export interface IncidentRow {
   id: string;
@@ -10,7 +63,10 @@ export interface IncidentRow {
   summary: string;
   severity: Severity;
   severityReason: string;
-  status: { label: string; tone: "ok" | "warn" | "info" | "crit" | "mute"; key: "awaiting" | "review" | "owner" | "none" };
+  status: IncidentStatus;
+  /** API incident id (INC-0xx) and raw lifecycle status; null when the incident API was unavailable. */
+  incidentId: string | null;
+  lifecycle: string | null;
   cause: { kind: "object"; objectKind: string; objectName: string; field: string; from: string; to: string; sha?: string } | { kind: "text"; text: string } | null;
   userErrorRate: number;
   userBad: number;
@@ -31,9 +87,13 @@ export async function listIncidents(): Promise<{ rows: IncidentRow[]; quiet: { i
   const views = await Promise.all(
     index.scenarios.map(async (s) => {
       try {
-        return { s, v: await runView(s.id) };
+        const v = await runView(s.id);
+        if (!v) return { s, v, live: null };
+        // Quiet windows open no incident: only look one up, so a page load doesn't re-triage them every time.
+        const quiet = v.severity.severity === "NONE" || v.attribution.kind === "none";
+        return { s, v, live: await liveIncidentFor(v.run.id, { create: !quiet }) };
       } catch {
-        return { s, v: null };
+        return { s, v: null, live: null };
       }
     }),
   );
@@ -41,23 +101,18 @@ export async function listIncidents(): Promise<{ rows: IncidentRow[]; quiet: { i
   const rows: IncidentRow[] = [];
   const quiet: { id: string; title: string }[] = [];
   const failed: { id: string; title: string }[] = [];
-  for (const { s, v } of views) {
+  for (const { s, v, live } of views) {
     if (!v) {
       failed.push({ id: s.id, title: s.title });
       continue;
     }
     const a = v.attribution;
-    if (v.severity.severity === "NONE" || a.kind === "none") {
+    if (!live && (v.severity.severity === "NONE" || a.kind === "none")) {
       quiet.push({ id: s.id, title: s.title });
       continue;
     }
     const e = v.health.edge;
-    const status: IncidentRow["status"] =
-      a.kind === "attributed"
-        ? { label: "Fix awaiting approval", tone: "ok", key: "awaiting" }
-        : a.kind === "external"
-          ? { label: "Needs upstream owner", tone: "info", key: "owner" }
-          : { label: "Needs human review", tone: "warn", key: "review" };
+    const status = statusOf(v, live);
 
     let cause: IncidentRow["cause"] = null;
     if (a.cause) {
@@ -87,6 +142,8 @@ export async function listIncidents(): Promise<{ rows: IncidentRow[]; quiet: { i
       severity: v.severity.severity,
       severityReason: v.severity.reason,
       status,
+      incidentId: live?.id ?? null,
+      lifecycle: live?.status ?? null,
       cause,
       userErrorRate: e.measured.errorRate,
       userBad: e.measured.bad,
@@ -102,6 +159,8 @@ export async function listIncidents(): Promise<{ rows: IncidentRow[]; quiet: { i
     });
   }
   const order: Record<string, number> = { "SEV-1": 0, "SEV-2": 1, UNATTRIBUTED: 2, "SEV-3": 3, NONE: 4 };
-  rows.sort((x, y) => order[x.severity] - order[y.severity] || y.burn - x.burn);
+  // Open incidents first (worst first); resolved ones are history and sink to the bottom.
+  const closed = (r: IncidentRow) => (r.status.key === "resolved" ? 1 : 0);
+  rows.sort((x, y) => closed(x) - closed(y) || order[x.severity] - order[y.severity] || y.burn - x.burn);
   return { rows, quiet, failed };
 }

@@ -2,14 +2,14 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { ArrowUpRight, Search } from "lucide-react";
+import { ArrowUpRight, CircleCheck, Search } from "lucide-react";
 import { Sparkline } from "@/components/charts";
 import { burn, dateLong, hhmm, int, pctSmart } from "@/lib/format";
 import type { IncidentRow } from "@/server/pages/incidents";
 import { SeverityPill, Sha, ValueChange } from "./badges";
 import { EmptyState } from "./frame";
 
-type Filter = "all" | "sev1" | "sev2" | "human";
+type Filter = "all" | "open" | "human" | "resolved" | "sev1" | "sev2";
 
 const COLS = "grid-cols-[minmax(0,1fr)_156px_196px_118px_60px_52px]";
 
@@ -19,28 +19,34 @@ export function IncidentTable({ rows }: { rows: IncidentRow[] }) {
 
   const counts = {
     all: rows.length,
+    open: rows.filter((r) => r.status.key !== "resolved").length,
+    human: rows.filter((r) => r.status.key === "human").length,
+    resolved: rows.filter((r) => r.status.key === "resolved").length,
     sev1: rows.filter((r) => r.severity === "SEV-1").length,
     sev2: rows.filter((r) => r.severity === "SEV-2").length,
-    human: rows.filter((r) => r.status.key !== "awaiting").length,
   };
 
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
     return rows.filter((r) => {
+      if (filter === "open" && r.status.key === "resolved") return false;
+      if (filter === "human" && r.status.key !== "human") return false;
+      if (filter === "resolved" && r.status.key !== "resolved") return false;
       if (filter === "sev1" && r.severity !== "SEV-1") return false;
       if (filter === "sev2" && r.severity !== "SEV-2") return false;
-      if (filter === "human" && r.status.key === "awaiting") return false;
       if (!t) return true;
-      const hay = `inc-${r.id} ${r.title} ${r.summary} ${r.cause?.kind === "object" ? `${r.cause.objectKind}/${r.cause.objectName} ${r.cause.field} ${r.cause.sha}` : (r.cause?.text ?? "")}`.toLowerCase();
+      const hay = `inc-${r.id} ${r.incidentId ?? ""} ${r.status.label} ${r.title} ${r.summary} ${r.cause?.kind === "object" ? `${r.cause.objectKind}/${r.cause.objectName} ${r.cause.field} ${r.cause.sha}` : (r.cause?.text ?? "")}`.toLowerCase();
       return hay.includes(t);
     });
   }, [rows, filter, q]);
 
   const tabs: { id: Filter; label: string }[] = [
     { id: "all", label: "All" },
+    { id: "open", label: "Open" },
+    { id: "human", label: "Needs a human" },
+    { id: "resolved", label: "Resolved" },
     { id: "sev1", label: "SEV-1" },
     { id: "sev2", label: "SEV-2" },
-    { id: "human", label: "Needs a human" },
   ];
 
   return (
@@ -81,78 +87,96 @@ export function IncidentTable({ rows }: { rows: IncidentRow[] }) {
         </EmptyState>
       ) : (
         <ul>
-          {shown.map((r, i) => (
-            <li key={r.id} className="rise" style={{ animationDelay: `${i * 30}ms` }}>
-              <Link
-                href={`/incidents/${r.id}`}
-                className={`group grid ${COLS} items-center gap-x-4 border-b border-line-2 px-5 py-3.5 transition-colors last:border-b-0 hover:bg-surface-2 focus-visible:!rounded-none focus-visible:bg-accent-soft-2`}
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <SeverityPill severity={r.severity} title={r.severityReason} />
-                    <span className="truncate text-[13.5px] font-semibold text-ink group-hover:text-accent-ink">{r.title}</span>
-                    <ArrowUpRight size={14} className="flex-none text-ink-4 opacity-0 transition-opacity group-hover:opacity-100" />
-                  </div>
-                  <div className="mt-1 truncate text-[12.5px] text-ink-3" title={r.summary}>
-                    <span className="mono mr-1.5 text-[11.5px] font-semibold text-ink-2">INC-{r.id}</span>
-                    {r.summary}
-                  </div>
-                </div>
-
-                <div>
-                  <span className={`pill pill-${r.status.tone}`}>
-                    <span className="dot" />
-                    {r.status.label}
-                  </span>
-                  <div className="mt-1 text-[11.5px] text-ink-4">
-                    {r.affected} service{r.affected === 1 ? "" : "s"} in blast radius
-                  </div>
-                </div>
-
-                <div className="min-w-0">
-                  {r.cause?.kind === "object" ? (
-                    <>
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        {r.cause.sha && <Sha sha={r.cause.sha} />}
-                        <span className="mono truncate text-[12px]">
-                          <span className="text-ink-3">{r.cause.objectKind}/</span>
-                          <span className="font-semibold text-ink">{r.cause.objectName}</span>
+          {shown.map((r, i) => {
+            // A resolved incident is history: keep its numbers, drop the alarm colour.
+            const alarm = r.decision === "page" && r.status.key !== "resolved";
+            return (
+              <li key={r.id} className="rise" style={{ animationDelay: `${i * 30}ms` }}>
+                <Link
+                  href={`/incidents/${r.id}`}
+                  className={`group grid ${COLS} items-center gap-x-4 border-b border-line-2 px-5 py-3.5 transition-colors last:border-b-0 hover:bg-surface-2 focus-visible:!rounded-none focus-visible:bg-accent-soft-2`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <SeverityPill severity={r.severity} title={r.severityReason} />
+                      <span className="truncate text-[13.5px] font-semibold text-ink group-hover:text-accent-ink">{r.title}</span>
+                      <ArrowUpRight size={14} className="flex-none text-ink-4 opacity-0 transition-opacity group-hover:opacity-100" />
+                    </div>
+                    <div className="mt-1 flex min-w-0 items-center text-[12.5px] text-ink-3" title={r.summary}>
+                      <span className="mono flex-none text-[11.5px] font-semibold text-ink-2">INC-{r.id}</span>
+                      {r.incidentId && (
+                        <span
+                          className="mono ml-1.5 flex-none rounded-md bg-surface px-1.5 py-px text-[10.5px] text-ink-3 ring-1 ring-line"
+                          title={`Incident record in the API (event-sourced) · ${r.lifecycle}`}
+                        >
+                          {r.incidentId}
                         </span>
+                      )}
+                      <span className="ml-1.5 truncate">{r.summary}</span>
+                    </div>
+                  </div>
+  
+                  <div>
+                    <span className={`pill pill-${r.status.tone}`}>
+                      <span className="dot" />
+                      {r.status.label}
+                    </span>
+                    {r.status.key === "resolved" ? (
+                      <div className="mt-1 flex items-center gap-1 text-[11.5px] text-ink-4">
+                        <CircleCheck size={12} className="text-accent" /> Fix verified, closed
                       </div>
-                      <div className="mt-1 flex min-w-0 items-center gap-1.5">
-                        <span className="mono truncate text-[11.5px] text-ink-3" title={r.cause.field}>
-                          {r.cause.field.split(".").pop()}
-                        </span>
-                        <ValueChange from={r.cause.from} to={r.cause.to} />
+                    ) : (
+                      <div className="mt-1 text-[11.5px] text-ink-4">
+                        {r.affected} service{r.affected === 1 ? "" : "s"} in blast radius
                       </div>
-                    </>
-                  ) : r.cause ? (
-                    <div className="line-clamp-2 text-[12px] leading-snug text-ink-2">{r.cause.text}</div>
-                  ) : (
-                    <span className="text-[12px] text-ink-4">—</span>
-                  )}
-                </div>
-
-                <div className="flex items-center justify-end gap-2.5">
-                  <Sparkline values={r.series} tone={r.decision === "page" ? "crit" : "ink"} w={40} h={22} />
+                    )}
+                  </div>
+  
+                  <div className="min-w-0">
+                    {r.cause?.kind === "object" ? (
+                      <>
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          {r.cause.sha && <Sha sha={r.cause.sha} />}
+                          <span className="mono truncate text-[12px]">
+                            <span className="text-ink-3">{r.cause.objectKind}/</span>
+                            <span className="font-semibold text-ink">{r.cause.objectName}</span>
+                          </span>
+                        </div>
+                        <div className="mt-1 flex min-w-0 items-center gap-1.5">
+                          <span className="mono truncate text-[11.5px] text-ink-3" title={r.cause.field}>
+                            {r.cause.field.split(".").pop()}
+                          </span>
+                          <ValueChange from={r.cause.from} to={r.cause.to} />
+                        </div>
+                      </>
+                    ) : r.cause ? (
+                      <div className="line-clamp-2 text-[12px] leading-snug text-ink-2">{r.cause.text}</div>
+                    ) : (
+                      <span className="text-[12px] text-ink-4">—</span>
+                    )}
+                  </div>
+  
+                  <div className="flex items-center justify-end gap-2.5">
+                    <Sparkline values={r.series} tone={alarm ? "crit" : "ink"} w={40} h={22} />
+                    <div className="text-right">
+                      <div className={`num text-[13px] font-semibold ${alarm ? "text-crit-ink" : "text-ink"}`}>{pctSmart(r.userErrorRate)}</div>
+                      <div className="num text-[11px] text-ink-4">{int(r.userBad)} failed</div>
+                    </div>
+                  </div>
+  
                   <div className="text-right">
-                    <div className={`num text-[13px] font-semibold ${r.decision === "page" ? "text-crit-ink" : "text-ink"}`}>{pctSmart(r.userErrorRate)}</div>
-                    <div className="num text-[11px] text-ink-4">{int(r.userBad)} failed</div>
+                    <div className={`num text-[13px] font-semibold ${r.status.key !== "resolved" && r.threshold !== null && r.burn >= r.threshold ? "text-crit-ink" : "text-ink-2"}`}>{burn(r.burn)}</div>
+                    <div className="num text-[11px] text-ink-4">{r.threshold !== null ? `≥ ${r.threshold}×` : ""}</div>
                   </div>
-                </div>
-
-                <div className="text-right">
-                  <div className={`num text-[13px] font-semibold ${r.threshold !== null && r.burn >= r.threshold ? "text-crit-ink" : "text-ink-2"}`}>{burn(r.burn)}</div>
-                  <div className="num text-[11px] text-ink-4">{r.threshold !== null ? `≥ ${r.threshold}×` : ""}</div>
-                </div>
-
-                <div className="text-right">
-                  <div className="num text-[13px] font-medium text-ink">{hhmm(r.startedMs)}</div>
-                  <div className="num text-[11px] text-ink-4" title={dateLong(r.startedMs)}>{dateLong(r.startedMs).replace(/ \d{4}$/, "")}</div>
-                </div>
-              </Link>
-            </li>
-          ))}
+  
+                  <div className="text-right">
+                    <div className="num text-[13px] font-medium text-ink">{hhmm(r.startedMs)}</div>
+                    <div className="num text-[11px] text-ink-4" title={dateLong(r.startedMs)}>{dateLong(r.startedMs).replace(/ \d{4}$/, "")}</div>
+                  </div>
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

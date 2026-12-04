@@ -1,5 +1,7 @@
 import { getCtx } from "@/server/context";
 import { apiError, handle, readJson } from "@/server/http";
+import { getIncidentCtx } from "@/server/incidents/context";
+import { ensureIncidentForRun } from "@/server/incidents/service";
 import { playScenario } from "@/server/scenarios";
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -20,8 +22,19 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           : "No fixtures are generated yet; run: pnpm fixtures",
       );
     }
+
+    // Open (or reuse) the incident for the new run. The replay itself already succeeded, so a failure here is
+    // reported as incident: null rather than failing the play; GET /api/incidents triages the run lazily later.
+    let incident: { id: string; status: string } | null = null;
+    try {
+      const ensured = await ensureIncidentForRun(await getIncidentCtx(), result.run.id);
+      incident = ensured.incident ? { id: ensured.incident.id, status: ensured.incident.status } : null;
+    } catch (err) {
+      console.error("[play] could not open the incident for", result.run.id, err);
+    }
+
     return Response.json(
-      { run: { ...result.run, context: undefined }, counts: result.counts, summary: result.summary },
+      { run: { ...result.run, context: undefined }, counts: result.counts, summary: result.summary, incident },
       { status: 201 },
     );
   });

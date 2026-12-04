@@ -12,8 +12,8 @@ export default function IncidentsPage() {
   return (
     <PageFrame>
       <PageHeader eyebrow="Incidents" icon={Siren} title="Every failure we replayed." muted="Ranked by what users felt.">
-        One incident per recorded window that went wrong. Severity comes from the error rate people actually saw and how fast it
-        spends the error budget, never from how many errors were logged.
+        One incident per recorded window that went wrong, with its live lifecycle status from the incident record. Severity comes
+        from the error rate people actually saw and how fast it spends the error budget, never from how many errors were logged.
       </PageHeader>
       <Suspense fallback={<IncidentsSkeleton />}>
         <IncidentsBody />
@@ -26,16 +26,24 @@ async function IncidentsBody() {
   const res = await attempt(listIncidents);
   if (!res.ok) return <ErrorState error={res.error} hint={res.hint} />;
   const { rows, quiet, failed } = res.data;
-  const sev1 = rows.filter((r) => r.severity === "SEV-1").length;
-  const human = rows.filter((r) => r.status.key !== "awaiting").length;
-  const worst = rows.reduce((m, r) => (r.burn > m.burn ? r : m), rows[0] ?? null);
+  // "Open" matches the sidebar badge: the newest incident of each scenario that is not RESOLVED.
+  const open = rows.filter((r) => r.status.key !== "resolved");
+  const resolved = rows.length - open.length;
+  const sev1 = open.filter((r) => r.severity === "SEV-1").length;
+  const human = open.filter((r) => r.status.key === "human").length;
+  const pool = open.length ? open : rows;
+  const worst = pool.reduce((m, r) => (r.burn > m.burn ? r : m), pool[0] ?? null);
 
   return (
     <>
       <div className="card rise mt-8 grid grid-cols-4 divide-x divide-line">
-        <Cell label="Open incidents" value={String(rows.length)} foot={`from ${rows.length + quiet.length} replayed windows`} />
-        <Cell label="Paging now" value={String(sev1)} tone={sev1 ? "crit" : undefined} foot="SEV-1: both burn windows over threshold" />
-        <Cell label="Need a human first" value={String(human)} tone={human ? "warn" : undefined} foot="cause outside the mesh or not proven" />
+        <Cell
+          label="Open incidents"
+          value={String(open.length)}
+          foot={`${resolved ? `${resolved} resolved · ` : ""}from ${rows.length + quiet.length} replayed windows`}
+        />
+        <Cell label="Paging now" value={String(sev1)} tone={sev1 ? "crit" : undefined} foot="open SEV-1, both windows burning" />
+        <Cell label="Need a human first" value={String(human)} tone={human ? "warn" : undefined} foot="escalated or cause not proven" />
         <Cell
           label="Fastest budget burn"
           value={worst ? burn(worst.burn) : "—"}

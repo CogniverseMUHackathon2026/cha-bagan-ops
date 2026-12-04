@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { ArrowRight, ArrowUpRight, GitCommitHorizontal, Info, ShieldAlert, ShieldCheck } from "lucide-react";
+import { ArrowRight, ArrowUpRight, CircleCheck, GitCommitHorizontal, Info, ShieldAlert, ShieldCheck } from "lucide-react";
 import { TerraceBand } from "@/components/brand";
 import { ErrorRateChart, LiveBudget, Sparkline, type Marker } from "@/components/charts";
 import { BurnLadder, ExclusionWaterfall, Stat } from "@/components/overview";
 import { burn, dateLong, hhmm, hhmmss, int, minutes, pct, pctSmart, who } from "@/lib/format";
 import { getCtx } from "@/server/context";
+import { liveIncidentFor, statusOf, type LiveIncident } from "@/server/pages/incidents";
 import { buildRunView, type RunView } from "@/server/view";
 
 export default function OverviewPage({ searchParams }: { searchParams: Promise<{ s?: string }> }) {
@@ -26,15 +27,20 @@ async function Overview({ searchParams }: { searchParams: Promise<{ s?: string }
     failure = err instanceof Error ? err.message : String(err);
   }
   if (!view) return <Unavailable scenario={s} reason={failure} />;
-  return <OverviewBody v={view} />;
+  // The real lifecycle status of this replay's incident (same record the incident page acts on).
+  const quiet = view.severity.severity === "NONE" || view.attribution.kind === "none";
+  const live = await liveIncidentFor(view.run.id, { create: !quiet });
+  return <OverviewBody v={view} live={live} />;
 }
 
 /* ---------------------------------------------------------------- */
 
-function OverviewBody({ v }: { v: RunView }) {
+function OverviewBody({ v, live }: { v: RunView; live: LiveIncident }) {
   const e = v.health.edge;
   const att = v.attribution;
-  const paging = e.decision === "page";
+  const resolved = live?.status === "RESOLVED";
+  const paging = e.decision === "page" && !resolved;
+  const status = statusOf(v, live);
   const excludedShare = e.raw.total ? 1 - e.measured.total / e.raw.total : 0;
   const fastest = e.firing ?? e.tiers[0];
   const cause = att.cause;
@@ -65,12 +71,18 @@ function OverviewBody({ v }: { v: RunView }) {
           <div className="rise col-span-7">
             <div className="eyebrow flex items-center gap-2">
               <span className={`pill ${paging ? "pill-crit" : "pill-ok"} !h-5`}>
-                <span className="dot dot-live" /> {paging ? "Paging" : e.decision === "ticket" ? "Ticket" : "Healthy"}
+                {resolved ? <CircleCheck size={12} /> : <span className="dot dot-live" />}{" "}
+                {resolved ? "Resolved" : paging ? "Paging" : e.decision === "ticket" ? "Ticket" : "Healthy"}
               </span>
               Edge health · {dateLong(v.run.evaluationMs)}, {hhmmss(v.run.evaluationMs)} +06:00
             </div>
             <h1 className="display mt-4 text-[40px] text-ink">
-              {paging ? (
+              {resolved && e.decision !== "none" ? (
+                <>
+                  {pctSmart(e.measured.errorRate)} of payments were failing.{" "}
+                  <span className="muted">The fix is applied and verified; {live?.id} is closed.</span>
+                </>
+              ) : paging ? (
                 <>
                   {pctSmart(e.measured.errorRate)} of payments are failing.{" "}
                   <span className="muted">The error budget is burning {burn(fastest.short.burn)} too fast.</span>
@@ -87,7 +99,8 @@ function OverviewBody({ v }: { v: RunView }) {
             <p className="mt-5 max-w-[540px] text-[15.5px] leading-relaxed text-ink-2">{att.summary}</p>
             <div className="mt-7 flex items-center gap-3">
               <Link href={incidentHref} className="btn btn-primary !h-9 !px-4 !text-[13.5px]">
-                {att.kind === "none" ? "Review scenario" : `Open incident INC-${v.run.scenarioId}`} <ArrowRight size={15} />
+                {att.kind === "none" && !live ? "Review scenario" : `${resolved ? "Review resolved incident" : "Open incident"} INC-${v.run.scenarioId}`}{" "}
+                <ArrowRight size={15} />
               </Link>
               <a href="#sli" className="btn btn-ghost !h-9">
                 Why this number? <ArrowUpRight size={14} />
@@ -104,11 +117,23 @@ function OverviewBody({ v }: { v: RunView }) {
                     {v.severity.severity}
                   </span>
                   <span className="mono text-[12px] font-semibold text-ink-2">INC-{v.run.scenarioId}</span>
+                  {live && (
+                    <span
+                      className="mono rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] text-ink-3 ring-1 ring-line"
+                      title={`Incident record in the API (event-sourced) · ${live.status}`}
+                    >
+                      {live.id}
+                    </span>
+                  )}
                 </div>
-                <span className="pill pill-info">{att.status.replace("_", " ").toLowerCase()}</span>
+                {live || att.kind !== "none" ? (
+                  <span className={`pill pill-${status.tone}`}>{status.label.toLowerCase()}</span>
+                ) : (
+                  <span className="pill pill-mute">no incident</span>
+                )}
               </div>
               <div className="px-5 pt-4">
-                <div className="label">Most likely cause</div>
+                <div className="label">{resolved ? "Cause" : "Most likely cause"}</div>
                 {cause ? (
                   <>
                     <div className="mt-1 text-[14px] font-semibold tracking-[-0.01em] text-ink">
@@ -152,8 +177,18 @@ function OverviewBody({ v }: { v: RunView }) {
                 )}
               </div>
               <div className="mt-4 border-t border-line px-5 py-3.5">
-                <div className="label">Safe next step</div>
-                {firstAction && firstGate ? (
+                <div className="label">{resolved ? "Applied fix" : "Safe next step"}</div>
+                {resolved ? (
+                  <div className="mt-1.5 flex items-start gap-2.5">
+                    <CircleCheck size={18} className="mt-0.5 flex-none text-accent" />
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-semibold text-ink">Fix applied and verified</div>
+                      <div className="mt-0.5 line-clamp-2 text-[12px] leading-snug text-ink-3">
+                        {live?.id} ran its approved plan, passed verification and is closed. Replay the scenario to open a fresh incident.
+                      </div>
+                    </div>
+                  </div>
+                ) : firstAction && firstGate ? (
                   <div className="mt-1.5 flex items-start gap-2.5">
                     {firstGate.outcome === "execute" ? (
                       <ShieldCheck size={18} className="mt-0.5 flex-none text-accent" />
