@@ -1,9 +1,13 @@
 // Runs the core's bounded agent for an incident with the configured reasoning adapter and the fixture tools
-// over the incident's stored telemetry. The agent never changes incident state: its steps and proposals are
-// appended as agent_* events (Event Sourcing), and the trajectory is rebuilt from them (CQRS).
+// over the incident's telemetry (the run analysis, read through ctx.telemetry). The agent never changes incident
+// state: its steps and proposals are appended as agent_* events (Event Sourcing), and the trajectory is rebuilt
+// from them (CQRS). R13: the run is a span ("stage agent"), and every step the loop reports through onStep becomes
+// a child span: "tool <name>" per tool call, "llm <task>" per reasoning call (adapter, tokens), "agent <stage>"
+// for control/reflect steps, each with its guardrail verdicts. Telemetry never breaks the run.
 
 import { randomUUID } from "node:crypto";
-import { runAgent, type AgentRun, type Reasoning, type TrajectoryStep } from "@ops/core";
+import type { Span } from "@opentelemetry/api";
+import { runAgent, type AgentRun, type Reasoning, type ReasoningOutput, type TrajectoryStep } from "@ops/core";
 import { createReasoningFromEnv, ResilientReasoning, type ReasoningSelection } from "@ops/adapters";
 import { createFixtureTools } from "@ops/adapters/src/agent-tools/fixtureTools";
 import type { ScenarioData } from "@ops/adapters/src/fixtures/loadScenario";
@@ -13,6 +17,7 @@ import type { IncidentCtx } from "./context";
 import { parseActor } from "./actors";
 import { eventCtx, loadIncident } from "./service";
 import { makeEvent, type Actor } from "@ops/core";
+import { recordAgentStepSpan, setSpanAttrs, withStageSpan } from "../telemetry";
 
 const g = globalThis as unknown as { __opsReasoning?: { reasoning: Reasoning; selection: ReasoningSelection } };
 
@@ -63,7 +68,18 @@ export async function runAgentForIncident(ctx: IncidentCtx, id: string, body: Re
     context: run.context,
   };
   const tools = createFixtureTools(data);
-  const { reasoning } = reasoningAdapter();
+  const { reasoning: adapter } = reasoningAdapter();
+  // Pass-through that only notes each call's token split (input/output) for the step's LLM span; the loop calls
+  // reason() one call at a time, so the n-th reasoning step pairs with the n-th note.
+  const llmCalls: { kind: string; tokens?: { input: number; output: number } }[] = [];
+  const reasoning: Reasoning = {
+    name: adapter.name,
+    reason: async (task) => {
+      const out: ReasoningOutput = await adapter.reason(task);
+      llmCalls.push({ kind: task.kind, tokens: out.tokens });
+      return out;
+    },
+  };
   const agentRunId = `AGR-${randomUUID().slice(0, 8)}`;
 
   // Human controls are re-read during the run, so the kill switch stops it within one step.
@@ -84,8 +100,12 @@ export async function runAgentForIncident(ctx: IncidentCtx, id: string, body: Re
   let chain: Promise<unknown> = ctx.incidents.append(id, [
     makeEvent(eventCtx(l.nowMs), id, "agent_run_started" as never, AGENT, { agentRunId, startedBy: startedBy.id, autonomy: settings.effectiveAutonomy, adapter: reasoning.name }),
   ]);
+  let agentSpan: Span | undefined;
+  let llmSeen = 0;
   const onStep = (step: TrajectoryStep) => {
     chain = chain.then(() => ctx.incidents.append(id, [makeEvent(eventCtx(l.nowMs), id, "agent_step" as never, AGENT, { agentRunId, ...step })]));
+    const llm = !step.tool && step.adapter ? llmCalls[llmSeen++] : undefined;
+    recordAgentStepSpan(step, { parent: agentSpan, agentRunId, incidentId: id, llmTask: llm?.kind, tokens: llm?.tokens });
   };
 
   const edgeErrors = a.metrics
@@ -94,7 +114,9 @@ export async function runAgentForIncident(ctx: IncidentCtx, id: string, body: Re
 
   let result: AgentRun;
   try {
-    result = await runAgent({
+    result = await withStageSpan("agent", { "ops.incident.id": id, "ops.agent.run_id": agentRunId, "gen_ai.system": reasoning.name, "ops.autonomy": settings.effectiveAutonomy }, async (span) => {
+      agentSpan = span;
+      const r = await runAgent({
       incidentId: id,
       evaluationMs: run.evaluationMs,
       symptomService: edgeErrors?.labels.service ?? a.failingService,
@@ -106,6 +128,17 @@ export async function runAgentForIncident(ctx: IncidentCtx, id: string, body: Re
       emergencyPattern: a.config.safety.emergencyPattern,
       facts: run.context,
       onStep,
+      });
+      setSpanAttrs(span, {
+        "ops.agent.status": r.status,
+        "ops.agent.reason": r.reason.slice(0, 256),
+        "ops.agent.steps": r.trajectory.length,
+        "ops.agent.degraded": r.degraded,
+        "ops.agent.injection_flags": r.injectionFlags.length,
+        "ops.telemetry.adapter": a.telemetry.adapter,
+        "ops.telemetry.degraded": a.telemetry.degraded,
+      });
+      return r;
     });
   } finally {
     polling = false;

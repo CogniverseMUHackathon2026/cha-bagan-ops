@@ -1,6 +1,9 @@
 // One analysis per (run, config version): indicator, attribution, blast radius, severity and the inputs the
-// planner and safety gate need. Same approach as server/view.ts, but for a specific run, and cached because
-// a run holds 30k request rows. Everything is computed by the pure core from stored observations.
+// planner and safety gate need, cached because a run holds 30k request rows. Everything is computed by the pure
+// core. Metrics, logs and traces are read through ctx.telemetry's ports (fixture rows by default; Prometheus,
+// Loki and Tempo with TELEMETRY_ADAPTER=live, failing over per signal to the Postgres copy and saying so in
+// `telemetry`); live gaps are carried into the attribution's unknowns / missing evidence.
+// Each stage is a span (R13): stage analyze > measure, attribute, blast, severity.
 
 import {
   assignSeverity,
@@ -23,8 +26,11 @@ import {
   type SeverityDecision,
   type TraceSpan,
 } from "@ops/core";
+import type { Span } from "@opentelemetry/api";
 import type { Ctx } from "../context";
 import { computeHealth, healthSummary, type HealthView } from "../health";
+import { setSpanAttrs, withStageSpan, withStageSpanSync } from "../telemetry";
+import { readRunTelemetry, withTelemetryGaps, type TelemetrySource } from "../telemetry/read";
 
 export interface RunAnalysis {
   run: ScenarioRun;
@@ -48,10 +54,20 @@ export interface RunAnalysis {
   baselineErrorRate: number;
   /** Average user-visible requests per 30 s over the window (for simulated post-action snapshots). */
   requestsPer30s: number;
+  /** Which telemetry path served metrics/logs/traces, its gaps and evidence links; degraded + label on failover. */
+  telemetry: TelemetrySource;
 }
 
-const g = globalThis as unknown as { __opsAnalysis?: Map<string, Promise<RunAnalysis>> };
+interface CacheEntry {
+  p: Promise<RunAnalysis>;
+  /** Fixture analyses never expire (same inputs, same answer); live ones are re-read so an outage or recovery shows. */
+  expiresAtMs: number;
+}
+const g = globalThis as unknown as { __opsAnalysisV2?: Map<string, CacheEntry> };
 const MAX_CACHED = 24;
+/** Live mode: a healthy read is reused for 60 s, a degraded (failed-over) one for 10 s so recovery shows quickly. */
+const LIVE_TTL_MS = 60_000;
+const DEGRADED_TTL_MS = 10_000;
 
 export function mechanismFor(att: AttributionResult): FailureMechanism {
   const m = att.mechanism;
@@ -75,49 +91,103 @@ export function mechanismFor(att: AttributionResult): FailureMechanism {
 }
 
 export function analyzeRun(ctx: Ctx, run: ScenarioRun): Promise<RunAnalysis> {
-  g.__opsAnalysis ??= new Map();
-  const cache = g.__opsAnalysis;
+  g.__opsAnalysisV2 ??= new Map();
+  const cache = g.__opsAnalysisV2;
+  const live = ctx.telemetry.name === "live";
   return ctx.config.current().then(({ version }) => {
-    const key = `${run.id}@${version}`;
-    let p = cache.get(key);
-    if (!p) {
-      p = compute(ctx, run).catch((e) => {
-        cache.delete(key);
+    // The adapter is part of the key: a fixture analysis is never served for a live read, or the reverse.
+    const key = `${run.id}@${version}@${ctx.telemetry.name}`;
+    const hit = cache.get(key);
+    if (hit && hit.expiresAtMs > Date.now()) return hit.p;
+    const entry: CacheEntry = { p: undefined as unknown as Promise<RunAnalysis>, expiresAtMs: Number.POSITIVE_INFINITY };
+    entry.p = compute(ctx, run).then(
+      (a) => {
+        if (live) entry.expiresAtMs = Date.now() + (a.telemetry.degraded ? DEGRADED_TTL_MS : LIVE_TTL_MS);
+        return a;
+      },
+      (e) => {
+        if (cache.get(key) === entry) cache.delete(key);
         throw e;
-      });
-      cache.set(key, p);
-      while (cache.size > MAX_CACHED) cache.delete(cache.keys().next().value!);
-    }
-    return p;
+      },
+    );
+    cache.delete(key);
+    cache.set(key, entry);
+    while (cache.size > MAX_CACHED) cache.delete(cache.keys().next().value!);
+    return entry.p;
   });
 }
 
-async function compute(ctx: Ctx, run: ScenarioRun): Promise<RunAnalysis> {
-  const [health, requests, metrics, logs, spans, revisions, { version, config }] = await Promise.all([
-    computeHealth(ctx, run),
-    ctx.observations.requests(run.id),
-    ctx.observations.metrics(run.id),
-    ctx.observations.queryLogs(run.id),
-    ctx.observations.querySpans(run.id),
-    ctx.observations.listChanges(run.id),
-    ctx.config.current(),
-  ]);
+function compute(ctx: Ctx, run: ScenarioRun): Promise<RunAnalysis> {
+  return withStageSpan("analyze", { "ops.run.id": run.id, "ops.scenario.id": run.scenarioId, "ops.telemetry.adapter": ctx.telemetry.name }, (root) => computeStages(ctx, run, root));
+}
+
+async function computeStages(ctx: Ctx, run: ScenarioRun, root: Span): Promise<RunAnalysis> {
+  // measure: read every signal once (through ctx.telemetry), then the indicator (SLO, burn, budget).
+  const { health, requests, read, revisions, version, config } = await withStageSpan("measure", { "ops.run.id": run.id }, async (span) => {
+    const [requests, read, revisions, { version, config }] = await Promise.all([
+      ctx.observations.requests(run.id),
+      readRunTelemetry(ctx, run),
+      ctx.observations.listChanges(run.id),
+      ctx.config.current(),
+    ]);
+    const health = await computeHealth(ctx, run, { requests, metrics: read.metrics, telemetry: read.source });
+    setSpanAttrs(span, {
+      "ops.telemetry.adapter": read.source.adapter,
+      "ops.telemetry.degraded": read.source.degraded,
+      "ops.telemetry.label": read.source.label,
+      "ops.telemetry.served_by": read.source.signals.map((s) => `${s.signal}:${s.servedBy}:${s.backend}`),
+      "ops.telemetry.gaps": read.source.gaps.map((g) => `${g.signal}:${g.kind}`),
+      "ops.rows.requests": requests.length,
+      "ops.rows.metrics": read.metrics.length,
+      "ops.rows.logs": read.logs.length,
+      "ops.rows.spans": read.spans.length,
+      "ops.slo.decision": health.edge.decision,
+      "ops.slo.error_rate": health.edge.measured.errorRate,
+      "ops.slo.firing_tier": health.edge.firing?.tier ?? undefined,
+      "ops.config.version": version,
+    });
+    return { health, requests, read, revisions, version, config };
+  });
+  const { metrics, logs, spans } = read;
   const facts = factsFromRawContext(run.context);
   const policy = sloPolicyFor(config, "payments-api");
-  const attribution = attribute({
-    requests,
-    metrics,
-    logs,
-    spans,
-    revisions,
-    facts,
-    services: config.services,
-    dependencies: config.dependencies,
-    safety: config.safety,
-    evaluationMs: run.evaluationMs,
+  const attribution = await withStageSpan("attribute", { "ops.run.id": run.id }, async (span) => {
+    const raw = attribute({
+      requests,
+      metrics,
+      logs,
+      spans,
+      revisions,
+      facts,
+      services: config.services,
+      dependencies: config.dependencies,
+      safety: config.safety,
+      evaluationMs: run.evaluationMs,
+    });
+    const a = withTelemetryGaps(raw, read.source);
+    setSpanAttrs(span, {
+      "ops.attribution.kind": a.kind,
+      "ops.attribution.status": a.status,
+      "ops.attribution.object": a.cause ? `${a.cause.objectKind}/${a.cause.objectName}` : undefined,
+      "ops.attribution.field": a.cause?.field,
+      "ops.attribution.candidates": a.candidates.length,
+      "ops.attribution.ruled_out": a.ruledOut.length,
+      "ops.attribution.unknowns": a.unknowns.length,
+      "ops.attribution.missing_evidence": a.missingEvidence.length,
+    });
+    return a;
   });
-  const blast = measureBlastRadius({ requests, metrics, services: config.services, dependencies: config.dependencies, policy, facts, attribution });
-  const severity = assignSeverity({ slo: health.edge, blast, attribution });
+  const blast = withStageSpanSync("blast", { "ops.run.id": run.id }, (span) => {
+    const b = measureBlastRadius({ requests, metrics, services: config.services, dependencies: config.dependencies, policy, facts, attribution });
+    setSpanAttrs(span, { "ops.blast.user_visible.bad": b.userVisible.bad, "ops.blast.internal.bad": b.internal.bad, "ops.blast.affected_services": b.affectedServices.map((x) => x.service), "ops.blast.routes": b.routes.length });
+    return b;
+  });
+  const severity = withStageSpanSync("severity", { "ops.run.id": run.id }, (span) => {
+    const s = assignSeverity({ slo: health.edge, blast, attribution });
+    setSpanAttrs(span, { "ops.severity": s.severity, "ops.severity.reason": s.reason, "ops.severity.unattributed": s.unattributed });
+    return s;
+  });
+  setSpanAttrs(root, { "ops.attribution.kind": attribution.kind, "ops.telemetry.degraded": read.source.degraded });
 
   const directory = new Map(config.services.map((s) => [s.id, s]));
   const kept = classify(requests, resolveRules(policy.exclusions), { services: directory }).kept;
@@ -158,5 +228,6 @@ async function compute(ctx: Ctx, run: ScenarioRun): Promise<RunAnalysis> {
     constrainedService: attribution.mechanism?.upstream ?? attribution.externalUpstream ?? undefined,
     baselineErrorRate,
     requestsPer30s,
+    telemetry: read.source,
   };
 }

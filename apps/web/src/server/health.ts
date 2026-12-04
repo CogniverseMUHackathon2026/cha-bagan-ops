@@ -1,5 +1,6 @@
-// Builds the Health Board view of one stored run: recomputed from stored observations
-// with the *current* config, so a config change is visible without re-ingesting telemetry.
+// Builds the Health Board view of one stored run: recomputed with the *current* config, so a config change is
+// visible without re-ingesting telemetry. Metrics are read through ctx.telemetry (fixture rows by default,
+// Prometheus with TELEMETRY_ADAPTER=live, failing over to the Postgres copy and saying so in `telemetry`).
 
 import {
   countOutcomes,
@@ -7,11 +8,14 @@ import {
   sliFromMetrics,
   sloPolicyFor,
   type Counts,
+  type MetricSample,
   type MetricPathResult,
+  type RequestObservation,
   type ScenarioRun,
   type SloEvaluation,
 } from "@ops/core";
 import type { Ctx } from "./context";
+import { readRunTelemetry, type TelemetrySource } from "./telemetry/read";
 
 export interface ServiceHealth {
   id: string;
@@ -35,14 +39,24 @@ export interface HealthView {
   services: ServiceHealth[];
   internal: InternalServiceHealth[];
   unknownServices: string[];
+  /** Which telemetry path served the metrics, and whether it is degraded ("telemetry degraded: reading X from Y"). */
+  telemetry: TelemetrySource;
 }
 
-export async function computeHealth(ctx: Ctx, run: ScenarioRun): Promise<HealthView> {
-  const [requests, metrics, { version, config }] = await Promise.all([
-    ctx.observations.requests(run.id),
-    ctx.observations.metrics(run.id),
+/** Rows already read by the caller (the run analysis reads every signal once and passes them in). */
+export interface HealthInputs {
+  requests: RequestObservation[];
+  metrics: MetricSample[];
+  telemetry: TelemetrySource;
+}
+
+export async function computeHealth(ctx: Ctx, run: ScenarioRun, pre?: HealthInputs): Promise<HealthView> {
+  const [requests, read, { version, config }] = await Promise.all([
+    pre ? pre.requests : ctx.observations.requests(run.id),
+    pre ? { metrics: pre.metrics, source: pre.telemetry } : readRunTelemetry(ctx, run, ["metrics"]),
     ctx.config.current(),
   ]);
+  const metrics = read.metrics;
   const directory = new Map(config.services.map((s) => [s.id, s]));
   const base = config.slo.defaults;
 
@@ -95,7 +109,7 @@ export async function computeHealth(ctx: Ctx, run: ScenarioRun): Promise<HealthV
     }
   }
 
-  return { run, configVersion: version, edge: { ...edgeEval, metricPath, pathsAgree }, services, internal, unknownServices };
+  return { run, configVersion: version, edge: { ...edgeEval, metricPath, pathsAgree }, services, internal, unknownServices, telemetry: read.source };
 }
 
 /** Compact summary stored in the indicator_computed history event. */

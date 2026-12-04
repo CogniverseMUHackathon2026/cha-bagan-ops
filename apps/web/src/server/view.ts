@@ -1,13 +1,12 @@
-// One view model per stored run, for the console UI. Everything here is computed from stored
-// observations + the current config through the pure core: nothing is hard-coded per scenario.
+// One view model per stored run, for the console UI. Everything here is computed from the run's telemetry +
+// the current config through the pure core: nothing is hard-coded per scenario. Indicator, attribution, blast
+// radius and severity come from the shared run analysis (incidents/analysis.ts), which reads metrics, logs and
+// traces through ctx.telemetry (live backends with TELEMETRY_ADAPTER=live, with failover); `telemetry` says
+// which path served them and whether it is degraded. Plan and gate are spans too (R13).
 
 import {
   actionDigest,
-  assignSeverity,
-  attribute,
   classify,
-  factsFromRawContext,
-  measureBlastRadius,
   proposePlan,
   resolveRules,
   runSafetyChain,
@@ -27,8 +26,11 @@ import {
   type TraceSpan,
 } from "@ops/core";
 import type { Ctx } from "./context";
-import { computeHealth, type HealthView } from "./health";
+import type { HealthView } from "./health";
+import { analyzeRun } from "./incidents/analysis";
 import { playScenario, readFixtureIndex } from "./scenarios";
+import { gateDecisionAttrs, setSpanAttrs, withStageSpanSync } from "./telemetry";
+import type { TelemetrySource } from "./telemetry/read";
 
 export interface SeriesPoint {
   t: number;
@@ -65,6 +67,8 @@ export interface RunView {
   evidenceMetrics: MetricSample[];
   routes: { route: string; total: number; bad: number }[];
   context: Record<string, unknown>;
+  /** Which telemetry path served the run (fixture / live / failover) and whether it is degraded, with gaps and evidence links. */
+  telemetry: TelemetrySource;
 }
 
 const g = globalThis as unknown as { __opsPlaying?: Map<string, Promise<unknown>> };
@@ -116,16 +120,8 @@ export async function buildRunView(
   const run = await resolveRun(ctx, scenarioId);
   if (!run) return null;
 
-  const [health, requests, metrics, logs, spans, revisions, { config }, runs] = await Promise.all([
-    computeHealth(ctx, run),
-    ctx.observations.requests(run.id),
-    ctx.observations.metrics(run.id),
-    ctx.observations.queryLogs(run.id),
-    ctx.observations.querySpans(run.id),
-    ctx.observations.listChanges(run.id),
-    ctx.config.current(),
-    ctx.scenarios.listRuns(200),
-  ]);
+  const [analysis, requests, runs] = await Promise.all([analyzeRun(ctx, run), ctx.observations.requests(run.id), ctx.scenarios.listRuns(200)]);
+  const { health, metrics, logs, spans, revisions, config, facts, attribution, blast, severity } = analysis;
 
   const policy = sloPolicyFor(config, "payments-api");
   const directory = new Map(config.services.map((s) => [s.id, s]));
@@ -159,30 +155,6 @@ export async function buildRunView(
     routeMap.set(k.route, rt);
   }
 
-  const facts = factsFromRawContext(run.context);
-  const attribution = attribute({
-    requests,
-    metrics,
-    logs,
-    spans,
-    revisions,
-    facts,
-    services: config.services,
-    dependencies: config.dependencies,
-    safety: config.safety,
-    evaluationMs: run.evaluationMs,
-  });
-  const blast = measureBlastRadius({
-    requests,
-    metrics,
-    services: config.services,
-    dependencies: config.dependencies,
-    policy,
-    facts,
-    attribution,
-  });
-  const severity = assignSeverity({ slo: health.edge, blast, attribution });
-
   // Plan + safety gate for each proposed action, at the given autonomy level and kill-switch state.
   let plan: RemediationPlan | null = null;
   const gates: RunView["gates"] = [];
@@ -193,7 +165,8 @@ export async function buildRunView(
         ? (revisions.find((r) => r.id === (cause.changeEvent as { revisionId: string }).revisionId) ?? null)
         : null;
     let k = 0;
-    plan = proposePlan({
+    plan = withStageSpanSync("plan", { "ops.run.id": run.id, "ops.scenario.id": run.scenarioId }, (span) => {
+      const p = proposePlan({
       incidentId: `INC-${run.scenarioId}`,
       planId: `PLAN-${run.scenarioId}`,
       mechanism: mechanismFor(attribution),
@@ -214,6 +187,9 @@ export async function buildRunView(
       pod: attribution.mechanism?.pod ?? undefined,
       canaryRollout: cause?.objectKind === "Rollout" ? cause.objectName : undefined,
       newActionId: () => `ACT-${String(++k).padStart(3, "0")}`,
+      });
+      setSpanAttrs(span, { "ops.plan.id": p.id, "ops.plan.digest": p.digest, "ops.plan.actions": p.actions.map((x) => `${x.id}:${x.level}`), "ops.plan.mechanism": mechanismFor(attribution) });
+      return p;
     });
     const safety = safetyPolicyFrom(config);
     const gitops = facts.gitops
@@ -228,9 +204,8 @@ export async function buildRunView(
       : null;
     for (const action of plan.actions) {
       const target = action.revertsRevisionId ? revisions.find((r) => r.id === action.revertsRevisionId) : (rev ?? undefined);
-      gates.push({
-        actionId: action.id,
-        decision: runSafetyChain({
+      const decision = withStageSpanSync("gate", { "ops.run.id": run.id, "ops.action.id": action.id, "ops.action.level": action.level, "ops.autonomy": autonomy, "ops.kill_switch": killSwitch }, (span) => {
+        const d = runSafetyChain({
           action,
           argsDigest: actionDigest(action),
           targetRevision: target ?? undefined,
@@ -240,8 +215,11 @@ export async function buildRunView(
           killSwitch,
           nowMs: run.evaluationMs,
           policy: safety,
-        }),
+        });
+        setSpanAttrs(span, gateDecisionAttrs(d));
+        return d;
       });
+      gates.push({ actionId: action.id, decision });
     }
   }
 
@@ -280,5 +258,6 @@ export async function buildRunView(
     evidenceMetrics: metrics.filter((m) => metIds.has(m.id)),
     routes: [...routeMap.values()].sort((a, b) => b.bad - a.bad),
     context: run.context,
+    telemetry: analysis.telemetry,
   };
 }

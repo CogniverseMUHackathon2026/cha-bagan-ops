@@ -9,7 +9,7 @@
  ],
  "timezone": "browser",
  "schemaVersion": 39,
- "version": 1,
+ "version": 2,
  "refresh": "10s",
  "time": {
   "from": "now-30m",
@@ -390,7 +390,7 @@
   {
    "id": 13,
    "type": "timeseries",
-   "title": "Pipeline stage p95 duration",
+   "title": "Pipeline stage duration (mean, p95) - stage spans",
    "gridPos": {
     "x": 0,
     "y": 27,
@@ -420,15 +420,25 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
+     "expr": "sum by (stage) (rate(ops_stage_duration_seconds_sum[5m])) / sum by (stage) (rate(ops_stage_duration_seconds_count[5m]))",
+     "legendFormat": "{{stage}} mean"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
      "expr": "histogram_quantile(0.95, sum by (le, stage) (rate(ops_stage_duration_seconds_bucket[5m])))",
-     "legendFormat": "{{stage}}"
+     "legendFormat": "{{stage}} p95"
     }
-   ]
+   ],
+   "description": "One span per stage of incident analysis (analyze > measure, attribute, blast, severity), the console plan and gate, and the agent run (withStageSpan). Mean comes from _sum/_count and is exact with any bucket layout; p95 needs the sub-second buckets set in server/telemetry/index.ts (active after the API restarts)."
   },
   {
    "id": 14,
    "type": "timeseries",
-   "title": "Tool and LLM calls by outcome",
+   "title": "Tool and LLM calls by outcome (per 5 min)",
    "gridPos": {
     "x": 12,
     "y": 27,
@@ -458,7 +468,7 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "sum by (tool, outcome) (rate(ops_tool_calls_total[5m]))",
+     "expr": "sum by (tool, outcome) (increase(ops_tool_calls_total[5m]))",
      "legendFormat": "tool {{tool}} {{outcome}}"
     },
     {
@@ -467,10 +477,11 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "sum by (adapter, outcome) (rate(ops_llm_calls_total[5m]))",
-     "legendFormat": "llm {{adapter}} {{outcome}}"
+     "expr": "sum by (adapter, task, outcome) (increase(ops_llm_calls_total[5m]))",
+     "legendFormat": "llm {{task}} {{adapter}} {{outcome}}"
     }
-   ]
+   ],
+   "description": "Agent tool calls (tool <name> spans) and reasoning calls (llm <task> spans), recorded from the agent loop onStep callback with guardrail verdicts and tokens."
   },
   {
    "id": 15,
@@ -558,12 +569,44 @@
    ]
   },
   {
+   "id": 22,
+   "type": "table",
+   "title": "Platform pipeline traces (Tempo: stage / tool / llm spans)",
+   "description": "TraceQL search over the platform's own traces: every trace holding a pipeline stage, agent tool or LLM span. Open a trace id to see measure > attribute > blast > severity, plan > gate, and the agent steps with their guardrail verdicts.",
+   "gridPos": {
+    "x": 0,
+    "y": 43,
+    "w": 24,
+    "h": 9
+   },
+   "datasource": {
+    "type": "tempo",
+    "uid": "tempo"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "tempo",
+      "uid": "tempo"
+     },
+     "queryType": "traceql",
+     "query": "{ resource.service.name =~ \"cha-bagan.*\" && (span.ops.stage != nil || span.ops.tool != nil || span.gen_ai.system != nil) }",
+     "limit": 20,
+     "tableType": "traces"
+    }
+   ],
+   "options": {
+    "showHeader": true
+   }
+  },
+  {
    "id": 17,
    "type": "row",
    "title": "Telemetry pipeline (R7)",
    "gridPos": {
     "x": 0,
-    "y": 43,
+    "y": 52,
     "w": 24,
     "h": 1
    },
@@ -576,7 +619,7 @@
    "title": "Collector up (0 = outage, degraded mode)",
    "gridPos": {
     "x": 0,
-    "y": 44,
+    "y": 53,
     "w": 8,
     "h": 7
    },
@@ -614,7 +657,7 @@
    "title": "Collector accepted / refused",
    "gridPos": {
     "x": 8,
-    "y": 44,
+    "y": 53,
     "w": 8,
     "h": 7
    },
@@ -679,7 +722,7 @@
    "title": "Tail sampling decisions",
    "gridPos": {
     "x": 16,
-    "y": 44,
+    "y": 53,
     "w": 8,
     "h": 7
    },
@@ -717,7 +760,7 @@
    "title": "Platform logs (Loki)",
    "gridPos": {
     "x": 0,
-    "y": 51,
+    "y": 60,
     "w": 24,
     "h": 8
    },

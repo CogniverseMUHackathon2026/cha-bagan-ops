@@ -77,7 +77,7 @@ All variables live in one `.env` at the repo root. The web app and the worker bo
 | `DEEPSEEK_MODEL` | `deepseek-chat` | |
 | `REASONING_TIMEOUT_MS` | `20000` | Per-call model timeout. The breaker and rules fallback sit on top. |
 | `REASONING_FAULTS_PATH` | `fixtures/agentic/llm-faults.json` | Fault script for `REASONING_ADAPTER=fault` (scenario R) |
-| `TELEMETRY_ADAPTER` | `fixture` | `fixture` (Postgres copy of the scenario) or `live` (Prometheus, Loki, Tempo) |
+| `TELEMETRY_ADAPTER` | `fixture` | `fixture` (Postgres copy of the scenario) or `live` (Prometheus, Loki, Tempo). The indicator, attribution, health JSON and console read metrics, logs and traces through this port. In `live` mode a backend that cannot answer (breaker open, down, no data for the run, Collector down during the run) fails over to the Postgres copy for that signal, and `telemetry.degraded` / `telemetry.label` ("telemetry degraded: reading metrics from the Postgres copy ...") say so. Per-request rows always come from Postgres. |
 | `PROMETHEUS_URL`, `LOKI_URL`, `TEMPO_URL` | `http://localhost:9090`, `:3110`, `:3200` | Backends for the live telemetry adapters |
 | `GRAFANA_URL`, `OTEL_COLLECTOR_HEALTH_URL` | `http://localhost:3300`, `http://localhost:13133` | Links and pipeline health |
 | `TELEMETRY_ON_BACKEND_DOWN` | `throw` | `empty` makes the live adapters return no data instead of an error when a backend is down |

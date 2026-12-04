@@ -129,6 +129,37 @@ The adapters never return a silent `[]`:
 
 Each query is kept with a Grafana Explore link (`recentQueries()`) that opens the real query.
 
+### What reads them: `TELEMETRY_ADAPTER=live` drives the analysis
+
+`apps/web/src/server/telemetry/read.ts` (`readRunTelemetry`) is the only way the app reads a run's metrics, logs and traces. The run analysis (`server/incidents/analysis.ts`, which the incident API, the agent's tools and the console view all use) and the Health JSON (`server/health.ts`, `GET /api/health`) go through `ctx.telemetry`'s ports:
+
+- `fixture` (default): the Postgres copy of the scenario. Results are identical to reading the store directly.
+- `live`: PromQL, LogQL and TraceQL against Prometheus, Loki and Tempo. The run's `ops_run` key is its scenario id (`TELEMETRY_RUN_KEY=run` uses the run id), so replay the scenario first.
+
+Per-request rows have no live port (the replay keeps only the `edge_requests_total` counter), so they always come from Postgres. Change events come from the `ChangeEvent` port on Postgres.
+
+**Failover (Section 14C), per signal, automatic and labelled:**
+
+| Live path state | What is read | What the platform says |
+|---|---|---|
+| Healthy | the live backend | `telemetry.label = "live telemetry: metrics from Prometheus, logs from Loki, traces from Tempo"` |
+| `TelemetryDegradedError`, breaker open, query budget spent | the Postgres copy (the independent, last-known path) | `telemetry.degraded = true`, `"telemetry degraded: reading metrics from the Postgres copy (last-known source) (Prometheus could not answer (circuit_open)) ..."`, plus a line in the attribution's `missingEvidence` |
+| Backend answers but holds nothing for the run (`no_data`) | the Postgres copy | same, with the `no_data` reason |
+| Collector down, outage starts inside the run's window | the Postgres copy | same, "the live copy may be partial" |
+| Collector down after the run's window | the live backend (the run's data is complete) | `degraded = true`, the Collector label, and a `collector_outage` line in `missingEvidence` |
+| Both paths fail | nothing: analysis stops | `TelemetryUnavailableError` (`readOnly: true`; the store's error code is kept, so an unreachable store answers 503) |
+
+The `telemetry` object (adapter, degraded, label, per-signal `servedBy`/backend/reason, Collector state, gaps, Grafana Explore links of the queries behind the rows) is carried in `GET /api/health`, the run analysis and the console view model. Live gaps that do not trigger a failover (`orphan_span`, `trace_incomplete`, `truncated`, `exemplar_missing`) are added to the attribution's `unknowns`, never folded into zeros. A live analysis is cached 60 s (10 s while degraded), so an outage or a recovery shows on the next read.
+
+Tempo holds the Collector's tail-sampled traces: every error, 429-599 or slow trace and 10% of the rest. For scenario A it returns the 3 spans of the failing trace, and the healthy 2-span trace is usually sampled out. The attribution and its evidence are the same, because the evidence lies in the failing trace.
+
+**Verified 2026-12-04** (`replay.ts --scenario A`, then the run analysis built with `TELEMETRY_ADAPTER=live`):
+
+- The attribution is the same as in fixture mode: `DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections: 200 -> 20`, pool_overflow, SEV-1, SLO decision page, the same evidence ids (MET-A592/593/598/599, LOG-A567/568, SPN-A186/187/188, orphan SPN-A188), 6 ruled out.
+- The metrics and logs rows are equal to the fixture rows. The live spans are equal to their fixture rows.
+- With `PROMETHEUS_URL` pointed at a dead port, metrics fail over to Postgres, and the result is labelled `telemetry degraded: reading metrics from the Postgres copy ...`. The attribution is unchanged.
+- With the Collector stopped, the analysis reads `telemetry degraded: DEGRADED: OpenTelemetry Collector down since …`. The run's data stays live, because the run precedes the outage. A `collector_outage` line appears in `missingEvidence`.
+
 ## 90-second Collector outage drill (R7)
 
 ```bash
@@ -179,9 +210,34 @@ Without Alertmanager, firing and clearing show at <http://localhost:9090/alerts>
 
 - `apps/web/src/instrumentation.ts` starts `@vercel/otel` with OTLP/HTTP exporters for traces, metrics and logs, using `service.name=cha-bagan-api` and `service.instance.id=api-<PORT>`.
 - `apps/web/src/server/telemetry` provides:
-  - `withStageSpan`, `withToolSpan`, `withLlmSpan`, `recordLlmTokens`, `recordLog`, `recordSelfHealRevert`
+  - `withStageSpan`, `withStageSpanSync`, `withToolSpan`, `withLlmSpan`, `recordAgentStepSpan`, `gateDecisionAttrs`, `recordLlmTokens`, `recordLog`, `recordSelfHealRevert`
   - `telemetryHealth()`, which returns `degraded` with a label when exports to the collector fail. The app never crashes because of this.
+  - If the tracer itself fails, the work runs without a span. A telemetry failure never reaches the request.
 - `OTEL_SDK_DISABLED=true` turns it off.
+
+**Spans the platform emits** (service `cha-bagan-api`, children of the HTTP request span):
+
+| Span | Where | Key attributes |
+|---|---|---|
+| `stage analyze` > `stage measure`, `stage attribute`, `stage blast`, `stage severity` | run analysis (`server/incidents/analysis.ts`), once per run, config version and adapter | `ops.stage`, `ops.run.id`, `ops.telemetry.adapter` / `.degraded` / `.label` / `.served_by` / `.gaps`, row counts, `ops.slo.decision`, `ops.attribution.kind` / `.object` / `.field` / `.unknowns`, `ops.blast.*`, `ops.severity` |
+| `stage plan`, `stage gate` (one per action) | console view (`server/view.ts`) | `ops.plan.id` / `.digest` / `.actions`, `ops.action.id` / `.level`, `ops.autonomy`, `ops.kill_switch`, `ops.gate.outcome` / `.mode` / `.blocked_by` / `.held_by` / `.guards` (guard:outcome) / `.summary` |
+| `stage agent` | agent run (`server/incidents/agent.ts`) | `ops.agent.run_id`, `gen_ai.system`, `ops.autonomy`, `ops.agent.status` / `.steps` / `.injection_flags`, `ops.telemetry.*` |
+| `tool <name>` (query_metrics, query_logs, get_trace, list_changes, propose_attribution, propose_plan, open_revert_pr) | one per agent tool call, from the loop's `onStep` | `ops.tool`, `ops.agent.step` / `.stage` / `.input_digest`, `ops.guardrail.verdicts` (guard:verdict), `ops.guardrail.flags` / `.rejects`, `ops.outcome`; a `guardrail` event per verdict |
+| `llm attribute`, `llm plan` | one per reasoning call, from `onStep` | `gen_ai.system` (adapter), `ops.llm.task`, `gen_ai.usage.input_tokens` / `.output_tokens` / `.total_tokens`, guardrail verdicts |
+| `agent control`, `agent reflect` | kill switch, budget and guardrail-retry steps | guardrail verdicts |
+
+The same calls feed `ops_stage_*`, `ops_tool_*` and `ops_llm_*` in Prometheus. Find them in Tempo:
+
+```bash
+curl -s -G localhost:3200/api/search --data-urlencode 'q={ resource.service.name = "cha-bagan-api" && (span.ops.stage != nil || span.ops.tool != nil || span.gen_ai.system != nil) }' --data-urlencode limit=10
+```
+
+Dashboard panels for these:
+
+- **Pipeline stage duration (mean, p95)**. The mean comes from `_sum`/`_count`. The p95 uses the sub-second buckets set in `index.ts`, which take effect once the API process restarts.
+- **Tool and LLM calls by outcome**.
+- **LLM calls (1h)**.
+- **Platform pipeline traces (Tempo)**: a TraceQL table of every trace that holds a stage, tool or LLM span.
 
 ## Two API instances behind nginx (R17)
 

@@ -20,6 +20,8 @@ export interface TelemetrySelection {
   traces: TraceQuery;
   /** Present in live mode: gaps, evidence joins, pipeline health, recent queries (evidence links). */
   live?: LiveTelemetry;
+  /** Live mode: the independent backup path (the Postgres copy of the run), used when a live backend cannot answer (14C). */
+  fallback?: MetricsQuery & LogQuery & TraceQuery;
   status(): Promise<{ adapter: TelemetryAdapterName; degraded: boolean; label: string }>;
 }
 
@@ -54,6 +56,7 @@ export function selectTelemetry(deps: {
     logs: live.logs,
     traces: live.traces,
     live,
+    fallback: deps.fixture,
     status: async () => {
       const s = await live.status();
       return { adapter: "live", degraded: s.degraded, label: s.label };
