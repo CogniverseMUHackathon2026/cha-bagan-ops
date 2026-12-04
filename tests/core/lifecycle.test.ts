@@ -21,13 +21,17 @@ const ID = "INC-004";
 
 const STATUSES: IncidentStatus[] = ["DETECTED", "ATTRIBUTING", "ATTRIBUTED", "NEEDS_REVIEW", "PLANNING", "AWAITING_APPROVAL", "EXECUTING", "VERIFYING", "RESOLVED", "ESCALATED"];
 
-/** Section 9 (plus Part II's approval timeout → ESCALATED), written out independently of the implementation. */
+/**
+ * Section 9 (plus Part II's approval timeout → ESCALATED), written out independently of the implementation.
+ * Section 11 additions: a human may decline a claimed cause / ask for review after attribution
+ * (ATTRIBUTED, PLANNING → NEEDS_REVIEW) and may escalate instead of approving (AWAITING_APPROVAL → ESCALATED).
+ */
 const SPEC: Record<IncidentStatus, IncidentStatus[]> = {
   DETECTED: ["ATTRIBUTING"],
   ATTRIBUTING: ["ATTRIBUTED", "NEEDS_REVIEW"],
-  ATTRIBUTED: ["PLANNING"],
+  ATTRIBUTED: ["PLANNING", "NEEDS_REVIEW"],
   NEEDS_REVIEW: ["ATTRIBUTING"],
-  PLANNING: ["AWAITING_APPROVAL", "EXECUTING", "ESCALATED"],
+  PLANNING: ["AWAITING_APPROVAL", "EXECUTING", "ESCALATED", "NEEDS_REVIEW"],
   AWAITING_APPROVAL: ["EXECUTING", "NEEDS_REVIEW", "ESCALATED"],
   EXECUTING: ["VERIFYING", "ESCALATED"],
   VERIFYING: ["RESOLVED", "PLANNING", "ESCALATED"],
@@ -45,6 +49,7 @@ const COMMANDS: LifecycleCommand[] = [
   { kind: "decline", reason: "no trace span", missing: ["trace span"] },
   { kind: "reviewer_input", note: "look at DestinationRule/ledger-service" },
   { kind: "confirm_attribution" },
+  { kind: "request_review", reason: "the cause looks wrong", decision: "declined" },
   { kind: "plan", planId: "PLAN-009", summary: "revert via Git" },
   { kind: "request_approval", actionId: "ACT-002", approverRole: "platform-engineer", reason: "human change 8 min ago" },
   { kind: "execute_auto", actionId: "ACT-001" },
@@ -69,8 +74,10 @@ function stateAt(status: IncidentStatus): IncidentState {
   return fold(ID, events);
 }
 
-const actorFor = (c: LifecycleCommand): Actor =>
-  ["reviewer_input", "confirm_attribution", "approve", "reject", "close", "resume", "reopen"].includes(c.kind) ? human : agentActor;
+/** Humans for human-only decisions (and for escalating a pending approval); the agent for everything else. */
+const actorFor = (c: LifecycleCommand, status?: IncidentStatus): Actor =>
+  c.kind === "escalate" && status === "AWAITING_APPROVAL" ? human :
+  ["reviewer_input", "confirm_attribution", "request_review", "approve", "reject", "close", "resume", "reopen"].includes(c.kind) ? human : agentActor;
 
 describe("lifecycle: invalid transitions are impossible", () => {
   for (const status of STATUSES) {
@@ -79,7 +86,7 @@ describe("lifecycle: invalid transitions are impossible", () => {
       const ok = allowed.has(cmd.kind);
       it(`${status} × ${cmd.kind} → ${ok ? "allowed" : "INVALID_TRANSITION"}`, () => {
         const state = stateAt(status);
-        const r = dispatch(state, cmd, actorFor(cmd), eventCtx(NOW));
+        const r = dispatch(state, cmd, actorFor(cmd, status), eventCtx(NOW));
         if (!ok) {
           expect(r.ok).toBe(false);
           if (r.ok) return;
@@ -104,7 +111,7 @@ describe("lifecycle: invalid transitions are impossible", () => {
       const reached = new Set<IncidentStatus>();
       for (const cmd of COMMANDS) {
         const state = stateAt(status);
-        const r = dispatch(state, cmd, actorFor(cmd), eventCtx(NOW));
+        const r = dispatch(state, cmd, actorFor(cmd, status), eventCtx(NOW));
         if (r.ok) {
           const next = fold(ID, [...state.events, ...r.value]).status;
           if (next !== status) reached.add(next);
@@ -118,7 +125,7 @@ describe("lifecycle: invalid transitions are impossible", () => {
     for (const status of STATUSES.filter((s) => s !== "VERIFYING")) {
       for (const cmd of COMMANDS) {
         const state = stateAt(status);
-        const r = dispatch(state, cmd, actorFor(cmd), eventCtx(NOW));
+        const r = dispatch(state, cmd, actorFor(cmd, status), eventCtx(NOW));
         if (r.ok) expect(fold(ID, [...state.events, ...r.value]).status).not.toBe("RESOLVED");
       }
     }
@@ -126,7 +133,7 @@ describe("lifecycle: invalid transitions are impossible", () => {
 });
 
 describe("lifecycle: decisions that belong to humans", () => {
-  const humanOnly: LifecycleCommand["kind"][] = ["reviewer_input", "confirm_attribution", "approve", "reject", "close", "resume", "reopen"];
+  const humanOnly: LifecycleCommand["kind"][] = ["reviewer_input", "confirm_attribution", "request_review", "approve", "reject", "close", "resume", "reopen"];
   for (const kind of humanOnly) {
     it(`${kind} by the agent → HUMAN_REQUIRED, state unchanged`, () => {
       const cmd = COMMANDS.find((c) => c.kind === kind)!;
@@ -178,9 +185,12 @@ describe("lifecycle: preconditions inside an allowed transition", () => {
     [{ kind: "reject", actionId: "ACT-002", reason: "" }, "AWAITING_APPROVAL"],
     [{ kind: "not_recovered", reason: "" }, "VERIFYING"],
     [{ kind: "escalate", reason: "" }, "PLANNING"],
+    [{ kind: "escalate", reason: "" }, "AWAITING_APPROVAL"],
+    [{ kind: "request_review", reason: "" }, "ATTRIBUTED"],
+    [{ kind: "request_review", reason: "   " }, "PLANNING"],
     [{ kind: "reopen", reason: "" }, "RESOLVED"],
   ] as [LifecycleCommand, IncidentStatus][])("%o without a reason → REASON_REQUIRED", (cmd, from) => {
-    const r = dispatch(stateAt(from), cmd, actorFor(cmd), eventCtx(NOW));
+    const r = dispatch(stateAt(from), cmd, actorFor(cmd, from), eventCtx(NOW));
     expect(!r.ok && r.error.code).toBe("REASON_REQUIRED");
   });
 
@@ -222,5 +232,158 @@ describe("lifecycle: history is preserved", () => {
     // processing (what the platform did) vs decision (what a human decided)
     expect(s.processing.attribution?.by).toEqual(agentActor);
     expect(s.decisions.attributionConfirmedBy).toBeUndefined();
+  });
+});
+
+describe("lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan)", () => {
+  const ctx = () => eventCtx(NOW);
+  /** A real stream: detected → attributed by the engine → (optionally) planned → (optionally) awaiting approval. */
+  function streamTo(until: "ATTRIBUTED" | "PLANNING" | "AWAITING_APPROVAL", confirm = false): IncidentEvent[] {
+    const c = ctx();
+    const events: IncidentEvent[] = detect(ID, system, c, { summary: "payments-api 503s" });
+    const step = (cmd: LifecycleCommand, actor: Actor) => {
+      const r = dispatch(fold(ID, events), cmd, actor, c);
+      if (!r.ok) throw new Error(`${cmd.kind}: ${r.error.message}`);
+      events.push(...r.value);
+    };
+    step({ kind: "start_attribution" }, system);
+    step(COMMANDS[1], system);
+    if (confirm) step({ kind: "confirm_attribution" }, human);
+    if (until === "ATTRIBUTED") return events;
+    step({ kind: "plan", planId: "PLAN-004-1", summary: "revert via Git" }, system);
+    if (until === "PLANNING") return events;
+    step({ kind: "request_approval", actionId: "ACT-1-1", approverRole: "platform-engineer", reason: "human change 8 min ago" }, system);
+    return events;
+  }
+
+  describe("decline / request review after attribution → NEEDS_REVIEW", () => {
+    it.each(["ATTRIBUTED", "PLANNING", "AWAITING_APPROVAL"] as const)("from %s, recorded as a human decision with the reason", (from) => {
+      const events = streamTo(from, true);
+      const before = fold(ID, events);
+      expect(before.status).toBe(from);
+      expect(before.decisions.attributionConfirmedBy).toEqual(human);
+      const r = dispatch(before, { kind: "request_review", reason: "the canary, not the pool", decision: "declined" }, human, ctx());
+      expect(r.ok).toBe(true);
+      if (!r.ok) return;
+      expect(r.value.map((e) => e.type)).toEqual(["approval_decided", "status_changed"]);
+      expect(r.value[0].payload).toMatchObject({ subject: "attribution", decision: "declined", reason: "the canary, not the pool", from, cause });
+      expect(r.value[1].payload).toMatchObject({ from, to: "NEEDS_REVIEW", command: "request_review", reason: "the canary, not the pool" });
+      const after = fold(ID, [...events, ...r.value]);
+      expect(after.status).toBe("NEEDS_REVIEW");
+      expect(after.decisions.reviewRequests).toEqual([{ by: human, atMs: NOW, decision: "declined", reason: "the canary, not the pool", from }]);
+      // the earlier confirmation no longer stands; the platform's claim stays as processing history
+      expect(after.decisions.attributionConfirmedBy).toBeUndefined();
+      expect(after.processing.attribution?.cause).toEqual(cause);
+      expect(after.processing.pendingApproval).toBeUndefined();
+      if (from === "AWAITING_APPROVAL") expect(r.value[0].payload).toMatchObject({ pendingActionId: "ACT-1-1" });
+      // …and the normal review path continues: reviewer input → ATTRIBUTING
+      const resumed = dispatch(after, { kind: "reviewer_input", note: "look at the canary route" }, human, ctx());
+      expect(resumed.ok && fold(ID, [...after.events, ...resumed.value]).status).toBe("ATTRIBUTING");
+    });
+
+    it("request_review defaults to decision review_requested", () => {
+      const r = dispatch(fold(ID, streamTo("ATTRIBUTED")), { kind: "request_review", reason: "need a second pair of eyes" }, human, ctx());
+      expect(r.ok && r.value[0].payload).toMatchObject({ decision: "review_requested" });
+    });
+
+    it("the agent cannot send a claimed cause back to review (HUMAN_REQUIRED), state unchanged", () => {
+      for (const who of [agentActor, system]) {
+        const s = fold(ID, streamTo("PLANNING"));
+        const r = dispatch(s, { kind: "request_review", reason: "unsure" }, who, ctx());
+        expect(!r.ok && r.error.code).toBe("HUMAN_REQUIRED");
+        expect(!r.ok && r.error.recorded).toEqual([]);
+      }
+    });
+
+    it.each(["DETECTED", "NEEDS_REVIEW", "EXECUTING", "VERIFYING", "RESOLVED", "ESCALATED"] as const)("refused from %s (INVALID_TRANSITION)", (status) => {
+      const r = dispatch(stateAt(status), { kind: "request_review", reason: "x" }, human, ctx());
+      expect(!r.ok && r.error.code).toBe("INVALID_TRANSITION");
+    });
+  });
+
+  describe("escalate from AWAITING_APPROVAL", () => {
+    it("a human escalates instead of approving → ESCALATED, pending approval dropped, escalation recorded with its origin", () => {
+      const events = streamTo("AWAITING_APPROVAL");
+      const r = dispatch(fold(ID, events), { kind: "escalate", reason: "escalated from the console" }, human, ctx());
+      expect(r.ok).toBe(true);
+      if (!r.ok) return;
+      expect(r.value.map((e) => e.type)).toEqual(["incident_escalated", "status_changed"]);
+      expect(r.value[0].payload).toMatchObject({ reason: "escalated from the console", from: "AWAITING_APPROVAL", pendingActionId: "ACT-1-1" });
+      const s = fold(ID, [...events, ...r.value]);
+      expect(s.status).toBe("ESCALATED");
+      expect(s.processing.pendingApproval).toBeUndefined();
+      expect(s.escalations).toEqual([{ by: human, atMs: NOW, reason: "escalated from the console", from: "AWAITING_APPROVAL" }]);
+      // a human resumes → PLANNING with the escalating reason preserved
+      const resumed = dispatch(s, { kind: "resume", note: "taking over" }, human, ctx());
+      const s2 = resumed.ok ? fold(ID, [...s.events, ...resumed.value]) : s;
+      expect(s2.status).toBe("PLANNING");
+      expect(s2.escalations[0].reason).toBe("escalated from the console");
+    });
+
+    it("the agent and the platform cannot escalate a pending approval (only approval_timeout can)", () => {
+      const s = fold(ID, streamTo("AWAITING_APPROVAL"));
+      for (const who of [agentActor, system]) {
+        const r = dispatch(s, { kind: "escalate", reason: "give up" }, who, ctx());
+        expect(!r.ok && r.error.code).toBe("HUMAN_REQUIRED");
+      }
+      const timeout = dispatch(s, { kind: "approval_timeout", actionId: "ACT-1-1", waitedMs: 20 * 60_000 }, system, ctx());
+      expect(timeout.ok && fold(ID, [...s.events, ...timeout.value]).status).toBe("ESCALATED");
+    });
+
+    it("the platform still escalates from PLANNING, EXECUTING and VERIFYING (Section 9)", () => {
+      for (const status of ["PLANNING", "EXECUTING", "VERIFYING"] as const) {
+        const r = dispatch(stateAt(status), { kind: "escalate", reason: "cannot proceed" }, system, ctx());
+        expect(r.ok, status).toBe(true);
+      }
+    });
+
+    it.each(["DETECTED", "ATTRIBUTING", "ATTRIBUTED", "NEEDS_REVIEW", "RESOLVED", "ESCALATED"] as const)("escalate from %s → INVALID_TRANSITION (not a Section 9 entry point)", (status) => {
+      const r = dispatch(stateAt(status), { kind: "escalate", reason: "x" }, human, ctx());
+      expect(!r.ok && r.error.code).toBe("INVALID_TRANSITION");
+    });
+  });
+
+  describe("re-plan from PLANNING is the plan command", () => {
+    it("a new plan version replaces the current one, with no status change", () => {
+      const events = streamTo("PLANNING");
+      const s = fold(ID, events);
+      expect(s.processing.planId).toBe("PLAN-004-1");
+      const r = dispatch(s, { kind: "plan", planId: "PLAN-004-2", summary: "raise the pool via Git", note: "first plan did not recover" }, system, ctx());
+      expect(r.ok).toBe(true);
+      if (!r.ok) return;
+      expect(r.value.map((e) => e.type)).toEqual(["plan_proposed"]);
+      expect(r.value[0].payload).toMatchObject({ planId: "PLAN-004-2", command: "plan", replan: true, replaces: "PLAN-004-1", note: "first plan did not recover" });
+      const after = fold(ID, [...events, ...r.value]);
+      expect(after.status).toBe("PLANNING");
+      expect(after.processing.planId).toBe("PLAN-004-2");
+    });
+
+    it("the first plan from ATTRIBUTED moves to PLANNING and replaces nothing", () => {
+      const r = dispatch(fold(ID, streamTo("ATTRIBUTED")), { kind: "plan", planId: "PLAN-004-1", summary: "revert" }, system, ctx());
+      expect(r.ok && r.value.map((e) => e.type)).toEqual(["plan_proposed", "status_changed"]);
+      expect(r.ok && r.value[0].payload).toMatchObject({ replan: false, replaces: null });
+    });
+
+    it("re-proposing the current plan id is refused (a re-plan is a new version)", () => {
+      const r = dispatch(fold(ID, streamTo("PLANNING")), { kind: "plan", planId: "PLAN-004-1", summary: "same" }, system, ctx());
+      expect(!r.ok && r.error.code).toBe("INVALID_TRANSITION");
+    });
+
+    it("a failed verification returns to PLANNING (recorded reason), then re-plans; VERIFYING itself cannot plan", () => {
+      const c = ctx();
+      const events: IncidentEvent[] = [
+        makeEvent(c, ID, "status_changed", system, { from: "EXECUTING", to: "VERIFYING" }),
+        makeEvent(c, ID, "plan_proposed", system, { planId: "PLAN-004-1", summary: "revert" }),
+      ];
+      const atVerifying = fold(ID, events);
+      expect(dispatch(atVerifying, { kind: "plan", planId: "PLAN-004-2", summary: "x" }, system, c).ok).toBe(false);
+      const back = dispatch(atVerifying, { kind: "not_recovered", reason: "error rate still 14%" }, system, c);
+      expect(back.ok).toBe(true);
+      if (!back.ok) return;
+      const planning = fold(ID, [...events, ...back.value]);
+      expect(planning.status).toBe("PLANNING");
+      const replan = dispatch(planning, { kind: "plan", planId: "PLAN-004-2", summary: "retry storm: shed load" }, system, c);
+      expect(replan.ok && replan.value[0].payload).toMatchObject({ replan: true, replaces: "PLAN-004-1" });
+    });
   });
 });

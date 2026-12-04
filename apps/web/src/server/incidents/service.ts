@@ -4,6 +4,8 @@
 
 import {
   actionDigest,
+  applyCorrections,
+  explainExclusionsWithCorrections,
   allowedCommands,
   detect,
   digestOf,
@@ -155,6 +157,17 @@ export function approverRoleFor(a: RunAnalysis, action: ProposedAction): string 
   return policy.approverRoleByObjectKind[kind] ?? policy.defaultApproverRole;
 }
 
+/** The operator corrections reused when the platform made its latest claim (cause_attributed / cause_declined). */
+export function correctionsAppliedOf(events: IncidentEvent[]): unknown[] {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.type !== "cause_attributed" && e.type !== "cause_declined") continue;
+    const applied = (e.payload as Record<string, unknown>).correctionsApplied;
+    if (Array.isArray(applied)) return applied;
+  }
+  return [];
+}
+
 /** The latest human decision on an action, as the grant the approval guard checks (bound to the args digest). */
 export function approvalGrantFor(events: IncidentEvent[], actionId: string): ApprovalGrant | null {
   for (let i = events.length - 1; i >= 0; i--) {
@@ -177,7 +190,8 @@ export function approvalGrantFor(events: IncidentEvent[], actionId: string): App
 export function gateFor(
   l: Pick<Loaded, "analysis" | "settings" | "nowMs" | "events" | "state">,
   action: ProposedAction,
-  opts: { withApproval?: boolean } = {},
+  /** withApproval=false: ignore any grant on record; approval: evaluate this candidate grant instead of the recorded one. */
+  opts: { withApproval?: boolean; approval?: ApprovalGrant | null } = {},
 ): GateDecision {
   const a = l.analysis;
   const pending = l.state.processing.pendingApproval;
@@ -189,7 +203,7 @@ export function gateFor(
     gitops: a.gitops,
     autonomy: l.settings.autonomy,
     killSwitch: l.settings.killSwitch,
-    approval: opts.withApproval === false ? null : approvalGrantFor(l.events, action.id),
+    approval: opts.approval !== undefined ? opts.approval : opts.withApproval === false ? null : approvalGrantFor(l.events, action.id),
     approvalRequestedAtMs: pending && pending.actionId === action.id ? pending.requestedAtMs : undefined,
     nowMs: l.nowMs,
     policy: safetyPolicyFrom(a.config),
@@ -234,6 +248,9 @@ async function createFor(ctx: IncidentCtx, runId: string): Promise<EnsureResult>
   const run = await ctx.scenarios.getRun(runId);
   if (!run) throw notFound("RUN_NOT_FOUND", `Run "${runId}" was not found`, "List runs with GET /api/scenarios");
   const a = await analyzeRun(ctx, run);
+  // R14: reuse operator corrections recorded on earlier incidents with the same mechanism. `a` is cached by
+  // analyzeRun and never mutated: the corrected attribution is a new value used only for this incident's claim.
+  const { attribution: corrected, applied: correctionsApplied } = applyCorrections(a.attribution, await ctx.corrections.list({ mode: a.attribution.mechanism?.mode }));
 
   const decision = a.health.edge.decision;
   const failure = a.attribution.kind !== "none";
@@ -270,7 +287,7 @@ async function createFor(ctx: IncidentCtx, runId: string): Promise<EnsureResult>
   };
 
   step({ kind: "start_attribution" }, ATTRIBUTION_ENGINE);
-  const att = a.attribution;
+  const att = corrected;
   const cause = att.cause;
   if ((att.kind === "attributed" || att.kind === "external") && cause) {
     const ref: AttributionRef = {
@@ -295,6 +312,7 @@ async function createFor(ctx: IncidentCtx, runId: string): Promise<EnsureResult>
           relatedChanges: att.relatedChanges,
           unknowns: att.unknowns,
           kind: att.kind,
+          correctionsApplied,
         });
       }
     } else {
@@ -307,6 +325,9 @@ async function createFor(ctx: IncidentCtx, runId: string): Promise<EnsureResult>
         : att.summary || "The evidence does not support a specific cause";
     step({ kind: "decline", reason, missing: att.missingEvidence.length ? att.missingEvidence : ["a change that explains the mechanism"] }, ATTRIBUTION_ENGINE);
   }
+  // A correction may also have led the engine to decline (a rejected cause with no other fit): say so there too.
+  const declinedEv = events.find((e) => e.type === "cause_declined");
+  if (declinedEv && correctionsApplied.length) Object.assign(declinedEv.payload, { correctionsApplied });
 
   let plan: RemediationPlan | undefined;
   if (state.status === "ATTRIBUTED") {
@@ -385,6 +406,7 @@ export async function incidentDetail(ctx: IncidentCtx, l: Loaded) {
   ]);
   const evidenceIds = new Set(state.processing.attribution?.evidence ?? [...a.attribution.evidence.metrics, ...a.attribution.evidence.logs, ...a.attribution.evidence.spans].map((e) => e.id));
   const rec = recommendedAction(l);
+  const explained = explainExclusionsWithCorrections(a.health.edge.exclusions, await ctx.corrections.list({ kind: "exclusion_explained" }));
   const { events: _e, ...stateNoEvents } = state;
   return {
     incident: {
@@ -396,7 +418,8 @@ export async function incidentDetail(ctx: IncidentCtx, l: Loaded) {
       ...a.indicator,
       measured: a.health.edge.measured,
       raw: a.health.edge.raw,
-      exclusions: a.health.edge.exclusions,
+      exclusions: explained.exclusions,
+      exclusionNotesApplied: explained.applied,
       tiers: a.health.edge.tiers,
       budget: a.health.edge.budget,
     },
@@ -404,6 +427,9 @@ export async function incidentDetail(ctx: IncidentCtx, l: Loaded) {
       processing: state.processing.attribution ?? null,
       declined: state.processing.declined ?? null,
       confirmedBy: state.decisions.attributionConfirmedBy ?? null,
+      /** R14: operator corrections from earlier incidents that shaped this claim (from the cause_attributed / cause_declined event). */
+      correctionsApplied: correctionsAppliedOf(l.events),
+      reviewRequests: state.decisions.reviewRequests,
       corrections: state.decisions.corrections,
       analysis: {
         kind: a.attribution.kind,

@@ -190,6 +190,17 @@ const show = (d: ReturnType<typeof runSafetyChain>) =>
     approval: { actionId: live.id, argsDigest: "deadbeef", approvedBy: "rakib", role: "platform-engineer", approverKind: "human", atMs: NOW },
   });
   check("Approval for different arguments does not count", wrongArgs.outcome === "requires_approval");
+  const wrongRole = gate(live, r, {
+    autonomy: "L2",
+    gitops,
+    approval: { actionId: live.id, argsDigest: actionDigest(live), approvedBy: "sre-demo", role: "sre-on-call", approverKind: "human", atMs: NOW },
+  });
+  const wrongRoleTrace = wrongRole.trace.find((t) => t.guardId === "approval");
+  check(
+    "Human approval from the wrong role (sre-on-call for a DestinationRule) is refused by the core approval guard",
+    wrongRole.outcome === "requires_approval" && wrongRole.approverRole === "platform-engineer" && wrongRoleTrace?.facts?.refusal === "role_mismatch",
+    wrongRoleTrace?.reason,
+  );
   const timedOut = gate(live, r, { autonomy: "L2", gitops, approvalRequestedAtMs: NOW - 20 * MIN });
   check("Approval timeout → refused + escalate, never auto-approved", timedOut.outcome === "refused" && timedOut.escalate && timedOut.blockedBy === "approval", timedOut.summary);
   const killed = gate(live, r, { autonomy: "L3", gitops, killSwitch: true });
@@ -276,6 +287,23 @@ function run(cmds: [LifecycleCommand, Actor][], start: IncidentEvent[]) {
   check("Verified closure records budget; reopen preserves the original closure",
     full.state.status === "ATTRIBUTING" && full.state.closures.length === 1 && full.state.closures[0].budgetConsumedFraction === 0.0164 && full.state.reopenings.length === 1,
     `status=${full.state.status} closures=${full.state.closures.length} events=${full.events.length}`);
+
+  const toAwaiting = toVerifying.slice(0, 4);
+  const declined = run([...toVerifying.slice(0, 3), [{ kind: "request_review", reason: "the canary, not the pool", decision: "declined" }, human]], start);
+  check("Human declines the claimed cause while PLANNING → NEEDS_REVIEW, decision recorded",
+    declined.state.status === "NEEDS_REVIEW" && declined.state.decisions.reviewRequests[0]?.decision === "declined" && declined.state.decisions.reviewRequests[0]?.from === "PLANNING",
+    `status=${declined.state.status} ${declined.errors.join(" | ")}`);
+  const escalatedByHuman = run([...toAwaiting, [{ kind: "escalate", reason: "escalated from the console" }, human]], start);
+  const escalatedByAgent = run([...toAwaiting, [{ kind: "escalate", reason: "give up" }, agent]], start);
+  check("A human escalates a pending approval → ESCALATED; the agent cannot (only approval_timeout can)",
+    escalatedByHuman.state.status === "ESCALATED" && escalatedByHuman.state.escalations[0]?.from === "AWAITING_APPROVAL" &&
+      escalatedByAgent.state.status === "AWAITING_APPROVAL" && escalatedByAgent.errors.some((e) => e.startsWith("HUMAN_REQUIRED")),
+    `human→${escalatedByHuman.state.status}, agent→${escalatedByAgent.state.status}`);
+  const replanned = run([...toVerifying.slice(0, 3), [{ kind: "plan", planId: "PLAN-010", summary: "raise the pool via Git" }, agent]], start);
+  const replanEv = replanned.events.findLast((e) => e.type === "plan_proposed");
+  check("Re-plan while PLANNING is the plan command: new version replaces the old, no status change",
+    replanned.state.status === "PLANNING" && replanned.state.processing.planId === "PLAN-010" && replanEv?.payload.replaces === "PLAN-009" && replanEv?.payload.replan === true,
+    JSON.stringify(replanEv?.payload));
 
   const invalid = run([[{ kind: "approve", actionId: "ACT-002" }, human]], start);
   check("Invalid transition (approve while DETECTED) → INVALID_TRANSITION naming the status",

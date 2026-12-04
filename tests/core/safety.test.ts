@@ -234,6 +234,29 @@ describe("guard: human approval", () => {
   it("hold: an agent's approval does not count", () => {
     expect(approvalGuard.check(ctx({ action: a, approval: { ...grant, approverKind: "agent" } }), held).outcome).toBe("hold");
   });
+  it("hold: a human approval from the wrong role does not count (role checked in the core, not only the route)", () => {
+    const v = approvalGuard.check(ctx({ action: a, approval: { ...grant, approvedBy: "sre-demo", role: "sre-on-call" } }), held);
+    expect(v.outcome).toBe("hold");
+    expect(v.approverRole).toBe("platform-engineer");
+    expect(v.facts).toMatchObject({ refusal: "role_mismatch", requiredRole: "platform-engineer", grantRole: "sre-on-call", grantedBy: "sre-demo" });
+    expect(v.reason).toMatch(/sre-demo \(sre-on-call\) does not count.*platform-engineer/);
+  });
+  it("hold: a grant with no role does not count either", () => {
+    expect(approvalGuard.check(ctx({ action: a, approval: { ...grant, role: "" } }), held).facts?.refusal).toBe("role_mismatch");
+  });
+  it("the required role follows the object kind (Rollout → service-owner)", () => {
+    const rollout = action({ target: { ...a.target!, kind: "Rollout", name: "payments-api" } });
+    const g = { ...grant, actionId: rollout.id, argsDigest: actionDigest(rollout) };
+    expect(approvalGuard.check(ctx({ action: rollout, approval: g }), held).facts?.refusal).toBe("role_mismatch");
+    expect(approvalGuard.check(ctx({ action: rollout, approval: { ...g, role: "service-owner" } }), held).outcome).toBe("pass");
+  });
+  it("a refused grant names the required role in the chain decision (never the default role)", () => {
+    const viaAgent = runSafetyChain(ctx({ action: a, autonomy: "L2", approval: { ...grant, approverKind: "agent" } }));
+    expect(viaAgent).toMatchObject({ outcome: "requires_approval", approverRole: "platform-engineer" });
+    const viaWrongRole = runSafetyChain(ctx({ action: a, autonomy: "L2", approval: { ...grant, role: "service-owner" } }));
+    expect(viaWrongRole).toMatchObject({ outcome: "requires_approval", approverRole: "platform-engineer" });
+    expect(viaWrongRole.trace.find((t) => t.guardId === "approval")?.facts?.refusal).toBe("role_mismatch");
+  });
   it("hold: approval for another action", () => {
     expect(approvalGuard.check(ctx({ action: a, approval: { ...grant, actionId: "ACT-999" } }), held).outcome).toBe("hold");
   });

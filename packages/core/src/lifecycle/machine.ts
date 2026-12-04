@@ -46,6 +46,8 @@ export interface ProcessingState {
 
 export interface DecisionState {
   attributionConfirmedBy?: Actor;
+  /** A human declined the attribution or asked for review after it was made (ATTRIBUTED/PLANNING/AWAITING_APPROVAL → NEEDS_REVIEW). */
+  reviewRequests: { by: Actor; atMs: number; decision: ReviewDecision; reason: string; from: IncidentStatus }[];
   approvals: { actionId: string; decision: "approved" | "rejected"; by: Actor; atMs: number; note?: string }[];
   corrections: { by: Actor; atMs: number; field: string; before: unknown; after: unknown; note?: string }[];
   closure?: ClosureRecord;
@@ -67,13 +69,18 @@ export interface IncidentState {
 
 // ---------- commands ----------
 
+export type ReviewDecision = "declined" | "review_requested";
+
 export type LifecycleCommand =
   | { kind: "start_attribution" }
   | { kind: "attribute"; cause: AttributionRef; evidence: string[]; ruledOut: string[] }
   | { kind: "decline"; reason: string; missing: string[] }
   | { kind: "reviewer_input"; note: string }
   | { kind: "confirm_attribution"; correction?: { field: string; before: unknown; after: unknown; note?: string } }
-  | { kind: "plan"; planId: string; summary: string }
+  /** A human declines the claimed cause, or asks for review, after attribution: back to NEEDS_REVIEW. */
+  | { kind: "request_review"; reason: string; decision?: ReviewDecision }
+  /** From ATTRIBUTED: the first plan. From PLANNING: a re-plan (a new version, no status change, `replaces` the current one). */
+  | { kind: "plan"; planId: string; summary: string; note?: string }
   | { kind: "request_approval"; actionId: string; approverRole: string; reason: string }
   | { kind: "execute_auto"; actionId: string }
   | { kind: "approve"; actionId: string; note?: string }
@@ -111,7 +118,8 @@ const TRANSITIONS: Partial<Record<LifecycleCommand["kind"], { from: IncidentStat
   decline: { from: ["ATTRIBUTING"], to: "NEEDS_REVIEW" },
   reviewer_input: { from: ["NEEDS_REVIEW"], to: "ATTRIBUTING" },
   confirm_attribution: { from: ["ATTRIBUTED", "PLANNING", "AWAITING_APPROVAL"] },
-  plan: { from: ["ATTRIBUTED"], to: "PLANNING" },
+  request_review: { from: ["ATTRIBUTED", "PLANNING", "AWAITING_APPROVAL"], to: "NEEDS_REVIEW" },
+  plan: { from: ["ATTRIBUTED", "PLANNING"], to: "PLANNING" },
   request_approval: { from: ["PLANNING"], to: "AWAITING_APPROVAL" },
   execute_auto: { from: ["PLANNING"], to: "EXECUTING" },
   approve: { from: ["AWAITING_APPROVAL"], to: "EXECUTING" },
@@ -121,7 +129,8 @@ const TRANSITIONS: Partial<Record<LifecycleCommand["kind"], { from: IncidentStat
   record_verification: { from: ["VERIFYING"] },
   not_recovered: { from: ["VERIFYING"], to: "PLANNING" },
   close: { from: ["VERIFYING"], to: "RESOLVED" },
-  escalate: { from: ["PLANNING", "EXECUTING", "VERIFYING"], to: "ESCALATED" },
+  // AWAITING_APPROVAL → ESCALATED: a human escalates instead of approving (the platform uses approval_timeout).
+  escalate: { from: ["PLANNING", "AWAITING_APPROVAL", "EXECUTING", "VERIFYING"], to: "ESCALATED" },
   resume: { from: ["ESCALATED"], to: "PLANNING" },
   reopen: { from: ["RESOLVED"], to: "ATTRIBUTING" },
 };
@@ -129,6 +138,7 @@ const TRANSITIONS: Partial<Record<LifecycleCommand["kind"], { from: IncidentStat
 const HUMAN_ONLY = new Set<LifecycleCommand["kind"]>([
   "reviewer_input",
   "confirm_attribution",
+  "request_review",
   "approve",
   "reject",
   "close",
@@ -145,7 +155,7 @@ export function newIncident(id: string): IncidentState {
     id,
     status: "DETECTED",
     processing: { failedVerifications: 0 },
-    decisions: { approvals: [], corrections: [] },
+    decisions: { approvals: [], corrections: [], reviewRequests: [] },
     closures: [],
     reopenings: [],
     escalations: [],
@@ -191,11 +201,17 @@ export function dispatch(
   if (HUMAN_ONLY.has(cmd.kind) && actor.kind !== "human") {
     return fail("HUMAN_REQUIRED", `${cmd.kind.replace(/_/g, " ")} is a human decision; ${actor.kind} "${actor.id}" cannot do it`);
   }
+  if (cmd.kind === "escalate" && state.status === "AWAITING_APPROVAL" && actor.kind !== "human") {
+    return fail(
+      "HUMAN_REQUIRED",
+      `Escalating a pending approval is a human decision; ${actor.kind} "${actor.id}" cannot do it (an unanswered request escalates through approval_timeout)`,
+    );
+  }
 
   const out: IncidentEvent[] = [];
   const e = (type: IncidentEventType, payload: Record<string, unknown>) => out.push(mk(ctx, state.id, type, actor, payload));
   const move = (reason?: string) => {
-    if (rule.to) e("status_changed", { from: state.status, to: rule.to, command: cmd.kind, ...(reason ? { reason } : {}) });
+    if (rule.to && rule.to !== state.status) e("status_changed", { from: state.status, to: rule.to, command: cmd.kind, ...(reason ? { reason } : {}) });
   };
 
   switch (cmd.kind) {
@@ -221,10 +237,36 @@ export function dispatch(
       if (cmd.correction) e("correction_recorded", { ...cmd.correction });
       e("approval_decided", { subject: "attribution", decision: "confirmed" });
       break;
-    case "plan":
-      e("plan_proposed", { planId: cmd.planId, summary: cmd.summary });
+    case "request_review": {
+      if (!cmd.reason?.trim()) return fail("REASON_REQUIRED", "Declining an attribution or requesting review needs a reason");
+      const pending = state.processing.pendingApproval;
+      e("approval_decided", {
+        subject: "attribution",
+        decision: cmd.decision ?? "review_requested",
+        reason: cmd.reason,
+        from: state.status,
+        cause: state.processing.attribution?.cause ?? null,
+        ...(pending ? { pendingActionId: pending.actionId } : {}),
+      });
+      move(cmd.reason);
+      break;
+    }
+    case "plan": {
+      const replan = state.status === "PLANNING";
+      if (replan && cmd.planId === state.processing.planId) {
+        return fail("INVALID_TRANSITION", `Plan ${cmd.planId} is already the current plan; a re-plan needs a new plan version`);
+      }
+      e("plan_proposed", {
+        planId: cmd.planId,
+        summary: cmd.summary,
+        command: "plan",
+        replan,
+        replaces: replan ? (state.processing.planId ?? null) : null,
+        ...(cmd.note ? { note: cmd.note } : {}),
+      });
       move();
       break;
+    }
     case "request_approval":
       e("approval_requested", { actionId: cmd.actionId, approverRole: cmd.approverRole, reason: cmd.reason });
       move(cmd.reason);
@@ -288,11 +330,13 @@ export function dispatch(
       move();
       break;
     }
-    case "escalate":
+    case "escalate": {
       if (!cmd.reason) return fail("REASON_REQUIRED", "An escalation needs a reason");
-      e("incident_escalated", { reason: cmd.reason, evidence: cmd.evidence ?? [] });
+      const pending = state.status === "AWAITING_APPROVAL" ? state.processing.pendingApproval : undefined;
+      e("incident_escalated", { reason: cmd.reason, evidence: cmd.evidence ?? [], from: state.status, ...(pending ? { pendingActionId: pending.actionId } : {}) });
       move(cmd.reason);
       break;
+    }
     case "resume":
       move(cmd.note);
       break;
@@ -316,7 +360,12 @@ export function apply(s: IncidentState, ev: IncidentEvent): IncidentState {
   const next: IncidentState = {
     ...s,
     processing: { ...s.processing },
-    decisions: { ...s.decisions, approvals: [...s.decisions.approvals], corrections: [...s.decisions.corrections] },
+    decisions: {
+      ...s.decisions,
+      approvals: [...s.decisions.approvals],
+      corrections: [...s.decisions.corrections],
+      reviewRequests: [...(s.decisions.reviewRequests ?? [])],
+    },
     events: [...s.events, ev],
   };
   switch (ev.type) {
@@ -343,7 +392,14 @@ export function apply(s: IncidentState, ev: IncidentEvent): IncidentState {
       next.processing.pendingApproval = { actionId: p.actionId, approverRole: p.approverRole, reason: p.reason, requestedAtMs: ev.ts };
       break;
     case "approval_decided":
-      if (p.subject === "attribution") next.decisions.attributionConfirmedBy = ev.actor;
+      if (p.subject === "attribution") {
+        if (p.decision === "confirmed") next.decisions.attributionConfirmedBy = ev.actor;
+        else {
+          // Declined / sent back to review: an earlier confirmation no longer stands (it stays in the history).
+          next.decisions.attributionConfirmedBy = undefined;
+          next.decisions.reviewRequests.push({ by: ev.actor, atMs: ev.ts, decision: p.decision, reason: p.reason ?? "", from: p.from });
+        }
+      }
       else next.decisions.approvals.push({ actionId: p.actionId, decision: p.decision, by: ev.actor, atMs: ev.ts, note: p.note });
       break;
     case "correction_recorded":

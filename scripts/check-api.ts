@@ -3,11 +3,16 @@
 // Expected values come from the scenario A fixture, not from hard-coded ids.
 
 import { resolve } from "node:path";
+import { existsSync } from "node:fs";
 import { loadScenarioFile } from "../packages/adapters/src/fixtures/loadScenario";
+import { createDb } from "../packages/adapters/src/db/client";
+import { digestOf } from "../packages/core/src/remediation/types";
 
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
 const root = resolve(import.meta.dirname, "..");
 const A = loadScenarioFile(resolve(root, "fixtures/scenario-A.compact.json"));
+if (!process.env.DATABASE_URL && existsSync(resolve(root, ".env"))) process.loadEnvFile(resolve(root, ".env"));
+const DATABASE_URL = process.env.DATABASE_URL ?? "postgres://ops:ops@localhost:5433/chabagan";
 
 // The change the platform should blame: the maxConnections revision in the fixture.
 const cause = A.revisions.find((r) => r.field.endsWith("maxConnections"))!;
@@ -237,9 +242,193 @@ async function main() {
     console.log("SKIP  outbox delivery: no live worker heartbeat (start it with: pnpm worker)");
   }
 
+  await lifecycleReturnPaths();
+  await correctionsAndLeaseRecovery();
+
   // Restore the operator's settings.
   if (before.json?.autonomy) {
     await call("PUT", "/api/settings", { autonomy: before.json.autonomy, kill_switch: before.json.killSwitch, actor: "sre-demo", reason: "check-api: restore settings" });
+  }
+}
+
+/** A fresh scenario A replay → its own incident (PLANNING at L2), so these checks never depend on older DB state. */
+async function fresh(label: string): Promise<{ id: string; planId: string; gitActionId: string }> {
+  const r = await call("POST", "/api/incidents", { scenario_id: "A", actor: "sre-demo" });
+  const id: string = r.json?.incident?.id;
+  check(`[${label}] POST /api/incidents {scenario_id: A} → new incident in PLANNING`, r.status === 201 && r.json?.created === true && r.json?.incident?.status === "PLANNING", `${brief(r)} ${id}`);
+  const d = await call("GET", `/api/incidents/${id}`);
+  const plan = d.json?.plan;
+  return { id, planId: plan?.id, gitActionId: plan?.actions?.find((a: any) => a.channel === "git_pr")?.id };
+}
+
+/** Section 9 return paths: decline after attribution, escalate (incl. from AWAITING_APPROVAL), re-plan, core role check. */
+async function lifecycleReturnPaths() {
+  section("Decline / request review after attribution → NEEDS_REVIEW");
+  {
+    const { id } = await fresh("decline");
+    const byAgent = await call("POST", `/api/incidents/${id}/attribution`, { decision: "decline", actor: "auto-agent", reason: "not sure" });
+    check("Agent cannot decline a claimed cause (403), state kept", byAgent.status === 403 && byAgent.json?.currentStatus !== "NEEDS_REVIEW", brief(byAgent));
+    const noReason = await call("POST", `/api/incidents/${id}/attribution`, { decision: "decline", actor: "sre-demo" });
+    check("Decline without a reason → 422 REASON_REQUIRED", noReason.status === 422 && noReason.json?.error === "REASON_REQUIRED", brief(noReason));
+    const declined = await call("POST", `/api/incidents/${id}/attribution`, { decision: "decline", actor: "sre-demo", reason: "the pool change does not explain the canary errors" });
+    check("Human declines the attribution while PLANNING → 200, NEEDS_REVIEW",
+      declined.status === 200 && declined.json?.incident?.status === "NEEDS_REVIEW" && declined.json?.recorded?.map((e: any) => e.type).join(",") === "approval_decided,status_changed",
+      `${brief(declined)} recorded=${declined.json?.recorded?.map((e: any) => e.type).join(",")}`);
+    const d = await call("GET", `/api/incidents/${id}`);
+    const rr = d.json?.decisions?.reviewRequests?.[0];
+    check("…recorded as a human decision (declined, from PLANNING, reason) and the platform's claim kept as processing",
+      rr?.decision === "declined" && rr?.from === "PLANNING" && rr?.by?.id === "sre-demo" && !!d.json?.attribution?.processing?.cause, JSON.stringify(rr));
+
+    // Supply the cause again (NEEDS_REVIEW → ATTRIBUTING → ATTRIBUTED), then ask for review from ATTRIBUTED.
+    const reconfirm = await call("POST", `/api/incidents/${id}/attribution`, {
+      object_kind: cause.objectKind,
+      object_name: cause.objectName,
+      field: cause.field,
+      previous_value: cause.previousValue,
+      current_value: cause.currentValue,
+      change_event: cause.commitSha,
+      actor: "sre-demo",
+      reason: "re-checked: it is the pool",
+      ruled_out: ["ledger-service pod failure: all replicas Ready, no restarts in window"],
+    });
+    check("Reviewer supplies the cause → ATTRIBUTED", reconfirm.status === 200 && reconfirm.json?.incident?.status === "ATTRIBUTED", brief(reconfirm));
+    const review = await call("POST", `/api/incidents/${id}/attribution`, { decision: "request_review", actor: "sre-demo", reason: "second opinion before planning" });
+    check("request_review from ATTRIBUTED → 200, NEEDS_REVIEW (was 409 before)", review.status === 200 && review.json?.incident?.status === "NEEDS_REVIEW", brief(review));
+    const again = await call("POST", `/api/incidents/${id}/attribution`, { decision: "decline", actor: "sre-demo", reason: "again" });
+    check("Decline while already NEEDS_REVIEW → 409 INVALID_TRANSITION", again.status === 409 && again.json?.error === "INVALID_TRANSITION", brief(again));
+  }
+
+  section("Escalate from PLANNING (UI body and PATCH) → ESCALATED");
+  {
+    const { id, gitActionId } = await fresh("escalate-planning");
+    const esc = await call("POST", `/api/incidents/${id}/approvals`, { decision: "escalate", action_id: gitActionId, actor: "sre-demo", reason: "escalated from the console" });
+    check("UI Escalate body {decision: escalate, action_id, actor, reason} from PLANNING → 200 ESCALATED",
+      esc.status === 200 && esc.json?.incident?.status === "ESCALATED" && esc.json?.recorded?.some((e: any) => e.type === "incident_escalated"), brief(esc));
+    const resume = await call("PATCH", `/api/incidents/${id}`, { status: "PLANNING", actor: "sre-demo", reason: "taking it back" });
+    check("PATCH status PLANNING (resume) → PLANNING", resume.status === 200 && resume.json?.incident?.status === "PLANNING", brief(resume));
+    const patchAgent = await call("PATCH", `/api/incidents/${id}`, { status: "ESCALATED", actor: "auto-agent", reason: "x" });
+    check("PATCH status ESCALATED by the agent → 403", patchAgent.status === 403, brief(patchAgent));
+    const patchEsc = await call("PATCH", `/api/incidents/${id}`, { status: "ESCALATED", actor: "sre-demo", reason: "needs the ledger team" });
+    check("PATCH status ESCALATED by a human → 200 ESCALATED", patchEsc.status === 200 && patchEsc.json?.incident?.status === "ESCALATED", brief(patchEsc));
+    const d = await call("GET", `/api/incidents/${id}`);
+    check("Both escalations kept, each with its origin and reason", d.json?.escalations?.length === 2 && d.json.escalations.every((e: any) => e.from === "PLANNING"),
+      JSON.stringify(d.json?.escalations?.map((e: any) => `${e.from}:${e.reason}`)));
+  }
+
+  section("AWAITING_APPROVAL: core role check, then escalate");
+  {
+    const { id, gitActionId } = await fresh("awaiting-approval");
+    const req = await call("POST", `/api/incidents/${id}/approvals`, { decision: "request", action_id: gitActionId, actor: "auto-agent" });
+    check("decision=request raises the approval → AWAITING_APPROVAL naming platform-engineer",
+      req.status === 200 && req.json?.incident?.status === "AWAITING_APPROVAL" && req.json?.approverRole === "platform-engineer" && req.json?.incident?.pendingApproval?.actionId === gitActionId, brief(req));
+    const wrongRole = await call("POST", `/api/incidents/${id}/approvals`, { decision: "approve", action_id: gitActionId, actor: "sre-demo" });
+    check("Wrong-role grant (sre-on-call) refused by the core approval guard → 403 ROLE_REQUIRED, role_mismatch",
+      wrongRole.status === 403 && wrongRole.json?.error === "ROLE_REQUIRED" && wrongRole.json?.refusedBy === "approval_guard" &&
+        wrongRole.json?.guard?.facts?.refusal === "role_mismatch" && wrongRole.json?.requiredRole === "platform-engineer",
+      `${brief(wrongRole)} guard=${wrongRole.json?.guard?.facts?.refusal}`);
+    const agentEsc = await call("POST", `/api/incidents/${id}/approvals`, { decision: "escalate", action_id: gitActionId, actor: "auto-agent", reason: "give up" });
+    check("Agent cannot escalate a pending approval → 403 HUMAN_REQUIRED, still AWAITING_APPROVAL",
+      agentEsc.status === 403 && agentEsc.json?.error === "HUMAN_REQUIRED" && agentEsc.json?.currentStatus === "AWAITING_APPROVAL", brief(agentEsc));
+    const esc = await call("POST", `/api/incidents/${id}/approvals`, { decision: "escalate", action_id: gitActionId, actor: "sre-demo", reason: "escalated from the console" });
+    check("UI Escalate body from AWAITING_APPROVAL → 200 ESCALATED (was 409 before)", esc.status === 200 && esc.json?.incident?.status === "ESCALATED" && esc.json?.incident?.pendingApproval === null, brief(esc));
+    const d = await call("GET", `/api/incidents/${id}`);
+    const ev = d.json?.history?.find((h: any) => h.type === "incident_escalated");
+    check("…escalation recorded from AWAITING_APPROVAL with the pending action", d.json?.escalations?.[0]?.from === "AWAITING_APPROVAL" && ev?.payload?.pendingActionId === gitActionId, JSON.stringify(ev?.payload));
+  }
+
+  section("Re-plan from PLANNING is the lifecycle plan command");
+  {
+    const { id, planId } = await fresh("replan");
+    const before = await call("GET", `/api/incidents/${id}`);
+    const v0 = before.json?.incident?.version;
+    const replan = await call("POST", `/api/incidents/${id}/plans`, { actor: "sre-demo", reason: "re-plan against the current state" });
+    const newPlanId = replan.json?.plan?.id;
+    check("POST /plans while PLANNING → 201 with a new plan version, still PLANNING",
+      replan.status === 201 && replan.json?.incident?.status === "PLANNING" && !!newPlanId && newPlanId !== planId, `${brief(replan)} ${planId} → ${newPlanId}`);
+    const d = await call("GET", `/api/incidents/${id}`);
+    const ev = d.json?.history?.filter((h: any) => h.version > v0 && h.type === "plan_proposed");
+    check("…recorded by the plan command: plan_proposed {command: plan, replan: true, replaces}, no status change",
+      ev?.length === 1 && ev[0].payload.command === "plan" && ev[0].payload.replan === true && ev[0].payload.replaces === planId &&
+        !d.json.history.some((h: any) => h.version > v0 && h.type === "status_changed") && d.json?.plan?.id === newPlanId,
+      JSON.stringify(ev?.[0]?.payload && { command: ev[0].payload.command, replan: ev[0].payload.replan, replaces: ev[0].payload.replaces, planId: ev[0].payload.planId }));
+  }
+}
+
+/** R14 corrections recorded on one incident and reused on the next replay; idempotency lease recovery. */
+async function correctionsAndLeaseRecovery() {
+  const sql = createDb(DATABASE_URL);
+  try {
+    section("Operator corrections: recorded with a rationale, reused on a later replay");
+    const other = related.find((r) => r.field.endsWith("http1MaxPendingRequests")) ?? related[0];
+    const X = await fresh("correction-source");
+    try {
+      const body = {
+        object_kind: other.objectKind,
+        object_name: other.objectName,
+        field: other.field,
+        previous_value: other.previousValue,
+        current_value: other.currentValue,
+        change_event: other.commitSha,
+        actor: "rakib.hasan@kolapata.example",
+        role: "platform-engineer",
+      };
+      const noReason = await call("POST", `/api/incidents/${X.id}/attribution`, body);
+      check("Confirming a different cause without a reason → 422 FIELD_REQUIRED (a correction needs a rationale)",
+        noReason.status === 422 && noReason.json?.error === "FIELD_REQUIRED" && /reason/.test(noReason.json?.message ?? ""), brief(noReason));
+      const corrected = await call("POST", `/api/incidents/${X.id}/attribution`, { ...body, reason: "pending-request overflow is what returns the 503s here" });
+      const kinds = (corrected.json?.corrections ?? []).map((c: any) => c.kind).sort().join(",");
+      const ac = corrected.json?.corrections?.find((c: any) => c.kind === "attribution_corrected");
+      const rj = corrected.json?.corrections?.find((c: any) => c.kind === "candidate_rejected");
+      check(`Human confirms ${other.field.split(".").pop()} instead → 200, attribution_corrected + candidate_rejected recorded with person, role and rationale`,
+        corrected.status === 200 && kinds === "attribution_corrected,candidate_rejected" && ac?.correctCause?.field === other.field && rj?.rejected?.field === cause.field &&
+          ac?.actor?.role === "platform-engineer" && !!ac?.rationale && ac?.match?.mode,
+        `${brief(corrected)} corrections=${kinds} mode=${ac?.match?.mode}`);
+
+      const Y = await fresh("correction-reuse");
+      const d = await call("GET", `/api/incidents/${Y.id}`);
+      const fromX = (d.json?.attribution?.correctionsApplied ?? []).filter((c: any) => c.fromIncident === X.id);
+      const ev = d.json?.history?.find((h: any) => h.type === "cause_attributed");
+      check(`Later replay ${Y.id} reuses ${X.id}'s corrections: correctionsApplied on cause_attributed, each explained`,
+        fromX.length === 2 && fromX.every((c: any) => !!c.explanation) && (ev?.payload?.correctionsApplied ?? []).some((c: any) => c.fromIncident === X.id),
+        fromX.map((c: any) => `${c.kind}:${c.effect}`).join(", "));
+      check(`…the claimed cause follows the correction (${other.field.split(".").pop()}), and the incident still needs a human to confirm`,
+        d.json?.incident?.attributedCause?.field === other.field && d.json?.incident?.attributionConfirmedBy === null, JSON.stringify(d.json?.incident?.attributedCause));
+    } finally {
+      // Keep later scenario A replays (and the main checks above on the next run) on the rules' own answer.
+      const removed = await sql`DELETE FROM operator_corrections WHERE incident_id = ${X.id} RETURNING id`;
+      console.log(`      (cleanup: removed ${removed.length} correction(s) recorded by ${X.id})`);
+    }
+
+    section("Idempotency lease recovery: an expired in_progress reservation is taken over once");
+    const Z = await fresh("lease");
+    const d0 = await call("GET", `/api/incidents/${Z.id}`);
+    const gate = d0.json?.plan?.gates?.find((g: any) => g.actionId === Z.gitActionId);
+    const approve = await call("POST", `/api/incidents/${Z.id}/approvals`, { decision: "approve", action_id: Z.gitActionId, actor: "rakib.hasan@kolapata.example", role: "platform-engineer", note: "lease check" });
+    check("platform-engineer approves → EXECUTING", approve.status === 200 && approve.json?.incident?.status === "EXECUTING", brief(approve));
+    const key = `lease-${Z.id}`;
+    const scoped = `${Z.id}:${key}`;
+    const argsDigest = digestOf({ incidentId: Z.id, actionId: Z.gitActionId, args: gate?.argsDigest });
+    // A reservation left by an executor that died mid-action (same arguments, lease still live for now).
+    await sql`
+      INSERT INTO idempotency_keys (key, incident_id, action_id, args_digest, status, actor, first_at_ms, lease_until)
+      VALUES (${scoped}, ${Z.id}, ${Z.gitActionId}, ${argsDigest}, 'IN_PROGRESS', ${sql.json({ id: "worker-dead", role: "agent", kind: "agent" })}, ${Date.now()}, now() + interval '5 minutes')`;
+    const live = await call("POST", `/api/incidents/${Z.id}/actions`, { action_id: Z.gitActionId, actor: "auto-agent", idempotency_key: key });
+    check("Live in_progress reservation → 409 IN_PROGRESS (not run twice)", live.status === 409 && live.json?.error === "IN_PROGRESS", brief(live));
+    await sql`UPDATE idempotency_keys SET lease_until = now() - interval '1 minute' WHERE key = ${scoped}`;
+    const recovered = await call("POST", `/api/incidents/${Z.id}/actions`, { action_id: Z.gitActionId, actor: "auto-agent", idempotency_key: key });
+    check("Expired lease → 201, the key taken over and the action run once (leaseRecovered: true), incident VERIFYING",
+      recovered.status === 201 && recovered.json?.leaseRecovered === true && recovered.json?.outcome?.status === "applied" && recovered.json?.incident?.status === "VERIFYING",
+      `${brief(recovered)} leaseRecovered=${recovered.json?.leaseRecovered}`);
+    const again = await call("POST", `/api/incidents/${Z.id}/actions`, { action_id: Z.gitActionId, actor: "auto-agent", idempotency_key: key });
+    check("…then the same key replays the recovered outcome (200)", again.status === 200 && again.json?.replayed === true && stable(again.json?.outcome) === stable(recovered.json?.outcome), brief(again));
+    const d1 = await call("GET", `/api/incidents/${Z.id}`);
+    const exe = d1.json?.remediation?.executions?.find((e: any) => e.idempotencyKey === scoped);
+    const executed = d1.json?.history?.filter((h: any) => h.type === "action_executed");
+    check("History: one action_executed carrying the lease recovery; the store logs lease_recovered",
+      executed?.length === 1 && !!executed[0].payload?.leaseRecovered && exe?.state === "done" && (exe?.replays ?? []).some((r: any) => r.kind === "lease_recovered"),
+      `executed=${executed?.length} state=${exe?.state} replays=${(exe?.replays ?? []).map((r: any) => r.kind ?? "replay").join(",")}`);
+  } finally {
+    await sql.end({ timeout: 5 });
   }
 }
 

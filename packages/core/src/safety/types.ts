@@ -37,6 +37,7 @@ export interface ApprovalGrant {
   /** Digest of the exact arguments approved: an approval never covers different arguments. */
   argsDigest: string;
   approvedBy: string;
+  /** The approver's own role. The approval guard refuses a grant whose role is not the action's required approver role. */
   role: string;
   approverKind: "human" | "agent" | "system";
   atMs: number;

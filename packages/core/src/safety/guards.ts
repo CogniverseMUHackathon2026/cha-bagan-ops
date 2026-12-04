@@ -203,10 +203,23 @@ export const approvalGuard: Guard = {
     if (holds.length === 0) return pass("No earlier guard requires a human");
     const a = ctx.approval;
     if (a) {
-      if (a.approverKind !== "human") return hold(`Approval by ${a.approverKind} "${a.approvedBy}" does not count; a human ${role} must approve`);
-      if (a.actionId !== ctx.action.id) return hold(`Approval on record is for ${a.actionId}, not ${ctx.action.id}`);
-      if (a.argsDigest !== ctx.argsDigest) return hold("Approval on record was for different arguments; approve the exact action again");
-      return pass(`Approved by ${a.approvedBy} (${a.role})`, { approvedBy: a.approvedBy });
+      // A grant that does not count leaves the action held, naming the role that must approve it.
+      const refuse = (refusal: string, reason: string): SafetyVerdict => ({
+        outcome: "hold",
+        reason,
+        approverRole: role,
+        facts: { refusal, requiredRole: role, grantRole: a.role, grantedBy: a.approvedBy },
+      });
+      if (a.approverKind !== "human") return refuse("not_human", `Approval by ${a.approverKind} "${a.approvedBy}" does not count; a human ${role} must approve`);
+      if (a.role !== role) {
+        return refuse(
+          "role_mismatch",
+          `Approval by ${a.approvedBy} (${a.role || "no role"}) does not count: ${t || "this action"} changes need a ${role}`,
+        );
+      }
+      if (a.actionId !== ctx.action.id) return refuse("other_action", `Approval on record is for ${a.actionId}, not ${ctx.action.id}`);
+      if (a.argsDigest !== ctx.argsDigest) return refuse("other_args", "Approval on record was for different arguments; approve the exact action again");
+      return pass(`Approved by ${a.approvedBy} (${a.role})`, { approvedBy: a.approvedBy, role: a.role });
     }
     const requested = ctx.approvalRequestedAtMs;
     const timeout = ctx.policy.approvalTimeoutMinutes;

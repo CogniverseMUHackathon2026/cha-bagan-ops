@@ -12,12 +12,14 @@ import {
   nextAttempt,
   verifyRecovery,
   type Actor,
+  type ApprovalGrant,
   type AttributionRef,
   type ExecutionOutcome,
   type IncidentEvent,
   type IncidentState,
   type LifecycleCommand,
   type LifecycleError,
+  type OperatorCorrection,
   type ProposedAction,
   type RemediationAction,
   type RemediationAttempt,
@@ -30,7 +32,7 @@ import { SimulatedCluster, SimulatedClusterRemediation } from "@ops/adapters/src
 import { GitPullRequestRemediation, GitPullRequestStore } from "@ops/adapters/src/remediation/gitPullRequest";
 import { parseActor, requireHuman, holdersOf } from "./actors";
 import type { IncidentCtx } from "./context";
-import { HttpError, badRequest, conflict, notFound, unprocessable } from "./errors";
+import { HttpError, badRequest, conflict, forbidden, notFound, unprocessable } from "./errors";
 import {
   PLATFORM,
   approvalGrantFor,
@@ -185,6 +187,7 @@ export async function decideAttribution(ctx: IncidentCtx, id: string, body: Body
 
   const s = l.state;
   const steps: [LifecycleCommand, Actor][] = [];
+  const pendingCorrections: OperatorCorrection[] = [];
   if (decision === "confirm") {
     const ref: AttributionRef | null = cause
       ? {
@@ -197,10 +200,22 @@ export async function decideAttribution(ctx: IncidentCtx, id: string, body: Body
           revisionId: a.revisions.find((r) => (r.commitSha === changeEvent || r.id === changeEvent) && r.field === cause.field)?.id,
         }
       : null;
+    const cur = s.processing.attribution?.cause;
+    const differs = !!ref && !!cur && (["objectKind", "objectName", "field", "previousValue", "currentValue"] as const).some((k) => ref[k] !== cur[k]);
+    // R14: a human naming a cause other than the engine's (or one where the engine named none) is an operator
+    // correction, stored and reused on later incidents with the same mechanism. It needs a rationale.
+    if (ref && (differs || !cur) && ["ATTRIBUTED", "PLANNING", "AWAITING_APPROVAL", "NEEDS_REVIEW", "ATTRIBUTING"].includes(s.status)) {
+      if (!reason) {
+        throw unprocessable("FIELD_REQUIRED", "reason is required when the confirmed cause differs from the platform's", `Send "reason": why ${ref.objectKind}/${ref.objectName} ${ref.field} is the cause${cur ? ` rather than ${cur.objectKind}/${cur.objectName} ${cur.field}` : ""}; it is stored as an operator correction and reused on later incidents`);
+      }
+      const match = { mode: a.attribution.mechanism?.mode, upstream: a.attribution.mechanism?.upstream ?? null };
+      const base = { incidentId: id, actor: { id: actor.id, role: actor.role }, atMs: l.nowMs, rationale: reason, service: a.failingService, match };
+      pendingCorrections.push({ ...base, id: `COR-${id}-${ref.objectKind}-${ref.objectName}`, kind: "attribution_corrected", correctCause: { objectKind: ref.objectKind, objectName: ref.objectName, field: ref.field } });
+      if (cur) {
+        pendingCorrections.push({ ...base, id: `COR-${id}-rejected-${cur.objectKind}-${cur.objectName}`, kind: "candidate_rejected", rejected: { objectKind: cur.objectKind, objectName: cur.objectName, field: cur.field } });
+      }
+    }
     if (["ATTRIBUTED", "PLANNING", "AWAITING_APPROVAL"].includes(s.status)) {
-      const cur = s.processing.attribution?.cause;
-      const differs =
-        ref && cur && (["objectKind", "objectName", "field", "previousValue", "currentValue"] as const).some((k) => ref[k] !== cur[k]);
       steps.push([{ kind: "confirm_attribution", correction: differs ? { field: "cause", before: cur, after: ref, note: reason } : undefined }, actor]);
     } else if (s.status === "NEEDS_REVIEW" || s.status === "ATTRIBUTING") {
       if (!ref) throw unprocessable("CAUSE_REQUIRED", `The incident is ${s.status}: confirming needs the cause`, `Send ${causeFields.join(", ")}, change_event and ruled_out`);
@@ -211,21 +226,27 @@ export async function decideAttribution(ctx: IncidentCtx, id: string, body: Body
     } else {
       assertStatus(s, ["ATTRIBUTED", "PLANNING", "AWAITING_APPROVAL", "NEEDS_REVIEW", "ATTRIBUTING"], "confirm the attribution");
     }
-  } else {
-    if (s.status !== "ATTRIBUTING") {
-      throw conflict(
-        "INVALID_TRANSITION",
-        `Cannot ${decision.replace("_", " ")} while the incident is ${s.status}`,
-        s.status === "NEEDS_REVIEW"
-          ? "The incident is already waiting for review; supply a cause with decision=confirm"
-          : `Declining is possible only while ATTRIBUTING; allowed now: ${allowedCommands(s.status).join(", ")}. The incident was left unchanged.`,
-        { currentStatus: s.status, allowedCommands: allowedCommands(s.status) },
-      );
-    }
+  } else if (s.status === "ATTRIBUTING") {
+    // No cause claimed yet: the human declines to attribute (same as the engine's decline).
     steps.push([{ kind: "decline", reason: reason!, missing: strList(body, "missing") ?? [] }, actor]);
+  } else if (s.status === "NEEDS_REVIEW") {
+    throw conflict(
+      "INVALID_TRANSITION",
+      `Cannot ${decision.replace("_", " ")} while the incident is ${s.status}`,
+      "The incident is already waiting for review; supply a cause with decision=confirm",
+      { currentStatus: s.status, allowedCommands: allowedCommands(s.status) },
+    );
+  } else {
+    // A cause is claimed (ATTRIBUTED / PLANNING / AWAITING_APPROVAL): the human declines it or asks for review.
+    // Any other status is refused by the core with INVALID_TRANSITION (state kept).
+    steps.push([{ kind: "request_review", reason: reason!, decision: decision === "decline" ? "declined" : "review_requested" }, actor]);
   }
   const { events } = await dispatchAll(ctx, l, steps);
-  return summaryOf(await commit(ctx, l, events), events);
+  const row = await commit(ctx, l, events);
+  // Recorded only once the decision itself is stored (ids are per incident + object, so a retry is idempotent).
+  const corrections: OperatorCorrection[] = [];
+  for (const c of pendingCorrections) corrections.push(await ctx.corrections.record(c));
+  return { ...summaryOf(row, events), corrections };
 }
 
 // ---------- PATCH: severity, back to review ----------
@@ -234,16 +255,27 @@ export const SEVERITIES = ["SEV-1", "SEV-2", "SEV-3"] as const;
 
 export async function patchIncident(ctx: IncidentCtx, id: string, body: Body) {
   if (!body || (body.severity === undefined && body.status === undefined)) {
-    throw badRequest("EMPTY_BODY", "Nothing to change", 'Send "severity" (with "reason") and/or "status": NEEDS_REVIEW | PLANNING (resume) | ATTRIBUTING (reopen)');
+    throw badRequest("EMPTY_BODY", "Nothing to change", 'Send "severity" (with "reason") and/or "status": NEEDS_REVIEW | ESCALATED | PLANNING (resume) | ATTRIBUTING (reopen)');
   }
   const actor = parseActor(body);
   const severity = body.severity !== undefined ? oneOf(body, "severity", SEVERITIES) : undefined;
-  const status = body.status !== undefined ? oneOf(body, "status", ["NEEDS_REVIEW", "PLANNING", "ATTRIBUTING"] as const) : undefined;
+  const status = body.status !== undefined ? oneOf(body, "status", ["NEEDS_REVIEW", "ESCALATED", "PLANNING", "ATTRIBUTING"] as const) : undefined;
   const reason = str(body, "reason");
   if (!reason) throw unprocessable("REASON_REQUIRED", "A reason is required", 'Send "reason": why the severity or status should change');
 
   const l = await loadIncident(ctx, id);
-  requireHuman(actor, severity ? "Changing severity" : status === "PLANNING" ? "Resuming an escalated incident" : status === "ATTRIBUTING" ? "Reopening an incident" : "Sending an incident back to review");
+  requireHuman(
+    actor,
+    severity
+      ? "Changing severity"
+      : status === "PLANNING"
+        ? "Resuming an escalated incident"
+        : status === "ATTRIBUTING"
+          ? "Reopening an incident"
+          : status === "ESCALATED"
+            ? "Escalating an incident"
+            : "Sending an incident back to review",
+  );
   const events: IncidentEvent[] = [];
   if (severity) {
     assertStatus(l.state, ["DETECTED", "ATTRIBUTING", "ATTRIBUTED", "NEEDS_REVIEW", "PLANNING", "AWAITING_APPROVAL", "EXECUTING", "VERIFYING", "ESCALATED"], "change severity");
@@ -256,15 +288,22 @@ export async function patchIncident(ctx: IncidentCtx, id: string, body: Body) {
     let cmd: LifecycleCommand;
     if (s.status === "ATTRIBUTING") cmd = { kind: "decline", reason, missing: strList(body, "missing") ?? [] };
     else if (s.status === "AWAITING_APPROVAL" && s.processing.pendingApproval) cmd = { kind: "reject", actionId: s.processing.pendingApproval.actionId, reason };
+    else if (s.status === "ATTRIBUTED" || s.status === "PLANNING") cmd = { kind: "request_review", reason, decision: "review_requested" };
     else {
       throw conflict(
         "INVALID_TRANSITION",
         `Cannot move the incident back to review while it is ${s.status}`,
-        `Back to review is possible from ATTRIBUTING (decline) or AWAITING_APPROVAL (reject); allowed now: ${allowedCommands(s.status).join(", ")}. The incident was left unchanged.`,
+        `Back to review is possible from ATTRIBUTING (decline), ATTRIBUTED or PLANNING (request review) and AWAITING_APPROVAL (reject); allowed now: ${allowedCommands(s.status).join(", ")}. The incident was left unchanged.`,
         { currentStatus: s.status, allowedCommands: allowedCommands(s.status) },
       );
     }
     const r = run(s, cmd, actor, l.nowMs);
+    if (!r.ok) return lifecycleFail(ctx, l, r.error);
+    events.push(...r.value);
+  } else if (status === "ESCALATED") {
+    // A human takes ownership (PLANNING, AWAITING_APPROVAL, EXECUTING or VERIFYING); anything else is refused by the core.
+    const s = fold(id, [...l.state.events, ...events]);
+    const r = run(s, { kind: "escalate", reason, evidence: strList(body, "evidence") }, actor, l.nowMs);
     if (!r.ok) return lifecycleFail(ctx, l, r.error);
     events.push(...r.value);
   } else if (status) {
@@ -329,13 +368,10 @@ export async function createPlan(ctx: IncidentCtx, id: string, body: Body) {
     plan = buildPlan(l.analysis, l.state, l.row.number, seq, mechanism);
   }
 
-  const events: IncidentEvent[] = [];
-  if (l.state.status === "ATTRIBUTED") {
-    const r = run(l.state, { kind: "plan", planId: plan.id, summary: plan.notes.slice(-plan.actions.length).join(" · ") }, actor, l.nowMs);
-    if (!r.ok) return lifecycleFail(ctx, l, r.error);
-    events.push(...r.value);
-  } else {
-    // PLANNING already (after a failed verification or an escalation resumed): a new plan version, no status change.
+  // ATTRIBUTED: the first plan (→ PLANNING). PLANNING (after a failed verification, an escalation resumed, or a
+  // human edit): a re-plan through the same lifecycle command — a new version that replaces the current one.
+  let attempt: string | undefined;
+  if (l.state.status === "PLANNING") {
     const verdict = nextAttempt(attemptHistory(l.state.events), plan.digest);
     if (verdict.decision === "escalate") {
       const r = run(l.state, { kind: "escalate", reason: verdict.reason }, actor, l.nowMs);
@@ -343,10 +379,20 @@ export async function createPlan(ctx: IncidentCtx, id: string, body: Body) {
       const row = await commit(ctx, l, r.value);
       throw conflict("PLAN_LOOP", `Not re-planning: ${verdict.reason}`, `The incident was escalated (${row.status}); a human owns it now`, { currentStatus: row.status, escalated: true });
     }
-    events.push(makeEvent(ectx, id, "plan_proposed", actor, { planId: plan.id, summary: plan.notes.slice(-plan.actions.length).join(" · "), replaces: l.plan?.id ?? null, attempt: verdict.reason }));
+    attempt = verdict.reason;
   }
+  const r = run(l.state, { kind: "plan", planId: plan.id, summary: plan.notes.slice(-plan.actions.length).join(" · "), note: reason ?? attempt }, actor, l.nowMs);
+  if (!r.ok) return lifecycleFail(ctx, l, r.error);
+  const events: IncidentEvent[] = [...r.value];
   const ev = events.find((e) => e.type === "plan_proposed");
-  if (ev) Object.assign(ev.payload, { digest: plan.digest, mechanism, actions: plan.actions.map((x) => ({ id: x.id, level: x.level, title: x.title, channel: x.channel })) });
+  if (ev) {
+    Object.assign(ev.payload, {
+      digest: plan.digest,
+      mechanism,
+      actions: plan.actions.map((x) => ({ id: x.id, level: x.level, title: x.title, channel: x.channel })),
+      ...(attempt ? { attempt } : {}),
+    });
+  }
   events.push(...corrections);
   const row = await commit(ctx, l, events, { plan: { plan, actor: actor.id } });
   return { ...summaryOf(row, events), plan };
@@ -355,12 +401,12 @@ export async function createPlan(ctx: IncidentCtx, id: string, body: Body) {
 // ---------- approvals ----------
 
 export async function decideApproval(ctx: IncidentCtx, id: string, body: Body) {
-  const decision = oneOf(body, "decision", ["approve", "reject", "escalate"] as const);
+  const decision = oneOf(body, "decision", ["approve", "reject", "escalate", "request"] as const);
   const actor = parseActor(body);
   const actionId = str(body, "action_id");
   const planId = str(body, "plan_id");
   const reason = str(body, "reason") ?? str(body, "note");
-  if (decision !== "approve" && !reason) throw unprocessable("REASON_REQUIRED", `A ${decision === "reject" ? "rejection" : "escalation"} needs a reason`, 'Send "reason"');
+  if ((decision === "reject" || decision === "escalate") && !reason) throw unprocessable("REASON_REQUIRED", `A ${decision === "reject" ? "rejection" : "escalation"} needs a reason`, 'Send "reason"');
 
   const l = await loadIncident(ctx, id);
   if (planId && !l.plans.some((p) => p.id === planId)) {
@@ -371,9 +417,14 @@ export async function decideApproval(ctx: IncidentCtx, id: string, body: Body) {
   }
 
   if (decision === "escalate") {
+    // Identifier resolution first: a named action must exist (it is recorded, never substituted).
+    if (actionId) findAction(l, actionId, planId);
+    // From PLANNING / AWAITING_APPROVAL / EXECUTING / VERIFYING; escalating a pending approval is human-only (core rule).
     const r = run(l.state, { kind: "escalate", reason: reason!, evidence: strList(body, "evidence") }, actor, l.nowMs);
     if (!r.ok) return lifecycleFail(ctx, l, r.error);
-    return summaryOf(await commit(ctx, l, r.value), r.value);
+    const escalated = r.value.find((e) => e.type === "incident_escalated");
+    if (escalated && actionId) Object.assign(escalated.payload, { actionId, planId: l.plan?.id ?? null });
+    return { ...summaryOf(await commit(ctx, l, r.value), r.value), decision, actionId: actionId ?? null };
   }
 
   // Which action: the named one, else the pending one, else the plan's recommended action.
@@ -385,6 +436,41 @@ export async function decideApproval(ctx: IncidentCtx, id: string, body: Body) {
   }
 
   const role = approverRoleFor(l.analysis, target);
+
+  if (decision === "request") {
+    // Raise the approval request only (PLANNING → AWAITING_APPROVAL); a human then approves, rejects or escalates.
+    const gate = gateFor(l, target, { withApproval: false });
+    if (gate.outcome === "refused") {
+      throw conflict("GUARD_REFUSED", `${target.id} cannot run even with approval: ${gate.summary}`, gate.escalate ? "Escalate instead (decision=escalate)" : "Change the plan or the autonomy settings", {
+        blockedBy: gate.blockedBy,
+        currentStatus: l.state.status,
+        trace: gate.trace,
+      });
+    }
+    const r = run(l.state, { kind: "request_approval", actionId: target.id, approverRole: role, reason: reason ?? gate.summary }, actor, l.nowMs);
+    if (!r.ok) return lifecycleFail(ctx, l, r.error);
+    const requested = r.value.find((e) => e.type === "approval_requested");
+    if (requested) Object.assign(requested.payload, { argsDigest: actionDigest(target), planId: l.plan?.id ?? null, holders: holdersOf(role) });
+    return { ...summaryOf(await commit(ctx, l, r.value), r.value), actionId: target.id, decision, approverRole: role, holders: holdersOf(role), gate };
+  }
+
+  if (decision === "approve") {
+    // The core approval guard decides whether this person's grant would count (human, required role, exact
+    // action and arguments). A role mismatch is refused here with the guard's own verdict; the route's
+    // requireHuman role check below stays as defence in depth.
+    const candidate: ApprovalGrant = { actionId: target.id, argsDigest: actionDigest(target), approvedBy: actor.id, role: actor.role, approverKind: actor.kind, atMs: l.nowMs };
+    const verdict = gateFor(l, target, { approval: candidate }).trace.find((t) => t.guardId === "approval");
+    if (verdict?.facts?.refusal === "role_mismatch") {
+      throw forbidden("ROLE_REQUIRED", `Approving ${target.id} requires the ${role} role; ${actor.id} is ${actor.role}. ${verdict.reason}`, `Ask a ${role} (${holdersOf(role).join(", ") || "none in the directory"}) to approve it`, {
+        requiredRole: role,
+        actorRole: actor.role,
+        holders: holdersOf(role),
+        refusedBy: "approval_guard",
+        guard: verdict,
+        currentStatus: l.state.status,
+      });
+    }
+  }
   requireHuman(actor, `${decision === "approve" ? "Approving" : "Rejecting"} ${target.id}`, [role]);
 
   // An approval never overrides a refusal: say so instead of recording a pointless approval.
@@ -498,7 +584,9 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
     execute: async () => ({ status: "failed", detail: "not executed" }),
     undo: async () => ({ status: "failed", detail: "not executed" }),
   };
-  if (existing) {
+  // An in_progress reservation whose lease expired (its executor presumed dead) is not answered as a replay: it goes
+  // through the gate and state checks below, and executeOnce takes the key over atomically (lease recovery).
+  if (existing && !(existing.state === "in_progress" && existing.leaseExpired)) {
     const r = await executeOnce(idem, noopCmd, null, actor, { ...eventCtx(l.nowMs), incidentId: id });
     const events = r.ok ? r.value.events : r.error.events;
     for (const e of events) Object.assign(e.payload, { idempotencyKey: key });
@@ -564,7 +652,8 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
   // 5. state preconditions
   const pre: [LifecycleCommand, Actor][] = [];
   if (action.level === "escalate") {
-    assertStatus(l.state, ["PLANNING", "EXECUTING", "VERIFYING"], `run ${action.id} (escalate)`);
+    // A human may also hand over while an approval is pending (the core refuses that for agents).
+    assertStatus(l.state, ["PLANNING", "EXECUTING", "VERIFYING", ...(actor.kind === "human" ? ["AWAITING_APPROVAL"] : [])], `run ${action.id} (escalate)`);
   } else if (gate0.mode === "autonomous") {
     assertStatus(l.state, ["PLANNING", "EXECUTING"], `execute ${action.id}`);
     if (l.state.status === "PLANNING") pre.push([{ kind: "execute_auto", actionId: action.id }, actor]);
@@ -603,7 +692,9 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
       return { status: "applied", detail: `restored ${restored.map((x) => `${x.field}=${x.restored}`).join(", ")}` };
     },
   };
-  const result = await executeOnce(new PgIdempotencyStore(ctx.sql, id), cmd, null, actor, { ...eventCtx(l.nowMs), incidentId: id });
+  // The Git-PR saga (PR → CI → sync) can take minutes: hold its reservation longer before presuming it dead.
+  const store = new PgIdempotencyStore(ctx.sql, id, action.channel === "git_pr" ? { leaseMs: 180_000 } : {});
+  const result = await executeOnce(store, cmd, null, actor, { ...eventCtx(l.nowMs), incidentId: id });
   if (!result.ok) {
     for (const e of result.error.events) Object.assign(e.payload, { idempotencyKey: key });
     const row = await ctx.incidents.append(id, result.error.events);
@@ -643,7 +734,7 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
       s = fold(id, [...s.events, ...r.value]);
     }
     const executed = events.find((e) => e.type === "action_executed");
-    if (executed) Object.assign(executed.payload, { idempotencyKey: key, detail: outcome.detail, channel: action.channel, planId: plan.id, level: action.level, prNumber: pr?.number ?? null, saga: saga?.log ?? null });
+    if (executed) Object.assign(executed.payload, { idempotencyKey: key, detail: outcome.detail, channel: action.channel, planId: plan.id, level: action.level, prNumber: pr?.number ?? null, saga: saga?.log ?? null, leaseRecovered: (result.value.events[0]?.payload as Record<string, unknown> | undefined)?.leaseRecovered ?? null });
     const outbox: AppendOptions["outbox"] =
       ciDelayMs > 0 && pr && outcome.status === "applied"
         ? [{ topic: "saga_step", aggregateId: id, dedupeKey: `saga:${scopedKey}`, payload: { kind: "git_pr.continue", incidentId: id, runId: l.row.runId, prNumber: pr.number, actionId: action.id, idempotencyKey: scopedKey, controller: a.gitops?.controller ?? null }, delayMs: ciDelayMs }]
@@ -654,6 +745,7 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
         status: 201,
         body: {
           replayed: false,
+          leaseRecovered: result.value.leaseRecovered === true,
           outcome,
           actionId: action.id,
           planId: plan.id,

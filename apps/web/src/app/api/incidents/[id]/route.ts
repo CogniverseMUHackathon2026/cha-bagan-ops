@@ -15,7 +15,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   });
 }
 
-/** PATCH /api/incidents/{id} { severity, reason, actor } | { status: "NEEDS_REVIEW", reason, actor } */
+/** PATCH /api/incidents/{id} { severity, reason, actor } | { status: "NEEDS_REVIEW" | "ESCALATED" | "PLANNING" (resume) | "ATTRIBUTING" (reopen), reason, actor } */
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   return respond(async () => {
     const { id } = await params;
