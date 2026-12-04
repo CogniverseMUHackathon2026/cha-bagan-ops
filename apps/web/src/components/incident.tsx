@@ -1,15 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import {
   Ban,
   Check,
+  CircleCheck,
   CircleDashed,
+  CircleX,
   Clock,
   FileText,
   GitBranch,
   Hand,
+  Loader2,
   Network,
   RotateCcw,
   ShieldAlert,
@@ -267,11 +271,14 @@ export function PlanPanel({
   gates,
   autonomy,
   scenario,
+  incidentId = null,
 }: {
   actions: ProposedAction[];
   gates: { actionId: string; decision: GateDecision }[];
   autonomy: string;
   scenario: string;
+  /** The incident the API opened for this replay; the buttons act on it. */
+  incidentId?: string | null;
 }) {
   const [sel, setSel] = useState(actions[0]?.id ?? null);
   const [confirm, setConfirm] = useState(false);
@@ -389,7 +396,7 @@ export function PlanPanel({
         </div>
       )}
 
-      {confirm && action && gate && <ConfirmDialog action={action} gate={gate} onClose={() => setConfirm(false)} />}
+      {confirm && action && gate && <ConfirmDialog action={action} gate={gate} onClose={() => setConfirm(false)} incidentId={incidentId} all={actions} scenario={scenario} />}
     </div>
   );
 }
@@ -434,7 +441,202 @@ function Verdict({ gate }: { gate: GateDecision }) {
   );
 }
 
-function ConfirmDialog({ action, gate, onClose }: { action: ProposedAction; gate: GateDecision; onClose: () => void }) {
+/* ---------------------------------------------------------------- */
+/* Live run against the incident API: approve → execute → verify → close */
+/* ---------------------------------------------------------------- */
+const DEMO_HUMAN: Record<string, string> = {
+  "platform-engineer": "platform-demo",
+  "service-owner": "owner-demo",
+  "sre-on-call": "sre-demo",
+  "engineering-manager": "manager-demo",
+};
+
+type StepState = "idle" | "run" | "ok" | "fail" | "skip";
+interface FlowStep {
+  key: string;
+  label: string;
+  state: StepState;
+  detail?: string;
+}
+
+async function post(path: string, body: Record<string, unknown>) {
+  const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const json = await r.json().catch(() => null);
+  return { status: r.status, ok: r.ok, json };
+}
+
+type ApiAction = ProposedAction & { id: string };
+interface ApiGate {
+  actionId: string;
+  approverRole: string;
+  decision: GateDecision;
+  exemptFromGate?: boolean;
+}
+
+/** Find the API plan's action matching the one shown on the page (ids differ: match by ladder level and channel, then position). */
+function matchAction(api: ApiAction[], local: ProposedAction, localAll: ProposedAction[]): ApiAction | undefined {
+  const same = (a: ProposedAction) => a.level === local.level && a.channel === local.channel;
+  const nth = localAll.filter(same).indexOf(local);
+  return api.filter(same)[Math.max(0, nth)] ?? api.find((a) => a.title === local.title);
+}
+
+function useIncidentFlow(incidentId: string | null, action: ProposedAction, all: ProposedAction[], mode: "run" | "escalate", scenario: string) {
+  const router = useRouter();
+  const [steps, setSteps] = useState<FlowStep[]>(() =>
+    mode === "escalate"
+      ? [{ key: "escalate", label: "Hand the incident to a human", state: "idle" }]
+      : [
+          { key: "approve", label: "Record approval for these exact arguments", state: "idle" },
+          { key: "execute", label: "Execute once (idempotency key)", state: "idle" },
+          { key: "verify", label: "Verify: cause removed and symptom resolved", state: "idle" },
+        ],
+  );
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<null | { ok: boolean; message: string; canClose: boolean; canReplay?: boolean }>(null);
+  const [status, setStatus] = useState<string | null>(null);
+
+  // Read the incident's lifecycle status as the dialog opens: a resolved incident cannot run actions again.
+  useEffect(() => {
+    if (!incidentId) return;
+    let live = true;
+    fetch(`/api/incidents/${incidentId}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (!live) return;
+        const st = d?.incident?.status ?? null;
+        setStatus(st);
+        if (st === "RESOLVED" || st === "CLOSED")
+          setDone({ ok: true, message: `${incidentId} is already resolved: its recovery was verified and closed. Replay the scenario to open a fresh incident.`, canClose: false, canReplay: true });
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [incidentId]);
+
+  const replay = async () => {
+    setBusy(true);
+    const r = await post("/api/incidents", { scenario_id: scenario, actor: "sre-demo" });
+    setBusy(false);
+    if (!r.ok) return setDone({ ok: false, message: `${r.status} ${r.json?.error}: ${r.json?.message}`, canClose: false });
+    setDone({ ok: true, message: `Opened ${r.json?.incident?.id ?? "a new incident"} from a fresh replay. Reloading the page with its evidence…`, canClose: false });
+    router.refresh();
+  };
+  const set = (key: string, state: StepState, detail?: string) => setSteps((s) => s.map((x) => (x.key === key ? { ...x, state, detail } : x)));
+  const fail = (key: string, r: { status: number; json: { error?: string; message?: string } | null }) => {
+    const msg = `${r.status} ${r.json?.error ?? ""} · ${r.json?.message ?? "request failed"}`;
+    set(key, "fail", msg);
+    setDone({ ok: false, message: msg, canClose: false });
+  };
+
+  const start = async () => {
+    if (!incidentId) return;
+    setBusy(true);
+    setDone(null);
+    try {
+      const det = await fetch(`/api/incidents/${incidentId}`).then((r) => r.json());
+      const apiActions: ApiAction[] = det?.plan?.actions ?? [];
+      const target = matchAction(apiActions, action, all);
+      if (!target) {
+        setDone({ ok: false, message: `${incidentId} has no matching action in its current plan (status ${det?.incident?.status ?? "unknown"}).`, canClose: false });
+        return;
+      }
+      const g: ApiGate | undefined = (det.plan.gates as ApiGate[]).find((x) => x.actionId === target.id);
+      const human = DEMO_HUMAN[g?.approverRole ?? "sre-on-call"] ?? "sre-demo";
+
+      if (mode === "escalate") {
+        set("escalate", "run");
+        const r = await post(`/api/incidents/${incidentId}/approvals`, { decision: "escalate", action_id: target.id, actor: human, reason: "escalated from the console" });
+        if (!r.ok) return fail("escalate", r);
+        setStatus(r.json?.incident?.status ?? null);
+        set("escalate", "ok", `status ${r.json?.incident?.status ?? "ESCALATED"} · owner ${human}`);
+        setDone({ ok: true, message: "A human now owns this incident. The agent stays read-only.", canClose: false });
+        return;
+      }
+
+      if (g?.decision.outcome === "requires_approval") {
+        set("approve", "run");
+        const r = await post(`/api/incidents/${incidentId}/approvals`, { decision: "approve", action_id: target.id, actor: human, role: g.approverRole });
+        if (!r.ok) return fail("approve", r);
+        setStatus(r.json?.incident?.status ?? null);
+        set("approve", "ok", `${human} (${g.approverRole}) · digest ${String(r.json?.approval?.argsDigest ?? "").slice(0, 12)}`);
+      } else set("approve", "skip", g?.decision.outcome === "execute" ? "not needed at this autonomy level" : undefined);
+
+      set("execute", "run");
+      const ex = await post(`/api/incidents/${incidentId}/actions`, {
+        plan_id: det.plan.id,
+        action_id: target.id,
+        actor: "auto-agent",
+        idempotency_key: `console-${incidentId}-${target.id}`,
+      });
+      if (!ex.ok) return fail("execute", ex);
+      setStatus(ex.json?.incident?.status ?? null);
+      const saga = (ex.json?.saga?.log ?? []) as { step: string; ok: boolean }[];
+      set(
+        "execute",
+        "ok",
+        `${ex.json?.replayed ? "replayed original outcome" : ex.json?.outcome?.status ?? "applied"}${saga.length ? " · " + saga.map((s) => s.step.replace(/_/g, " ")).join(" → ") : ""}`,
+      );
+
+      set("verify", "run");
+      const v = await post(`/api/incidents/${incidentId}/verification`, { actor: "auto-agent" });
+      if (!v.ok) return fail("verify", v);
+      setStatus(v.json?.incident?.status ?? null);
+      const vr = v.json?.verification;
+      const recovered = !!vr?.recovered;
+      set("verify", recovered ? "ok" : "fail", `cause removed: ${vr?.causeRemoved ? "yes" : "no"} · symptom resolved: ${vr?.symptomResolved ? "yes" : "no"}`);
+      setDone({
+        ok: recovered,
+        message: recovered ? "Recovery verified. A human can now close the incident." : vr?.reason ?? "Not recovered yet: the incident goes back to planning.",
+        canClose: recovered,
+      });
+    } catch (e) {
+      setDone({ ok: false, message: `Network error: ${(e as Error).message}`, canClose: false });
+    } finally {
+      setBusy(false);
+      router.refresh();
+    }
+  };
+
+  const close = async () => {
+    if (!incidentId) return;
+    setBusy(true);
+    const r = await post(`/api/incidents/${incidentId}/closure`, { actor: "sre-demo", recovery: `${action.title} applied and verified from the console` });
+    setBusy(false);
+    if (r.ok) setStatus("RESOLVED");
+    setDone(r.ok ? { ok: true, message: `${incidentId} resolved. Budget consumed is recorded in the audit log.`, canClose: false } : { ok: false, message: `${r.status} ${r.json?.error}: ${r.json?.message}`, canClose: false });
+    router.refresh();
+  };
+
+  return { steps, busy, done, start, close, replay, status };
+}
+
+function StepIcon({ s }: { s: StepState }) {
+  if (s === "run") return <Loader2 size={14} className="animate-spin text-accent" />;
+  if (s === "ok") return <CircleCheck size={15} className="text-accent" />;
+  if (s === "fail") return <CircleX size={15} className="text-crit" />;
+  if (s === "skip") return <CircleDashed size={15} className="text-ink-4" />;
+  return <span className="block h-[13px] w-[13px] rounded-full border border-line-strong" />;
+}
+
+function ConfirmDialog({
+  action,
+  gate,
+  onClose,
+  incidentId,
+  all,
+  scenario,
+}: {
+  action: ProposedAction;
+  gate: GateDecision;
+  onClose: () => void;
+  incidentId: string | null;
+  all: ProposedAction[];
+  scenario: string;
+}) {
+  const mode = gate.outcome === "refused" ? "escalate" : "run";
+  const flow = useIncidentFlow(incidentId, action, all, mode, scenario);
+  const started = flow.steps.some((s) => s.state !== "idle") || !!flow.done;
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-[rgb(6_20_14/0.4)] backdrop-blur-[3px]" onMouseDown={onClose}>
       <div className="rise w-[520px] rounded-2xl bg-surface shadow-float" onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
@@ -449,18 +651,67 @@ function ConfirmDialog({ action, gate, onClose }: { action: ProposedAction; gate
               </div>
             ))}
           </div>
-          <p className="mt-3 text-[12px] leading-relaxed text-ink-3">
-            Your approval covers exactly these arguments. If anything changes, the safety chain asks again. Every decision is written to the audit
-            log with your name.
-          </p>
+          {!started ? (
+            <p className="mt-3 text-[12px] leading-relaxed text-ink-3">
+              Your approval covers exactly these arguments. If anything changes, the safety chain asks again. The server re-runs every guard
+              before acting, and every decision is written to the audit log with your name.
+            </p>
+          ) : (
+            <ol className="mt-4 flex flex-col gap-2.5" aria-live="polite">
+              {flow.steps.map((s) => (
+                <li key={s.key} className="flex gap-2.5">
+                  <span className="mt-[2px] grid w-4 flex-none place-items-center">
+                    <StepIcon s={s.state} />
+                  </span>
+                  <div className="min-w-0">
+                    <div className={`text-[12.5px] font-medium ${s.state === "skip" ? "text-ink-4" : "text-ink"}`}>{s.label}</div>
+                    {s.detail && <div className="mono mt-0.5 text-[11px] leading-snug text-ink-3 [overflow-wrap:anywhere]">{s.detail}</div>}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+          {flow.done && (
+            <div
+              className={`mt-4 rounded-xl px-3.5 py-3 text-[12.5px] leading-snug ring-1 [overflow-wrap:anywhere] ${
+                flow.done.ok ? "bg-accent-soft text-accent-ink ring-accent/30" : "bg-crit-soft text-crit-ink ring-crit/30"
+              }`}
+            >
+              {flow.done.message}
+            </div>
+          )}
+          {!incidentId && (
+            <div className="mt-4 rounded-xl bg-surface-2 px-3.5 py-3 text-[12.5px] text-ink-2 ring-1 ring-line">
+              This replay did not open an incident (the users&apos; error budget is not burning), so there is nothing to act on.
+            </div>
+          )}
         </div>
-        <div className="mt-5 flex justify-end gap-2 border-t border-line px-6 py-4">
-          <button className="btn btn-ghost" onClick={onClose}>
-            Cancel
+        <div className="mt-5 flex items-center justify-end gap-2 border-t border-line px-6 py-4">
+          {incidentId && (
+            <span className="mono mr-auto text-[11px] text-ink-4">
+              {incidentId}
+              {flow.status && ` · ${flow.status.toLowerCase().replace(/_/g, " ")}`}
+            </span>
+          )}
+          <button className="btn btn-ghost" onClick={onClose} disabled={flow.busy}>
+            {flow.done ? "Done" : "Cancel"}
           </button>
-          <button className="btn btn-primary" onClick={onClose}>
-            {gate.outcome === "requires_approval" ? "Approve and run" : gate.outcome === "execute" ? "Run" : "Escalate"}
-          </button>
+          {flow.done?.canReplay ? (
+            <button className="btn btn-primary" onClick={flow.replay} disabled={flow.busy}>
+              {flow.busy && <Loader2 size={14} className="animate-spin" />} Replay as a fresh incident
+            </button>
+          ) : flow.done?.canClose ? (
+            <button className="btn btn-primary" onClick={flow.close} disabled={flow.busy}>
+              <CircleCheck size={15} /> Close incident
+            </button>
+          ) : (
+            !flow.done && (
+              <button className="btn btn-primary" onClick={flow.start} disabled={flow.busy || !incidentId}>
+                {flow.busy && <Loader2 size={14} className="animate-spin" />}
+                {gate.outcome === "requires_approval" ? "Approve and run" : gate.outcome === "execute" ? "Run" : "Escalate"}
+              </button>
+            )
+          )}
         </div>
       </div>
     </div>

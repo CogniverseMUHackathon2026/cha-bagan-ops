@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   Activity,
   ArrowRight,
@@ -49,16 +49,20 @@ function useScenario() {
 }
 
 /* ---------------- theme ---------------- */
+// The theme lives on <html data-theme> (set before paint by the layout script); subscribe to it directly.
+const subscribeTheme = (cb: () => void) => {
+  const mo = new MutationObserver(cb);
+  mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  return () => mo.disconnect();
+};
+const readTheme = () => (document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+
 export function ThemeToggle() {
-  const [theme, setTheme] = useState<"light" | "dark" | null>(null);
-  useEffect(() => {
-    setTheme((document.documentElement.dataset.theme as "light" | "dark") ?? "light");
-  }, []);
+  const theme = useSyncExternalStore(subscribeTheme, readTheme, () => null);
   const flip = () => {
     const next = theme === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = next;
     localStorage.setItem("theme", next);
-    setTheme(next);
   };
   return (
     <button className="btn btn-ghost !h-8 !w-8 !p-0" onClick={flip} aria-label="Toggle colour theme" title="Toggle theme">
@@ -68,9 +72,34 @@ export function ThemeToggle() {
 }
 
 /* ---------------- sidebar ---------------- */
+/** Open incidents: the newest incident of each scenario that is not resolved yet (older replays are history). */
+function useOpenIncidents(path: string) {
+  const [n, setN] = useState<number | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetch("/api/incidents")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!live || !d) return;
+        const newest = new Map<string, { number: number; status: string }>();
+        for (const i of (d.incidents ?? []) as { scenarioId: string; number: number; status: string }[]) {
+          const cur = newest.get(i.scenarioId);
+          if (!cur || i.number > cur.number) newest.set(i.scenarioId, i);
+        }
+        setN([...newest.values()].filter((i) => i.status !== "RESOLVED").length);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [path]);
+  return n;
+}
+
 export function Sidebar() {
   const path = usePathname();
   const s = useScenario();
+  const open = useOpenIncidents(path);
   return (
     <aside className="sticky top-0 flex h-dvh w-[232px] flex-none flex-col border-r border-line bg-canvas/70 px-3 pb-3 pt-4 backdrop-blur">
       <Link href={`/?s=${s}`} className="flex items-center gap-2.5 rounded-lg px-2 py-1">
@@ -104,8 +133,10 @@ export function Sidebar() {
             >
               <n.icon size={16} strokeWidth={2} className="opacity-80" />
               {n.label}
-              {n.label === "Incidents" && (
-                <span className="ml-auto rounded-full bg-crit px-1.5 text-[10.5px] font-semibold leading-[17px] text-white">1</span>
+              {n.label === "Incidents" && !!open && (
+                <span className="ml-auto rounded-full bg-crit px-1.5 text-[10.5px] font-semibold leading-[17px] text-white" aria-label={`${open} open incidents`}>
+                  {open}
+                </span>
               )}
             </Link>
           );

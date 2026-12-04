@@ -711,7 +711,7 @@ export async function recordVerification(ctx: IncidentCtx, id: string, body: Bod
   let nowMs = l.nowMs;
   if (!snapshots) {
     observation = "simulated";
-    const sim = (l.analysis.run.context ?? {}) as Record<string, any>;
+    const sim = (l.analysis.run.context ?? {}) as { simulation?: { rollback_restores_service?: boolean }; remediation?: { cause_removed?: boolean } };
     const persists = sim.simulation?.rollback_restores_service === false || sim.remediation?.cause_removed === true;
     const rate = causeRemoved && !persists ? a.baselineErrorRate : a.health.edge.measured.errorRate;
     snapshots = [];

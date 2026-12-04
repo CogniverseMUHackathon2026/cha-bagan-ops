@@ -8,11 +8,10 @@ import { burn, int, pctSmart } from "@/lib/format";
 /* ---------------------------------------------------------------- */
 export function ExclusionWaterfall({ e }: { e: SloEvaluation }) {
   const total = e.raw.total || 1;
-  let remaining = e.raw.total;
-  const steps = e.exclusions.map((x) => {
-    const start = remaining;
-    remaining -= x.removed;
-    return { ...x, start, end: remaining };
+  // Each rule starts where the previous one ended: running total of what is still counted.
+  const steps = e.exclusions.map((x, i) => {
+    const start = e.raw.total - e.exclusions.slice(0, i).reduce((sum, p) => sum + p.removed, 0);
+    return { ...x, start, end: start - x.removed };
   });
   const w = (n: number) => `${Math.max(0, (n / total) * 100)}%`;
 

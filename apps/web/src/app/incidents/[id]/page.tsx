@@ -6,6 +6,8 @@ import { EvidenceTabs, PlanPanel } from "@/components/incident";
 import { burn, hhmmss, initials, int, minutes, pct, pctSmart, who } from "@/lib/format";
 import { getCtx } from "@/server/context";
 import { buildRunView, type RunView } from "@/server/view";
+import { getIncidentCtx } from "@/server/incidents/context";
+import { ensureIncidentForRun } from "@/server/incidents/service";
 
 type Params = Promise<{ id: string }>;
 type Search = Promise<{ autonomy?: string }>;
@@ -42,22 +44,45 @@ async function Incident({ params, searchParams }: { params: Params; searchParams
         </Link>
       </div>
     );
-  return <IncidentBody v={view} />;
+  // Open (or reuse) the API incident for this replay so the plan buttons act on real, audited state.
+  let live: Live = null;
+  try {
+    const ensured = await ensureIncidentForRun(await getIncidentCtx(), view.run.id);
+    live = ensured.incident ? { id: ensured.incident.id, status: ensured.incident.status } : null;
+  } catch {
+    live = null;
+  }
+  return <IncidentBody v={view} live={live} />;
 }
 
 /* ---------------------------------------------------------------- */
 
 const STAGES = ["Detected", "Attributed", "Planned", "Awaiting approval", "Executing", "Verifying", "Resolved"] as const;
 
-function IncidentBody({ v }: { v: RunView }) {
+type Live = { id: string; status: string } | null;
+/** Lifecycle status from the incident API → stepper position (PLANNING keeps the analysis-derived stage). */
+const STATUS_STAGE: Record<string, number> = { DETECTED: 0, ATTRIBUTING: 0, ATTRIBUTED: 1, NEEDS_REVIEW: 1, AWAITING_APPROVAL: 3, EXECUTING: 4, VERIFYING: 5, RESOLVED: 6, ESCALATED: 3 };
+
+function IncidentBody({ v, live }: { v: RunView; live: Live }) {
+  const incidentId = live?.id ?? null;
   const e = v.health.edge;
   const att = v.attribution;
   const cause = att.cause;
   const ce = cause?.changeEvent.kind === "revision" ? cause.changeEvent : null;
   const mech = att.mechanism;
   const firstGate = v.gates[0]?.decision;
-  const stage =
+  const derived =
     att.status === "NEEDS_REVIEW" ? 1 : !v.plan ? 1 : firstGate?.outcome === "requires_approval" ? 3 : firstGate?.outcome === "execute" ? 4 : 2;
+  const stage = live && live.status !== "PLANNING" && live.status in STATUS_STAGE ? STATUS_STAGE[live.status] : derived;
+  const step = live?.status === "RESOLVED" ? STAGES.length : stage;
+  const statusPill =
+    live?.status === "RESOLVED"
+      ? { tone: "pill-ok", text: "resolved" }
+      : live?.status === "ESCALATED"
+        ? { tone: "pill-warn", text: "escalated to a human" }
+        : att.status === "NEEDS_REVIEW"
+          ? { tone: "pill-warn", text: "needs human review" }
+          : { tone: "pill-info", text: STAGES[stage].toLowerCase() };
   const why: Record<string, string> = {};
   for (const r of [...att.evidence.metrics, ...att.evidence.logs, ...att.evidence.spans]) why[r.id] = r.why;
   const sevTone = v.severity.severity === "SEV-1" ? "pill-crit" : v.severity.severity === "SEV-2" ? "pill-warn" : "pill-mute";
@@ -75,10 +100,15 @@ function IncidentBody({ v }: { v: RunView }) {
             </Link>
             <ChevronRight size={13} />
             <span className="mono font-semibold text-ink-2">INC-{v.run.scenarioId}</span>
+            {incidentId && (
+              <span className="mono ml-1 rounded-md bg-surface px-1.5 py-0.5 text-[11px] text-ink-3 ring-1 ring-line" title="Incident record in the API (event-sourced)">
+                {incidentId}
+              </span>
+            )}
           </nav>
           <div className="rise mt-4 flex items-center gap-2">
             <span className={`pill ${sevTone}`}>{v.severity.severity}</span>
-            <span className="pill pill-info">{STAGES[stage].toLowerCase()}</span>
+            <span className={`pill ${statusPill.tone}`}>{statusPill.text}</span>
             <span className="text-[12.5px] text-ink-3">
               Detected {hhmmss(v.run.evaluationMs)} +06:00 · replay of “{v.run.title}”
             </span>
@@ -86,7 +116,7 @@ function IncidentBody({ v }: { v: RunView }) {
           <h1 className="display rise mt-3 max-w-[900px] text-[34px] text-ink [animation-delay:60ms]">
             {att.kind === "attributed" && cause ? (
               <>
-                {caller} is failing because {cause.objectKind}/{cause.objectName} changed.{" "}
+                {caller} {live?.status === "RESOLVED" ? "was" : "is"} failing because {cause.objectKind}/{cause.objectName} changed.{" "}
                 <span className="muted">
                   {cause.field.split(".").pop()} went from {cause.previousValue} to {cause.currentValue}
                   {ce ? ` in ${ce.commitSha}` : ""}.
@@ -108,13 +138,13 @@ function IncidentBody({ v }: { v: RunView }) {
             )}
           </h1>
 
-          {/* lifecycle */}
+          {/* lifecycle (all complete once the API has resolved the incident) */}
           <ol className="rise mt-7 grid grid-cols-7 gap-1.5 [animation-delay:120ms]" aria-label="Incident lifecycle">
             {STAGES.map((s, i) => (
               <li key={s} className="min-w-0">
-                <div className={`h-1 rounded-full ${i < stage ? "bg-accent" : i === stage ? "bg-warn" : "bg-line-strong/70"}`} />
-                <div className={`mt-2 flex items-center gap-1.5 text-[12px] ${i === stage ? "font-semibold text-ink" : i < stage ? "text-ink-2" : "text-ink-4"}`}>
-                  {i < stage ? <CircleCheck size={13} className="text-accent" /> : i === stage ? <span className="dot dot-live text-warn" /> : null}
+                <div className={`h-1 rounded-full ${i < step ? "bg-accent" : i === step ? "bg-warn" : "bg-line-strong/70"}`} />
+                <div className={`mt-2 flex items-center gap-1.5 text-[12px] ${i === step ? "font-semibold text-ink" : i < step ? "text-ink-2" : "text-ink-4"}`}>
+                  {i < step ? <CircleCheck size={13} className="text-accent" /> : i === step ? <span className="dot dot-live text-warn" /> : null}
                   <span className="truncate">{s}</span>
                 </div>
               </li>
@@ -356,7 +386,7 @@ function IncidentBody({ v }: { v: RunView }) {
                 <div className="mt-1 text-[14px] font-semibold tracking-[-0.01em] text-ink">Least invasive first. Never restart the victim.</div>
               </div>
               {v.plan && v.plan.actions.length ? (
-                <PlanPanel actions={v.plan.actions} gates={v.gates} autonomy={v.autonomy} scenario={v.run.scenarioId} />
+                <PlanPanel actions={v.plan.actions} gates={v.gates} autonomy={v.autonomy} scenario={v.run.scenarioId} incidentId={incidentId} />
               ) : (
                 <div className="px-5 py-6 text-[13px] leading-relaxed text-ink-3">
                   No plan yet: the cause is not established. A human reviews the evidence gaps first.

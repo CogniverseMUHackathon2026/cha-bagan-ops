@@ -22,6 +22,9 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   transpilePackages: ["@ops/core", "@ops/adapters"],
   serverExternalPackages: ["postgres"],
+  // Every page reads request data inside its own <Suspense>; only segments that export `instant` are validated
+  // (the implicit check misreports the client shell around the layout as dropping the page).
+  experimental: { instantInsights: { validationLevel: "manual-warning" } },
   turbopack: {
     rules: {
       "*.css": {
