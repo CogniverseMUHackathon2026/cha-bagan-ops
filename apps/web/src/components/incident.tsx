@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import {
   Ban,
   Check,
@@ -23,6 +24,7 @@ import {
 import type { GateDecision, LogLine, MetricSample, ProposedAction, TraceSpan } from "@ops/core";
 import { hhmmss, int } from "@/lib/format";
 import { CONSOLE_HUMAN, LEVELS, updateSettings, useSettingsBroadcast, type Level } from "./settings-client";
+import { ActorField, apiError, PlanActionCheckpoints, ReasonField, type LiveAction, type LiveIncident } from "./incident-checkpoints";
 
 /* ================================================================ */
 /* Evidence tabs                                                     */
@@ -443,6 +445,7 @@ export function PlanPanel({
   scenario,
   incidentId = null,
   liveStatus = null,
+  livePlan = null,
 }: {
   actions: ProposedAction[];
   gates: { actionId: string; decision: GateDecision }[];
@@ -457,6 +460,8 @@ export function PlanPanel({
   incidentId?: string | null;
   /** Lifecycle status from the incident API: a resolved or escalated incident no longer invites running an action. */
   liveStatus?: string | null;
+  /** The incident API's current plan (its own action ids, and arguments a human may have edited). */
+  livePlan?: LiveIncident["plan"];
 }) {
   const router = useRouter();
   const [sel, setSel] = useState(actions[0]?.id ?? null);
@@ -467,6 +472,13 @@ export function PlanPanel({
   const inFlight = liveStatus === "EXECUTING" || liveStatus === "VERIFYING" ? liveStatus : null;
   const action = actions.find((a) => a.id === sel) ?? null;
   const gate = gates.find((g) => g.actionId === sel)?.decision ?? null;
+  // The API's action for each shown action (ids differ; a human edit lives only in the API plan).
+  const liveOf = (a: ProposedAction): LiveAction | null => (livePlan ? (matchAction(livePlan.actions, a, actions) ?? null) : null);
+  const liveAction = action ? liveOf(action) : null;
+  const editedArgs = (a: ProposedAction, la: LiveAction | null) =>
+    la ? Object.keys(la.args).filter((k) => String(la.args[k]) !== String((a.args as Record<string, unknown>)[k])) : [];
+  const shownArgs: Record<string, unknown> = liveAction?.args ?? action?.args ?? {};
+  const edited = action ? editedArgs(action, liveAction) : [];
   // Another tab (or the sidebar's kill switch in another tab) changed the setting: re-gate from the server.
   const refresh = useCallback(() => router.refresh(), [router]);
   useSettingsBroadcast(refresh);
@@ -505,6 +517,15 @@ export function PlanPanel({
                     </span>
                   ))}
                 </span>
+                {(() => {
+                  const la = liveOf(a);
+                  const ed = editedArgs(a, la);
+                  return la && ed.length > 0 ? (
+                    <span className="mono mt-1 inline-flex items-center gap-1 rounded-md bg-info-soft px-1.5 py-[1px] text-[10.5px] font-semibold text-info-ink" title="A human edited this action's arguments (a new plan version)">
+                      edited · {ed.map((k) => `${k} ${String((a.args as Record<string, unknown>)[k])} → ${String(la.args[k])}`).join(", ")}
+                    </span>
+                  ) : null;
+                })()}
               </span>
               {g && <GateBadge g={g} />}
             </button>
@@ -581,11 +602,13 @@ export function PlanPanel({
 
           {showArgs && (
             <div id="plan-args" className="mono mt-3 overflow-hidden rounded-xl bg-surface-2 p-3 text-[11.5px] leading-relaxed text-ink-2 ring-1 ring-line [overflow-wrap:anywhere]">
-              {Object.entries(action.args).map(([k, v]) => (
+              {Object.entries(shownArgs).map(([k, v]) => (
                 <div key={k}>
                   <span className="text-ink-3">{k}:</span> <span className="font-semibold text-ink">{String(v)}</span>
+                  {edited.includes(k) && <span className="ml-1.5 font-sans text-[10.5px] font-semibold text-info-ink">edited</span>}
                 </div>
               ))}
+              {liveAction && <div className="mt-1 font-sans text-[10.5px] text-ink-4">{liveAction.id} in {livePlan?.id}</div>}
             </div>
           )}
 
@@ -628,6 +651,12 @@ export function PlanPanel({
               {showArgs ? "Hide arguments" : "Arguments"}
             </button>
           </div>
+          {!escalated && !resolved && <PlanActionCheckpoints incidentId={incidentId} status={liveStatus} action={liveAction} />}
+          {edited.length > 0 && !resolved && (
+            <div className="mt-2 text-[11.5px] leading-snug text-ink-3">
+              The safety chain above was drawn for the proposed arguments; the server re-runs every guard on the edited ones before anything is approved or run.
+            </div>
+          )}
         </div>
       )}
 
@@ -641,6 +670,7 @@ export function PlanPanel({
           all={actions}
           scenario={scenario}
           liveStatus={liveStatus}
+          args={shownArgs}
         />
       )}
     </div>
@@ -720,8 +750,8 @@ interface ApiGate {
 }
 
 /** Find the API plan's action matching the one shown on the page (ids differ: match by ladder level and channel, then position). */
-function matchAction(api: ApiAction[], local: ProposedAction, localAll: ProposedAction[]): ApiAction | undefined {
-  const same = (a: ProposedAction) => a.level === local.level && a.channel === local.channel;
+function matchAction<T extends { level: string; channel: string; title: string }>(api: T[], local: ProposedAction, localAll: ProposedAction[]): T | undefined {
+  const same = (a: { level: string; channel: string }) => a.level === local.level && a.channel === local.channel;
   const nth = localAll.filter(same).indexOf(local);
   return api.filter(same)[Math.max(0, nth)] ?? api.find((a) => a.title === local.title);
 }
@@ -781,27 +811,37 @@ function useIncidentFlow(
     };
   }, [incidentId]);
 
+  const errLine = (r: { status: number; json: unknown }) => {
+    const e = apiError({ ...r, ok: false });
+    return `${e.head} · ${e.message}${e.detail ? ` — ${e.detail}` : ""}`;
+  };
   const replay = async () => {
     setBusy(true);
     const r = await post("/api/incidents", { scenario_id: scenario, actor: "sre-demo" });
     setBusy(false);
-    if (!r.ok) return setDone({ ok: false, message: `${r.status} ${r.json?.error}: ${r.json?.message}`, canClose: false });
+    if (!r.ok) return setDone({ ok: false, message: errLine(r), canClose: false });
     setDone({ ok: true, message: `Opened ${r.json?.incident?.id ?? "a new incident"} from a fresh replay. Reloading the page with its evidence…`, canClose: false });
     router.refresh();
   };
   const set = (key: string, state: StepState, detail?: string) => setSteps((s) => s.map((x) => (x.key === key ? { ...x, state, detail } : x)));
-  const fail = (key: string, r: { status: number; json: { error?: string; message?: string } | null }) => {
-    const msg = `${r.status} ${r.json?.error ?? ""} · ${r.json?.message ?? "request failed"}`;
+  const fail = (key: string, r: { status: number; json: unknown }) => {
+    const msg = errLine(r);
     set(key, "fail", msg);
     setDone({ ok: false, message: msg, canClose: false });
   };
 
-  const start = async () => {
+  /** The human (directory id, role from the directory) and their reason travel with every call of the flow. */
+  const start = async ({ actor, reason }: { actor: string; reason: string }) => {
     if (!incidentId) return;
     setBusy(true);
     setDone(null);
     try {
-      const det = await fetch(`/api/incidents/${incidentId}`).then((r) => r.json());
+      const dr = await fetch(`/api/incidents/${incidentId}`, { cache: "no-store" });
+      const det = await dr.json().catch(() => null);
+      if (!dr.ok) {
+        setDone({ ok: false, message: errLine({ status: dr.status, json: det }), canClose: false });
+        return;
+      }
       const st: string | null = det?.incident?.status ?? null;
       if (st) setStatus(st);
 
@@ -833,29 +873,24 @@ function useIncidentFlow(
         return;
       }
       const g: ApiGate | undefined = ((det.plan?.gates ?? []) as ApiGate[]).find((x) => x.actionId === target.id);
-      const human = DEMO_HUMAN[g?.approverRole ?? "sre-on-call"] ?? "sre-demo";
 
       if (mode === "escalate") {
         set("escalate", "run");
-        const r = await post(`/api/incidents/${incidentId}/approvals`, {
-          decision: "escalate",
-          action_id: target.id,
-          actor: human,
-          reason: st === "EXECUTING" ? `escalated from the console: ${target.id} was approved but its execution did not finish` : "escalated from the console",
-        });
+        const r = await post(`/api/incidents/${incidentId}/approvals`, { decision: "escalate", action_id: target.id, actor, reason });
         if (!r.ok) return fail("escalate", r);
         setStatus(r.json?.incident?.status ?? null);
-        set("escalate", "ok", `status ${r.json?.incident?.status ?? "ESCALATED"} · owner ${human}`);
+        set("escalate", "ok", `status ${r.json?.incident?.status ?? "ESCALATED"} · owner ${actor}`);
         setDone({ ok: true, message: "A human now owns this incident. The agent stays read-only.", canClose: false });
         return;
       }
 
       if (g?.decision.outcome === "requires_approval") {
         set("approve", "run");
-        const r = await post(`/api/incidents/${incidentId}/approvals`, { decision: "approve", action_id: target.id, actor: human, role: g.approverRole });
+        // No "role": the server takes it from the directory and the approval guard checks it against the gate.
+        const r = await post(`/api/incidents/${incidentId}/approvals`, { decision: "approve", action_id: target.id, actor, reason });
         if (!r.ok) return fail("approve", r);
         setStatus(r.json?.incident?.status ?? null);
-        set("approve", "ok", `${human} (${g.approverRole}) · digest ${String(r.json?.approval?.argsDigest ?? "").slice(0, 12)}`);
+        set("approve", "ok", `${actor} (${r.json?.approval?.role ?? g.approverRole}) · digest ${String(r.json?.approval?.argsDigest ?? "").slice(0, 12)}`);
       } else set("approve", "skip", g?.decision.outcome === "execute" ? "not needed at this autonomy level" : undefined);
 
       set("execute", "run");
@@ -894,13 +929,14 @@ function useIncidentFlow(
     }
   };
 
-  const close = async () => {
+  /** Closure takes the human's note as `recovery` (the endpoint has no separate reason field). */
+  const close = async ({ actor, reason }: { actor: string; reason: string }) => {
     if (!incidentId) return;
     setBusy(true);
-    const r = await post(`/api/incidents/${incidentId}/closure`, { actor: "sre-demo", recovery: `${action.title} applied and verified from the console` });
+    const r = await post(`/api/incidents/${incidentId}/closure`, { actor, recovery: reason });
     setBusy(false);
     if (r.ok) setStatus("RESOLVED");
-    setDone(r.ok ? { ok: true, message: `${incidentId} resolved. Budget consumed is recorded in the audit log.`, canClose: false } : { ok: false, message: `${r.status} ${r.json?.error}: ${r.json?.message}`, canClose: false });
+    setDone(r.ok ? { ok: true, message: `${incidentId} resolved by ${actor}. Budget consumed is recorded in the audit log.`, canClose: false } : { ok: false, message: errLine(r), canClose: true });
     router.refresh();
   };
 
@@ -915,6 +951,14 @@ function StepIcon({ s }: { s: StepState }) {
   return <span className="block h-[13px] w-[13px] rounded-full border border-line-strong" />;
 }
 
+/** Default reason per step: the human may edit it, never send it empty. */
+const DEFAULT_REASON: Record<FlowMode | "approve", string> = {
+  approve: "Approved from the console after reviewing the safety chain",
+  run: "Run from the console after reviewing the safety chain",
+  escalate: "Escalated from the console: a human takes ownership",
+  verify: "Recovery check requested from the console",
+};
+
 function ConfirmDialog({
   action,
   gate,
@@ -924,6 +968,7 @@ function ConfirmDialog({
   all,
   scenario,
   liveStatus = null,
+  args,
 }: {
   action: ProposedAction;
   gate: GateDecision;
@@ -933,34 +978,68 @@ function ConfirmDialog({
   all: ProposedAction[];
   scenario: string;
   liveStatus?: string | null;
+  /** The arguments that will be approved: the API plan's (a human may have edited them). */
+  args?: Record<string, unknown>;
 }) {
   // A refused gate can only be escalated, whatever button opened the dialog.
   const mode: FlowMode = asked === "run" && gate.outcome === "refused" ? "escalate" : asked;
   const flow = useIncidentFlow(incidentId, action, all, mode, scenario, liveStatus);
-  const eyebrow =
-    mode === "escalate" ? "Escalation" : mode === "verify" ? "Verification" : gate.outcome === "requires_approval" ? "Approval" : "Run action";
-  const primary = mode === "escalate" ? "Escalate" : mode === "verify" ? "Check recovery" : gate.outcome === "requires_approval" ? "Approve and run" : "Run";
+  const approving = mode === "run" && gate.outcome === "requires_approval";
+  const eyebrow = mode === "escalate" ? "Escalation" : mode === "verify" ? "Verification" : approving ? "Approval" : "Run action";
+  const primary = mode === "escalate" ? "Escalate" : mode === "verify" ? "Check recovery" : approving ? "Approve and run" : "Run";
+  // Who signs: the approver role the gate names (approve), the on-call SRE otherwise. Directory ids only.
+  const needs = approving ? (gate.approverRole ?? "sre-on-call") : null;
+  const [actor, setActor] = useState(DEMO_HUMAN[needs ?? "sre-on-call"] ?? "sre-demo");
+  const [reason, setReason] = useState(
+    mode === "escalate" && liveStatus === "EXECUTING"
+      ? `Escalated from the console: ${action.title} was approved but its execution did not finish`
+      : DEFAULT_REASON[approving ? "approve" : mode],
+  );
+  const [closeReason, setCloseReason] = useState(`${action.title}: applied and verified from the console; cause removed and the user-visible symptom cleared`);
+  // A human signs approvals and escalations; verification and an autonomous run are the platform's own steps.
+  const humanStep = approving || mode === "escalate";
+  const [touched, setTouched] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const { busy } = flow;
-  // Modal behaviour: focus lands inside, Esc cancels (not while a request is in flight), focus returns on close.
+  // Modal behaviour: focus lands inside, Esc cancels (not while a request is in flight), Tab stays inside, focus returns on close.
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
-    box.current?.querySelector<HTMLButtonElement>("[data-autofocus]")?.focus();
+    box.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
     return () => before?.focus();
   }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !busy) onClose();
+      if (e.key === "Tab" && box.current) {
+        const items = [...box.current.querySelectorAll<HTMLElement>("button:not([disabled]), textarea:not([disabled]), select:not([disabled]), input:not([disabled])")];
+        if (!items.length) return;
+        const edge = e.shiftKey ? items[0] : items[items.length - 1];
+        if (document.activeElement === edge) {
+          e.preventDefault();
+          (e.shiftKey ? items[items.length - 1] : items[0]).focus();
+        }
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [busy, onClose]);
   const started = flow.steps.some((s) => s.state !== "idle") || !!flow.done;
-  return (
+  const shownArgs = args ?? (action.args as Record<string, unknown>);
+  const go = () => {
+    setTouched(true);
+    if (humanStep && !reason.trim()) return;
+    void flow.start({ actor, reason: reason.trim() });
+  };
+  const doClose = () => {
+    setTouched(true);
+    if (!closeReason.trim()) return;
+    void flow.close({ actor, reason: closeReason.trim() });
+  };
+  return createPortal(
     <div className="fixed inset-0 z-50 grid place-items-center bg-[rgb(6_20_14/0.4)] backdrop-blur-[3px]" onMouseDown={() => !flow.busy && onClose()}>
       <div
         ref={box}
-        className="rise w-[520px] rounded-2xl bg-surface shadow-float"
+        className="rise max-h-[calc(100vh-48px)] w-[520px] overflow-y-auto rounded-2xl bg-surface shadow-float"
         onMouseDown={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -973,20 +1052,35 @@ function ConfirmDialog({
           </h3>
           <p className="mt-2 text-[13px] leading-relaxed text-ink-2">{action.description}</p>
           <div className="mono mt-4 overflow-hidden rounded-xl bg-surface-2 p-3.5 text-[11.5px] leading-relaxed text-ink-2 ring-1 ring-line">
-            {Object.entries(action.args).map(([k, v]) => (
+            {Object.entries(shownArgs).map(([k, v]) => (
               <div key={k}>
                 <span className="text-ink-3">{k}:</span> <span className="font-semibold text-ink">{String(v)}</span>
               </div>
             ))}
           </div>
           {!started ? (
-            <p className="mt-3 text-[12px] leading-relaxed text-ink-3">
-              {mode === "escalate"
-                ? `A named human takes ownership${liveStatus ? ` of this ${liveStatus.toLowerCase().replace(/_/g, " ")} incident` : ""}; the agent goes read-only and nothing more runs automatically. The hand-over is written to the audit log.`
-                : mode === "verify"
-                  ? "Re-reads the live config and the user-visible error rate: was the cause removed, and did the symptom clear? Nothing is changed."
-                  : "Your approval covers exactly these arguments. If anything changes, the safety chain asks again. The server re-runs every guard before acting, and every decision is written to the audit log with your name."}
-            </p>
+            <>
+              <p className="mt-3 text-[12px] leading-relaxed text-ink-3">
+                {mode === "escalate"
+                  ? `A named human takes ownership${liveStatus ? ` of this ${liveStatus.toLowerCase().replace(/_/g, " ")} incident` : ""}; the agent goes read-only and nothing more runs automatically. The hand-over is written to the audit log.`
+                  : mode === "verify"
+                    ? "Re-reads the live config and the user-visible error rate: was the cause removed, and did the symptom clear? Nothing is changed."
+                    : "Your approval covers exactly these arguments. If anything changes, the safety chain asks again. The server re-runs every guard before acting, and every decision is written to the audit log with your name."}
+              </p>
+              {incidentId && humanStep && (
+                <div className="mt-4 flex flex-col gap-3.5">
+                  <ReasonField
+                    value={reason}
+                    onChange={setReason}
+                    autoFocus
+                    disabled={busy}
+                    invalid={touched && !reason.trim()}
+                    hint={touched && !reason.trim() ? <span className="text-crit-ink">A reason is required for every human checkpoint.</span> : undefined}
+                  />
+                  <ActorField value={actor} onChange={setActor} needs={needs} disabled={busy} />
+                </div>
+              )}
+            </>
           ) : (
             <ol className="mt-4 flex flex-col gap-2.5" aria-live="polite">
               {flow.steps.map((s) => (
@@ -1007,8 +1101,22 @@ function ConfirmDialog({
               className={`mt-4 rounded-xl px-3.5 py-3 text-[12.5px] leading-snug ring-1 [overflow-wrap:anywhere] ${
                 flow.done.ok ? "bg-accent-soft text-accent-ink ring-accent/30" : "bg-crit-soft text-crit-ink ring-crit/30"
               }`}
+              role={flow.done.ok ? "status" : "alert"}
             >
               {flow.done.message}
+            </div>
+          )}
+          {flow.done?.canClose && (
+            <div className="mt-4 flex flex-col gap-3.5">
+              <ReasonField
+                label="Recovery note"
+                value={closeReason}
+                onChange={setCloseReason}
+                disabled={busy}
+                invalid={touched && !closeReason.trim()}
+                hint={touched && !closeReason.trim() ? <span className="text-crit-ink">A reason is required to close.</span> : undefined}
+              />
+              <ActorField value={actor} onChange={setActor} disabled={busy} />
             </div>
           )}
           {!incidentId && (
@@ -1024,7 +1132,7 @@ function ConfirmDialog({
               {flow.status && ` · ${flow.status.toLowerCase().replace(/_/g, " ")}`}
             </span>
           )}
-          <button className="btn btn-ghost" onClick={onClose} disabled={flow.busy} data-autofocus>
+          <button className="btn btn-ghost" onClick={onClose} disabled={flow.busy} data-autofocus={started || !incidentId || !humanStep ? "" : undefined}>
             {flow.done ? "Done" : "Cancel"}
           </button>
           {flow.done?.canReplay ? (
@@ -1032,12 +1140,12 @@ function ConfirmDialog({
               {flow.busy && <Loader2 size={14} className="animate-spin" />} Replay as a fresh incident
             </button>
           ) : flow.done?.canClose ? (
-            <button className="btn btn-primary" onClick={flow.close} disabled={flow.busy}>
-              <CircleCheck size={15} /> Close incident
+            <button className="btn btn-primary" onClick={doClose} disabled={flow.busy}>
+              {flow.busy ? <Loader2 size={14} className="animate-spin" /> : <CircleCheck size={15} />} Close incident
             </button>
           ) : (
             !flow.done && (
-              <button className="btn btn-primary" onClick={flow.start} disabled={flow.busy || !incidentId}>
+              <button className="btn btn-primary" onClick={go} disabled={flow.busy || !incidentId}>
                 {flow.busy && <Loader2 size={14} className="animate-spin" />}
                 {primary}
               </button>
@@ -1045,6 +1153,7 @@ function ConfirmDialog({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -1,13 +1,17 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { io } from "next/cache";
 import { AlertTriangle, ChevronRight, CircleCheck, CircleSlash, GitMerge, GitPullRequestArrow, RefreshCw, User, XCircle } from "lucide-react";
-import type { AutonomyLevel } from "@ops/core";
+import { allowedCommands, type AutonomyLevel } from "@ops/core";
 import { EvidenceTabs, PlanPanel } from "@/components/incident";
+import { AgentCard, type ReasoningInfo } from "@/components/incident-agent";
+import { CauseMenu, IncidentHeaderMenu, type LiveIncident } from "@/components/incident-checkpoints";
 import { burn, hhmmss, initials, int, minutes, pct, pctSmart, who } from "@/lib/format";
 import { getCtx } from "@/server/context";
 import { buildRunView, type RunView } from "@/server/view";
 import { getIncidentCtx } from "@/server/incidents/context";
-import { ensureIncidentForRun } from "@/server/incidents/service";
+import { ensureIncidentForRun, gateView, loadIncident } from "@/server/incidents/service";
+import { reasoningStatus } from "@/server/incidents/agent";
 
 type Params = Promise<{ id: string }>;
 
@@ -34,6 +38,7 @@ async function serverAutonomy(): Promise<Autonomy> {
 
 async function Incident({ params }: { params: Params }) {
   const id = (await params).id.toUpperCase().replace(/^INC-/, "");
+  await io(); // the analysis and the incident clock read the wall time: render per request
   const settings = await serverAutonomy();
   let view: RunView | null = null;
   let failure: string | null = null;
@@ -59,19 +64,68 @@ async function Incident({ params }: { params: Params }) {
   // Open (or reuse) the API incident for this replay so the plan buttons act on real, audited state.
   let live: Live = null;
   try {
-    const ensured = await ensureIncidentForRun(await getIncidentCtx(), view.run.id);
-    live = ensured.incident ? { id: ensured.incident.id, status: ensured.incident.status } : null;
+    const ictx = await getIncidentCtx();
+    const ensured = await ensureIncidentForRun(ictx, view.run.id);
+    live = ensured.incident ? await liveIncident(ictx, ensured.incident.id) : null;
   } catch {
     live = null;
   }
-  return <IncidentBody v={view} live={live} settings={settings} />;
+  return <IncidentBody v={view} live={live} settings={settings} reasoning={reasoningInfo()} />;
+}
+
+/** What the human checkpoints act on: the API incident's own status, cause, severity and current plan (its action ids). */
+async function liveIncident(ctx: Awaited<ReturnType<typeof getIncidentCtx>>, id: string): Promise<LiveIncident> {
+  const l = await loadIncident(ctx, id);
+  const s = l.state;
+  const c = s.processing.attribution?.cause;
+  const by = s.decisions.attributionConfirmedBy;
+  return {
+    id,
+    status: s.status,
+    severity: l.row.severity ?? s.severity ?? null,
+    severityReason: l.row.severityReason ?? s.severityReason ?? null,
+    cause: c
+      ? { objectKind: c.objectKind, objectName: c.objectName, field: c.field, previousValue: c.previousValue, currentValue: c.currentValue, changeEvent: c.changeEvent }
+      : null,
+    causeRuledOut: s.processing.attribution?.ruledOut ?? [],
+    causeEvidence: s.processing.attribution?.evidence ?? [],
+    confirmedBy: by ? { id: by.id, role: by.role } : null,
+    allowedCommands: allowedCommands(s.status),
+    plan: l.plan
+      ? {
+          id: l.plan.id,
+          actions: l.plan.actions.map((a) => {
+            const g = gateView(l, a);
+            return {
+              id: a.id,
+              level: a.level,
+              channel: a.channel,
+              title: a.title,
+              args: a.args as Record<string, string | number | boolean>,
+              approverRole: g.approverRole,
+              gateOutcome: g.decision.outcome,
+            };
+          }),
+        }
+      : null,
+    pendingActionId: s.processing.pendingApproval?.actionId ?? null,
+  };
+}
+
+function reasoningInfo(): ReasoningInfo {
+  try {
+    const r = reasoningStatus();
+    return { adapter: r.adapter, requested: r.requested, model: r.model, degradedReason: r.degradedReason, breaker: r.breaker };
+  } catch (e) {
+    return { adapter: "unknown", requested: "unknown", model: null, degradedReason: e instanceof Error ? e.message : "reasoning status unavailable", breaker: "n/a" };
+  }
 }
 
 /* ---------------------------------------------------------------- */
 
 const STAGES = ["Detected", "Attributed", "Planned", "Awaiting approval", "Executing", "Verifying", "Resolved"] as const;
 
-type Live = { id: string; status: string } | null;
+type Live = LiveIncident | null;
 /** Lifecycle status from the incident API → stepper position. PLANNING means a plan exists and nothing is approved yet. */
 const STATUS_STAGE: Record<string, number> = {
   DETECTED: 0,
@@ -97,7 +151,7 @@ const STATUS_TEXT: Record<string, string> = {
   VERIFYING: "verifying recovery",
 };
 
-function IncidentBody({ v, live, settings }: { v: RunView; live: Live; settings: Autonomy }) {
+function IncidentBody({ v, live, settings, reasoning }: { v: RunView; live: Live; settings: Autonomy; reasoning: ReasoningInfo }) {
   const incidentId = live?.id ?? null;
   const e = v.health.edge;
   const att = v.attribution;
@@ -121,7 +175,10 @@ function IncidentBody({ v, live, settings }: { v: RunView; live: Live; settings:
           : { tone: "pill-info", text: (live && STATUS_TEXT[live.status]) ?? STAGES[stage].toLowerCase() };
   const why: Record<string, string> = {};
   for (const r of [...att.evidence.metrics, ...att.evidence.logs, ...att.evidence.spans]) why[r.id] = r.why;
-  const sevTone = v.severity.severity === "SEV-1" ? "pill-crit" : v.severity.severity === "SEV-2" ? "pill-warn" : "pill-mute";
+  // The incident's severity (a human may have changed it), else the assessment.
+  const severity = live?.severity ?? v.severity.severity;
+  const sevChanged = !!live?.severity && live.severity !== v.severity.severity;
+  const sevTone = severity === "SEV-1" ? "pill-crit" : severity === "SEV-2" ? "pill-warn" : "pill-mute";
   const caller = mech?.caller ?? "payments-api";
 
   return (
@@ -143,11 +200,19 @@ function IncidentBody({ v, live, settings }: { v: RunView; live: Live; settings:
             )}
           </nav>
           <div className="rise mt-4 flex items-center gap-2">
-            <span className={`pill ${sevTone}`}>{v.severity.severity}</span>
+            <span className={`pill ${sevTone}`} title={sevChanged ? `Changed by a human (assessed ${v.severity.severity}): ${live?.severityReason ?? ""}` : undefined}>
+              {severity}
+              {sevChanged && <span className="font-normal opacity-75">· set by a human</span>}
+            </span>
             <span className={`pill ${statusPill.tone}`}>{statusPill.text}</span>
             <span className="text-[12.5px] text-ink-3">
               Detected {hhmmss(v.run.evaluationMs)} +06:00 · replay of “{v.run.title}”
             </span>
+            {live && (
+              <div className="ml-auto">
+                <IncidentHeaderMenu live={live} />
+              </div>
+            )}
           </div>
           <h1 className="display rise mt-3 max-w-[900px] text-[34px] text-ink [animation-delay:60ms]">
             {att.kind === "attributed" && cause ? (
@@ -210,17 +275,24 @@ function IncidentBody({ v, live, settings }: { v: RunView; live: Live; settings:
                     Cause ·{" "}
                     {live?.status === "RESOLVED"
                       ? "attributed, fix verified"
-                      : att.status === "ATTRIBUTED"
-                        ? "attributed, awaiting human confirmation"
-                        : att.status.toLowerCase().replace(/_/g, " ")}
+                      : live?.status === "NEEDS_REVIEW"
+                        ? "sent back for human review"
+                        : live?.confirmedBy
+                          ? `confirmed by ${live.confirmedBy.id}`
+                          : att.status === "ATTRIBUTED"
+                            ? "attributed, awaiting human confirmation"
+                            : att.status.toLowerCase().replace(/_/g, " ")}
                   </div>
                   <div className="card-title mt-1">The change that did it</div>
                 </div>
-                {ce && (
-                  <span className="mono flex items-center gap-1.5 rounded-lg bg-surface-3 px-2 py-1 text-[12px] font-semibold text-ink-2">
-                    <GitMerge size={13} /> {ce.commitSha}
-                  </span>
-                )}
+                <div className="flex flex-none items-center gap-2">
+                  {ce && (
+                    <span className="mono flex items-center gap-1.5 rounded-lg bg-surface-3 px-2 py-1 text-[12px] font-semibold text-ink-2">
+                      <GitMerge size={13} /> {ce.commitSha}
+                    </span>
+                  )}
+                  {live && <CauseMenu live={live} />}
+                </div>
               </div>
               {ce && (
                 <div className="mt-3 flex items-center gap-3 px-5">
@@ -276,6 +348,9 @@ function IncidentBody({ v, live, settings }: { v: RunView; live: Live; settings:
               )}
             </section>
           )}
+
+          {/* the bounded AI agent: a second opinion a human may adopt */}
+          {live && <AgentCard live={live} reasoning={reasoning} platformLabel="attribution engine" />}
 
           {/* mechanism */}
           {mech && (
@@ -456,6 +531,7 @@ function IncidentBody({ v, live, settings }: { v: RunView; live: Live; settings:
                   scenario={v.run.scenarioId}
                   incidentId={incidentId}
                   liveStatus={live?.status ?? null}
+                  livePlan={live?.plan ?? null}
                 />
               ) : (
                 <div className="px-5 py-6 text-[13px] leading-relaxed text-ink-3">
