@@ -90,7 +90,7 @@ function summarize(e: AuditEvent): string {
     }
     case "action_executed": {
       const saga = Array.isArray(p.saga) ? (p.saga as { step?: string; detail?: string }[]) : [];
-      const pr = saga.find((x) => x.step === "open_revert_pr");
+      const pr = saga.find((x) => x.step === "open_revert_pr" || x.step === "open_pr");
       return pr?.detail ? s(pr.detail) : `${s(p.actionId)} executed${saga.length ? ` · ${saga.map((x) => s(x.step).replace(/_/g, " ")).join(" → ")}` : ""}`;
     }
   }

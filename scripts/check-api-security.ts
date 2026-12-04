@@ -227,9 +227,11 @@ async function i4PlanEdits(created: string[]) {
   const ids = { git: X.git.id as string, esc: X.esc?.id as string };
   const edit = (args: Record<string, unknown>, actionId = ids.git) => call("POST", `/api/incidents/${X.id}/plans`, { actor: "sre-demo", reason: "check-api-security edit", edits: [{ action_id: actionId, args }] });
   // The valid edit first (while the fresh incident is surely PLANNING); the refused ones below never reach the state check.
-  const good = await edit({ to: 150 });
+  const notRestore = await edit({ to: 150 });
+  check("A revert edited to a value it would not restore (to: 150) → 422 INVALID_ARGUMENT", notRestore.status === 422 && notRestore.json?.error === "INVALID_ARGUMENT", brief(notRestore));
+  const good = await edit({ to: 200 });
   const act = good.json?.plan?.actions?.find((a: any) => a.channel === "git_pr");
-  check("A valid edit (to: 150) → 201, stored as the plan's own type (\"150\")", good.status === 201 && act?.args?.to === "150", `${brief(good)} to=${JSON.stringify(act?.args?.to)}`);
+  check("A valid edit (to: 200, the restore value) → 201, stored as the plan's own type (\"200\")", good.status === 201 && act?.args?.to === "200", `${brief(good)} to=${JSON.stringify(act?.args?.to)}`);
   // Edits address the current plan version (actions are renumbered per version).
   if (act) ids.git = act.id;
   ids.esc = good.json?.plan?.actions?.find((a: any) => a.level === "escalate")?.id ?? ids.esc;
@@ -244,7 +246,7 @@ async function i4PlanEdits(created: string[]) {
   check("maxConnections to 0 → 422 (must be ≥ 1)", zero.status === 422 && zero.json?.error === "INVALID_ARGUMENT", brief(zero));
   const escTo = await edit({ to: "root" }, ids.esc);
   check("Escalate target outside the platform roles → 422", escTo.status === 422 && escTo.json?.error === "INVALID_ARGUMENT", brief(escTo));
-  const outsider = await call("POST", `/api/incidents/${X.id}/plans`, { actor: "mallory@evil.example", edits: [{ action_id: ids.git, args: { to: "150" } }] });
+  const outsider = await call("POST", `/api/incidents/${X.id}/plans`, { actor: "mallory@evil.example", edits: [{ action_id: ids.git, args: { to: "200" } }] });
   check("Unknown id cannot edit a plan (403)", outsider.status === 403, brief(outsider));
 }
 

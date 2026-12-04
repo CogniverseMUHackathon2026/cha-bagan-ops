@@ -88,8 +88,8 @@ async function main() {
   const liveAction = plan?.actions?.find((a: any) => a.channel === "live_cluster");
   check("GET /api/incidents/{id}: plan with a Git revert first, never a restart of payments-api", !!gitAction && plan.actions[0].id === gitAction.id && !plan.actions.some((a: any) => /restart/i.test(a.title)), plan?.actions?.map((a: any) => `${a.id}:${a.level}/${a.channel}`).join(", "));
   const gitGate = plan?.gates?.find((g: any) => g.actionId === gitAction?.id);
-  check("Gate trace per action at L2: Git revert held for a platform-engineer",
-    gitGate?.decision?.outcome === "requires_approval" && gitGate.approverRole === "platform-engineer" && gitGate.decision.trace.length === 8,
+  check("Gate trace per action at L2: Git revert held for a platform-engineer (8 guards + silent-regression prediction)",
+    gitGate?.decision?.outcome === "requires_approval" && gitGate.approverRole === "platform-engineer" && gitGate.decision.trace.length === 9 && gitGate.decision.trace.some((t: any) => t.guardId === "silent_regression"),
     gitGate?.decision?.trace?.map((t: any) => `${t.guardId}:${t.outcome}`).join(" → "));
   check("Evidence: at least one metric series and one trace span",
     d0.json?.evidence?.metrics?.length > 0 && d0.json?.evidence?.spans?.length > 0,
