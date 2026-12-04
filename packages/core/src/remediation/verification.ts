@@ -2,6 +2,7 @@
 // indicator to stay at target for a hold period. Also: loop detection, so a failed fix escalates.
 
 import type { ConfigRevision, MetricSample } from "../types";
+import { routeNameFor } from "../config";
 import { LADDER, actionDigest, type ProposedAction } from "./types";
 
 export interface IndicatorSnapshot {
@@ -237,6 +238,10 @@ export interface PostRemediationInput {
   /** Saturation the upstream reports after the fix (e.g. a full worker queue). */
   saturation: string[];
   upstream: string | null;
+  /** The service calling the upstream (the symptom service), used to name the route when retryRoute is unknown. */
+  caller?: string | null;
+  /** Route naming template from the platform config (EdgeConfig.routeTemplate). */
+  routeTemplate?: string;
   /** The route whose retry policy feeds the storm (from platform facts), if known. */
   retryRoute?: string | null;
   /** The plan that was just executed, and the attempt history, for loop detection. */
@@ -282,7 +287,7 @@ export function verifyAfterRemediation(input: PostRemediationInput): PostRemedia
     explanation.push(
       `Metastable failure: the trigger is gone but the overload sustains itself — ${amplified ? `${input.retry.retryAttempts.toLocaleString("en-US")} retry attempts, ${input.retry.attemptsPerFailedRequest?.toFixed(1)} attempts per failed request, load ×${input.retry.loadAmplification.toFixed(2)}` : "no retry amplification measured"}${input.saturation.length ? `; ${input.saturation.join("; ")}` : ""}.`,
     );
-    const route = input.retryRoute ?? (input.upstream ? `payments-to-${input.upstream.replace(/-service$/, "")}` : "upstream-route");
+    const route = input.retryRoute ?? (input.upstream ? routeNameFor(input.caller ?? "caller", input.upstream, input.routeTemplate) : "upstream-route");
     const level = "circuit_break" as const;
     const action: ProposedAction = {
       id: "held-load-shedding",

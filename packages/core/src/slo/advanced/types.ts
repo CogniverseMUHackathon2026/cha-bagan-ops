@@ -1,7 +1,7 @@
 // R8 record shapes: 1-minute counters over 72 h, translated at the adapter boundary (anti-corruption layer)
 // into these core types. Times are epoch milliseconds; a sample at minute m covers [m, m+1).
 
-import type { BurnTier, PlatformConfig } from "../../config";
+import { edgeOf, type BurnTier, type PlatformConfig } from "../../config";
 
 /** One scrape of a Prometheus-style CUMULATIVE counter pair at the edge, per route. */
 export interface EdgeCounterSample {
@@ -79,7 +79,8 @@ export const ADVANCED_SLO_DEFAULTS: Omit<AdvancedSloConfig, "service" | "objecti
     totalMetric: "http_requests_total",
     errorMetric: "http_requests_errors_total",
     latencyBucketMetric: "http_request_duration_ms_bucket",
-    selector: { reporter: "gateway-edge", service: "payments-api" },
+    /** Empty: filled from the platform edge (edgeOf) unless config.r8.export.selector sets it. */
+    selector: {},
   },
 };
 
@@ -98,7 +99,7 @@ export type AdvancedSloOverrides = Partial<Omit<AdvancedSloConfig, "latency" | "
  */
 export function advancedSloConfigFrom(
   config: PlatformConfig & { r8?: AdvancedSloOverrides },
-  service = "payments-api",
+  service: string = edgeOf(config).service,
   overrides: AdvancedSloOverrides = {},
 ): AdvancedSloConfig {
   const policy = { ...config.slo.defaults, ...(config.slo.perService[service] ?? {}) };
@@ -118,6 +119,6 @@ export function advancedSloConfigFrom(
     lowTrafficGuard: pick("lowTrafficGuard"),
     noData: pick("noData"),
     onset: pick("onset"),
-    export: { ...pick("export"), selector: { ...ADVANCED_SLO_DEFAULTS.export.selector, service, ...(fromFile.export?.selector ?? {}), ...(overrides.export?.selector ?? {}) } },
+    export: { ...pick("export"), selector: { reporter: edgeOf(config).gateway, ...ADVANCED_SLO_DEFAULTS.export.selector, service, ...(fromFile.export?.selector ?? {}), ...(overrides.export?.selector ?? {}) } },
   };
 }

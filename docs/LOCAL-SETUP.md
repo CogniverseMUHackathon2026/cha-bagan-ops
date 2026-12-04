@@ -76,16 +76,41 @@ Open these in order — each sidebar item shows its requirement number:
 
 Switch scenarios with **Replay** (top right). Read `docs/build-guide.pdf` for the why behind each page, and `docs/demo-script.md` for the 10-minute demo.
 
-## 7. Check everything works (optional)
+## 7. Optional: the live mesh (a real system to break)
+
+`demo-mesh` is a small payments system that really runs on your laptop. You break its code or config and the platform sees it live. See `demo-mesh/README.md` for what to break.
+
+Before you start:
+
+- **Node 24.** The mesh needs Node 24 (`node --version`).
+- **Ports 7100–7104 must be free.** The five services listen there.
+- `pnpm dev` must be running (step 5).
+
+In a **third terminal**:
+
+```bash
+pnpm mesh
+```
+
+It prints the services and their ports, then one status line every 30 s. Healthy looks like this, with **`errors 0.00%`**:
+
+```
+04:37:39 LIVE 20.0 rps · errors 0.00% (1 min) · p50 98 ms · pods ok · last change: none · RUN-LIVE-… · no incident
+```
+
+Open **http://localhost:3000/?s=LIVE** (and `/incidents/LIVE`). The page refreshes itself. Stop the mesh with Ctrl+C.
+
+## 8. Check everything works (optional)
 
 ```bash
 pnpm typecheck     # no errors expected
 pnpm check         # 7 scenario checks
 pnpm test          # ~900 tests
 pnpm check:api     # needs pnpm dev running; writes test incidents to your DB
+pnpm check:live    # needs pnpm dev and pnpm mesh; breaks the mesh, approves, checks the real revert
 ```
 
-## 8. Optional: Grafana dashboards (R7, R13)
+## 9. Optional: Grafana dashboards (R7, R13)
 
 ```bash
 pnpm infra:up
@@ -101,6 +126,8 @@ Grafana: http://localhost:3300 · Prometheus: http://localhost:9090. Needs about
 | Page says "We couldn't load this replay" | Run `pnpm fixtures` and `pnpm fixtures:advanced`, then reload |
 | "… is not a function" after pulling new code | Stop `pnpm dev` (Ctrl+C) and start it again |
 | Port 3000 already in use | Close the other `pnpm dev` window, or restart your PC |
+| `pnpm mesh` says a port 7100–7104 is in use | Another `pnpm mesh` is still running. Close it (Ctrl+C), or restart your PC |
+| `/?s=LIVE` shows nothing | Is `pnpm mesh` running? The first snapshot arrives about 30 s after it starts |
 | Weird build errors | Clear `NODE_ENV` (step 5), then `pnpm dev` again |
 | Want a clean database | `pnpm db:down`, then `docker volume rm cha-bagan-ops_pgdata`, then `pnpm db:up` |
 

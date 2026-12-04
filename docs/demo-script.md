@@ -27,6 +27,7 @@ Run each step and tick it off. Use Git Bash on Windows. If your shell sets `NODE
 | 8 | Pre-warm every page (section 3) | Each page loads in about 1 s; `/reliability?tab=review` takes up to 9 s the first time |
 | 9 | Open the browser tabs in order (section 3) | 1280-wide window, light theme, zoom 100% |
 | 10 | `curl -s localhost:3000/api/readyz` once more | `"status":"ok"` with a real key; `"degraded"` with `reasoning: GEMINI_API_KEY is not set` without one. Either is fine; know which one you have. |
+| 11 | Only for the live segment: Terminal 4, `pnpm mesh` (Node 24, ports 7100–7104 free). Start it at least 2 minutes before the demo. `git status demo-mesh/` must be clean. | One status line every 30 s with `errors 0.00%` and `no incident`. http://localhost:3000/?s=LIVE shows the feed. |
 
 Optional checks, the night before or at T-30: `pnpm check` and `pnpm test` read only fixtures and the test database. `pnpm check:api`, `pnpm check:api-security` and `pnpm check:replay` drive the running server: they open many incidents, replay scenarios and change settings. Run them **before** the reset, never after it and never during the demo. They should leave the settings at L2 with the kill switch off; confirm with step 7 anyway. `check:api` also refuses a live patch on scenario G, so `SelfHealReverted` can be firing in Prometheus for up to 10 minutes afterwards.
 
@@ -74,6 +75,7 @@ The dev server compiles each page on its first visit. Open these once before the
 13. http://localhost:3000/?s=D and http://localhost:3000/?s=E (optional)
 14. http://localhost:3300/d/cha-bagan-ops (Grafana, anonymous viewer, "Last 30 minutes")
 15. http://localhost:9090/alerts (Prometheus)
+16. Live segment only: http://localhost:3000/?s=LIVE and http://localhost:3000/incidents/LIVE, plus `demo-mesh/mesh/destinationrules/ledger-service.json` open in the editor
 
 Terminal 3 (Presenter D) has the idempotency replay command and the live telemetry replay command ready to paste (both in the 3:15 segment of section 4).
 
@@ -245,6 +247,23 @@ If time is short, show only the R8 tab and the Retry storm tab.
 
 > "Every decision you saw lives in a pure TypeScript core with no framework or SDK imports, and an architecture test fails the build if that changes. The safety chain, the lifecycle and the guardrails are code, not prompts. Autonomy and the kill switch are real, audited server settings that only named humans change. `pnpm check` runs every scenario A–R and passes; the vitest suite has over 800 tests. Five ADRs and a C4 diagram are in `docs/`. What we did not finish is listed honestly in `docs/requirements-map.md`."
 
+### Live segment (optional, ~3 min) · Presenter D (terminal and editor), Presenter B (console) · tab 16
+
+Use it if the judges ask "does it work on a real system?", or in place of the 7:45 Reliability beat. It needs `pnpm mesh` running (pre-flight step 11). The mesh terminal and the editor must be on screen.
+
+1. **Show it healthy (15 s).** Tab `/?s=LIVE`: the feed is live, errors near 0. Point at the mesh terminal: "Five real Node services, real traffic, about 20 requests a second."
+   > "Everything you saw so far was recorded data. This is a real system. We break it now, in front of you."
+2. **Break it (15 s).** In the editor, `demo-mesh/mesh/destinationrules/ledger-service.json`: set `maxConnections` to `1` and `http1MaxPendingRequests` to `0`. Save. Nothing restarts; the sidecars pick it up within a second.
+3. **Watch it fail (30–45 s).** Within about 30 s the mesh terminal's status line shows errors climbing and `last change: DestinationRule/ledger-service http1MaxPendingRequests 1024→0 (uncommitted, …)`, then `NEW INC-NNN`. Tab `/?s=LIVE`: the error rate is up. Keep talking while you wait.
+   > "Same as scenario A: the sidecar refuses calls to ledger, `503 UO`. And the change was not committed, so it was seen as a `kubectl apply`, by me."
+4. **The incident (30 s).** Tab `/incidents/LIVE` (refresh if it does not update on its own): the cause names `DestinationRule/ledger-service`, the field, old → new, and who changed it. The plan proposes the revert, held by the human-recency guard (you changed it a minute ago).
+5. **Approve and execute (30 s).** **Approve as platform-engineer**, **Acting as** `platform-demo`, keep the reason, **Approve and run**. Within about 3 s the mesh terminal prints a cyan line: `platform remediation LRM-…: reverted … for INC-NNN, approved by platform-demo`.
+6. **Show the real file (15 s).** Switch to the editor: `maxConnections` and `http1MaxPendingRequests` are back.
+   > "The platform never touched the file. It recorded an order; the mesh pulled it, like a GitOps agent, and reverted the file. The revert is recorded as the platform's own change."
+7. **Recovery, verify, close (30–60 s).** The next status lines show errors dropping back to `0.00%`. On `/incidents/LIVE`, **Verify** measures recovery from the snapshots published after the fix. If it is not measured yet, wait for the next snapshot (30 s) and verify again. Then **Close incident**.
+
+Afterwards, if `git status demo-mesh/` still lists the file, run `git checkout -- demo-mesh/` before the next run-through. This needs demo-mesh to be committed; commit it once before rehearsing.
+
 ---
 
 ## 5. Section 13 coverage
@@ -285,6 +304,9 @@ If time is short, show only the R8 tab and the Retry storm tab.
 | `SLOPageBurn` is not firing yet | It needs about 85 s after the replay starts. Show Grafana's burn panel first, then the alerts page. Rerun the replay with a new `--run` name if it already cleared. |
 | Grafana panels are empty | Set the time range to "Last 30 minutes" and press Refresh. |
 | `/reliability` is slow | Show the R8 tab only; it was pre-warmed. |
+| Live segment: no incident 60 s after the break | Check the mesh terminal: is it publishing (a `RUN-LIVE-…` per line)? If not, or if `/incidents/LIVE` is not updating, undo the edit (`git checkout -- demo-mesh/`) and fall back to scenario A: `/?s=A`, `/incidents/A`. Say "same failure, recorded". |
+| Live segment: the remediator reports `failed` ("the world changed") or no cyan line after 10 s | Someone edited the file again after the plan, or the mesh runs with `--no-remediate`. Undo the edit yourself (`git checkout -- demo-mesh/`), show errors dropping in the next status lines, and move on to scenario A for the approve/verify story. |
+| Live segment: `403 ROLE_REQUIRED` | Pick the role the hint names: `platform-demo` for mesh objects, `owner-demo` for a code change. |
 | Wi-Fi or projector trouble | Everything runs on localhost; nothing needs the internet except a real Gemini call, which falls back to rules. |
 
 ## 7. Likely judge questions
@@ -331,6 +353,7 @@ Yes. I–R replay through `POST /api/incidents` and the header **Replay** menu. 
 - **The dev server must be restarted after new code lands** (pre-flight step 4). On 4 Dec an old dev server failed every scenario page with "ctx.scenarios.latestPerScenario is not a function" until restarted.
 - **Autonomy is one setting for every incident.** L3 on `/incidents/E` also changes the gate on every other incident and on the Overview. Set it back to L2 straight after the F beat.
 - **The `/agent` page's L0–L3 buttons are a sandbox** for that page's run only. The real control is the plan's **Agent autonomy** on an incident page (and `PUT /api/settings`).
+- **The live feed is real time.** Each snapshot covers the last 5 minutes, so the error rate on `/?s=LIVE` falls slowly after the fix. Do not break two things at once on stage: a different cause opens a second incident.
 - **No `GEMINI_API_KEY`:** the agent runs on the rules adapter, labelled **rules · degraded**. That is expected, not a failure.
 - **A used H incident** answers `409 PRECONDITION_FAILED` and escalates (its revert already landed). Always use a fresh H replay.
 - **R11 extras** (the forward-fix when `git revert` conflicts, the silent-regression guard) are wired into the API, but the conflict needs the RC variant, which is not in the scenario picker. Show it only if asked: run `pnpm exec tsx scripts/check-r11-api.ts` before the demo and open the RC incident it prints (409 REVERT_CONFLICT → forward-fix PR). On stage, the A revert is the plain revert saga. The gate trace now has 9 guards: the 9th, "silent regression", holds a live patch that the GitOps controller would re-apply.

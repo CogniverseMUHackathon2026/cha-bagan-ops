@@ -1,0 +1,23 @@
+{
+  "apiVersion": "networking.istio.io/v1",
+  "kind": "VirtualService",
+  "metadata": {
+    "name": "payments-to-ledger",
+    "namespace": "payments"
+  },
+  "spec": {
+    "hosts": [
+      "ledger-service"
+    ],
+    "http": [
+      {
+        "timeout": "3s",
+        "retries": {
+          "attempts": 0,
+          "perTryTimeout": "3s",
+          "retryOn": "5xx,connect-failure"
+        }
+      }
+    ]
+  }
+}

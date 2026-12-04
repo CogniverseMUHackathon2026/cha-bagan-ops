@@ -25,6 +25,7 @@ import {
   outcomeFromAttribution,
   serviceGraphFrom,
   sloPolicyFor,
+  edgeOf,
   verifyAfterRemediation,
   type AttributionResult,
   type BudgetReport,
@@ -162,10 +163,10 @@ export function computeR8(root: string, config: PlatformConfig): R8View | null {
   const file = resolve(root, "fixtures/advanced/slo-72h.json");
   if (!existsSync(file)) return null;
   const data = loadSloCountersFile(file);
-  const cfg = advancedSloConfigFrom(config, "payments-api");
+  const cfg = advancedSloConfigFrom(config);
   const report = evaluateR8(data, cfg, { pointStepMin: STEP_MIN });
   const altMethod = cfg.budgetingMethod === "Occurrences" ? "Timeslices" : "Occurrences";
-  const alt = evaluateR8(data, advancedSloConfigFrom(config, "payments-api", { budgetingMethod: altMethod }), { merchantTimelines: false });
+  const alt = evaluateR8(data, advancedSloConfigFrom(config, undefined, { budgetingMethod: altMethod }), { merchantTimelines: false });
 
   const end = report.window.endMs;
   const av = report.availability.timeline.points;
@@ -365,7 +366,7 @@ export function computeStorm(root: string, config: PlatformConfig): StormView | 
   if (!loaded) return null;
   const s = loaded.data;
   const facts = factsFromRawContext(s.context);
-  const policy = sloPolicyFor(config, "payments-api");
+  const policy = sloPolicyFor(config);
   // The revert is the revision that restores another revision's value.
   const revert = s.revisions.find((r) =>
     s.revisions.some((o) => o !== r && o.objectName === r.objectName && o.field === r.field && o.currentValue === r.previousValue && o.committedAtMs < r.committedAtMs),
@@ -403,6 +404,8 @@ export function computeStorm(root: string, config: PlatformConfig): StormView | 
     },
     saturation: after.externalDependency ? [`${after.externalDependency.resource}: ${after.externalDependency.detail}`] : [],
     upstream: after.mechanism?.upstream ?? null,
+    caller: after.mechanism?.caller ?? edgeOf(config).service,
+    routeTemplate: edgeOf(config).routeTemplate,
     retryRoute: facts.retryPolicy?.route ?? null,
     executedPlanDigest: digestOf({ revert: revert.id }),
     history: [],
@@ -519,7 +522,7 @@ export function computeGray(root: string, config: PlatformConfig): GrayView | nu
   if (!loaded) return null;
   const s = loaded.data;
   const facts = factsFromRawContext(s.context);
-  const policy = sloPolicyFor(config, "payments-api");
+  const policy = sloPolicyFor(config);
   const thresholdMs = facts.latencySlo?.thresholdMs ?? 500;
   const objective = facts.latencySlo?.objective ?? 0.99;
   const g = assessGrayFailure({
@@ -634,7 +637,7 @@ export function computeAlertStorm(root: string, config: PlatformConfig): AlertSt
   if (!loaded) return null;
   const s = loaded.data;
   const facts = factsFromRawContext(s.context);
-  const policy = sloPolicyFor(config, "payments-api");
+  const policy = sloPolicyFor(config);
   const a = attributeOn(config, s);
   const alerts = alertsFromMetrics(s.metrics);
   const graph = serviceGraphFrom(config.services, config.dependencies, facts.extraServices ?? []);
@@ -758,7 +761,7 @@ export function computeFixtureReview(root: string, config: PlatformConfig, id = 
   if (!loaded) return null;
   const s = loaded.data;
   const a = attributeOn(config, s);
-  const policy = sloPolicyFor(config, "payments-api");
+  const policy = sloPolicyFor(config);
   const blast = measureBlastRadius({ requests: s.requests, metrics: s.metrics, services: config.services, dependencies: config.dependencies, policy, facts: factsFromRawContext(s.context), attribution: a });
   return generatePostIncidentReview({ incidentId: `REPLAY-${id}`, title: s.title, events: [], attribution: a, blast, status: "replay (no incident resolved yet)" });
 }

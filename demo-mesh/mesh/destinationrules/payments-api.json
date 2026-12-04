@@ -1,0 +1,27 @@
+{
+  "apiVersion": "networking.istio.io/v1",
+  "kind": "DestinationRule",
+  "metadata": {
+    "name": "payments-api",
+    "namespace": "payments"
+  },
+  "spec": {
+    "host": "payments-api.payments.svc.cluster.local",
+    "trafficPolicy": {
+      "connectionPool": {
+        "tcp": {
+          "maxConnections": 200
+        },
+        "http": {
+          "http1MaxPendingRequests": 1024
+        }
+      },
+      "outlierDetection": {
+        "consecutive5xxErrors": 0,
+        "interval": "10s",
+        "baseEjectionTime": "15s",
+        "maxEjectionPercent": 100
+      }
+    }
+  }
+}

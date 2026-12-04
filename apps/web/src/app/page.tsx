@@ -8,6 +8,8 @@ import { burn, dateLong, hhmm, hhmmss, int, minutes, pct, pctSmart, who } from "
 import { runView } from "@/server/pages/data";
 import { liveIncidentFor, statusOf, type LiveIncident } from "@/server/pages/incidents";
 import type { RunView } from "@/server/view";
+import { isLiveFeed } from "@/server/scenarios";
+import { AutoRefresh } from "@/components/auto-refresh";
 
 export default function OverviewPage({ searchParams }: { searchParams: Promise<{ s?: string }> }) {
   return (
@@ -26,11 +28,17 @@ async function Overview({ searchParams }: { searchParams: Promise<{ s?: string }
   } catch (err) {
     failure = err instanceof Error ? err.message : String(err);
   }
+  if (!view && isLiveFeed(s)) return <LiveNotPublishing scenario={s} reason={failure} />;
   if (!view) return <Unavailable scenario={s} reason={failure} />;
   // The real lifecycle status of this replay's incident (same record the incident page acts on).
   const quiet = view.severity.severity === "NONE" || view.attribution.kind === "none";
   const live = await liveIncidentFor(view.run.id, { create: !quiet });
-  return <OverviewBody v={view} live={live} />;
+  return (
+    <>
+      {isLiveFeed(view.run.scenarioId) && <AutoRefresh seconds={15} />}
+      <OverviewBody v={view} live={live} />
+    </>
+  );
 }
 
 /* ---------------------------------------------------------------- */
@@ -442,10 +450,10 @@ function OverviewBody({ v, live }: { v: RunView; live: LiveIncident }) {
                   className="group relative overflow-hidden rounded-xl bg-surface p-4 shadow-card transition-all hover:-translate-y-0.5 hover:shadow-pop data-[on=true]:ring-2 data-[on=true]:ring-accent"
                 >
                   <div className="flex items-center justify-between">
-                    <span className={`grid h-7 w-7 place-items-center rounded-lg text-[13px] font-bold ${on ? "bg-accent text-white" : "bg-surface-3 text-ink-2"}`}>
+                    <span className={`grid h-7 min-w-7 place-items-center rounded-lg px-1.5 text-[13px] font-bold ${on ? "bg-accent text-white" : "bg-surface-3 text-ink-2"}`}>
                       {sc.id}
                     </span>
-                    <span className="text-[11px] text-ink-4">{sc.runId ? "replayed" : "not yet played"}</span>
+                    <span className="text-[11px] text-ink-4">{isLiveFeed(sc.id) ? (sc.runId ? "live feed" : "not publishing") : sc.runId ? "replayed" : "not yet played"}</span>
                   </div>
                   <div className="mt-3 text-[13px] font-semibold leading-snug text-ink">{sc.title}</div>
                   <ArrowRight size={14} className="absolute bottom-4 right-4 text-ink-4 opacity-0 transition-opacity group-hover:opacity-100" />
@@ -475,6 +483,23 @@ function Unavailable({ scenario, reason }: { scenario: string; reason: string | 
       <Link href="/?s=A" className="btn btn-outline mt-6">
         Back to scenario A
       </Link>
+    </div>
+  );
+}
+
+function LiveNotPublishing({ scenario, reason }: { scenario: string; reason: string | null }) {
+  return (
+    <div className="mx-auto max-w-[720px] px-8 py-24">
+      <div className="eyebrow">Live feed {scenario}</div>
+      <h1 className="display mt-3 text-[34px] text-ink">
+        Nothing has been published yet. <span className="muted">Start the demo mesh.</span>
+      </h1>
+      <p className="mt-4 text-[14.5px] leading-relaxed text-ink-2">
+        Run <span className="mono">pnpm mesh</span> in a second terminal. It starts five real services, sends them traffic and posts a
+        snapshot of the last 5 minutes here every 30 seconds. This page refreshes on its own.
+        {reason ? <span className="mt-2 block text-ink-3">({reason})</span> : null}
+      </p>
+      <AutoRefresh seconds={10} />
     </div>
   );
 }

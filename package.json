@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "pnpm --filter web dev",
     "worker": "pnpm --filter worker dev",
+    "mesh": "node demo-mesh/start.mjs",
     "db:up": "docker compose up -d postgres",
     "db:down": "docker compose down",
     "typecheck": "pnpm -r typecheck",
@@ -16,6 +17,7 @@
     "check": "tsx scripts/check-attribution.ts && tsx scripts/check-safety.ts && tsx scripts/check-agent.ts && tsx scripts/check-r8.ts && tsx scripts/check-advanced.ts && tsx scripts/check-variants.ts && tsx scripts/check-spec-columns.ts",
     "check:api": "tsx scripts/check-api.ts",
     "check:api-security": "tsx scripts/check-api-security.ts",
+    "check:live": "tsx scripts/check-live-loop.ts",
     "check:replay": "tsx scripts/check-replay-ir.ts",
     "infra:up": "docker compose -f infra/docker-compose.observability.yml up -d",
     "test": "vitest run"

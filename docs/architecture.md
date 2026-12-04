@@ -154,6 +154,30 @@ Each stage takes typed input and returns typed output. Any stage can end the cha
 
 The agent (`core/src/agent/loop.ts`) walks stages 2–6 through typed tools under guardrails (ADR 0003). It proposes. Humans and the safety chain decide.
 
+### Live feed (demo-mesh)
+
+The scenarios A–R are recorded. The `LIVE` feed comes from `demo-mesh/`, five real Node services behind an Envoy-like sidecar (`pnpm mesh`). It goes through the same eight stages. Only Collect, Remediate and Verify differ:
+
+```mermaid
+flowchart LR
+  M["demo-mesh<br/>(services, sidecar, change watcher)"] -- "snapshot of the last 5 min, every 30 s" --> P["POST /api/live/runs"]
+  P --> RUN["Run of feed LIVE"] --> AN["Analysis<br/>(stages 2–5)"] --> INC["Incident<br/>/incidents/LIVE"]
+  INC --> ACT["Approved action<br/>(right role, executed once)"] --> ORD["Live remediation order<br/>LRM-…, status pending"]
+  ORD -- "GET /api/live/remediations (pull, every 3 s)" --> REM["demo-mesh remediator"]
+  REM --> F["Reverts the real file<br/>(mesh JSON field or earlier code)"]
+  REM -- "POST /api/live/remediations/{id}<br/>applied / failed" --> ORD
+  F --> M
+  M -- "next snapshots" --> V["Verify: recovery measured<br/>from snapshots after the fix"]
+  V --> INC
+```
+
+- **Collect.** `POST /api/live/runs` takes a snapshot in the fixture format and stores it as a normal run (`apps/web/src/server/live.ts`). Failing snapshots with the same cause join the open incident instead of opening another.
+- **Remediate.** The platform never writes demo-mesh's files. Executing an approved fix on a live incident records a remediation order (`packages/adapters/src/db/liveRemediationStore.ts`, migration `008_live_remediations.sql`). The mesh pulls it, like a GitOps agent, checks that the live value is still the bad one ("the world changed" otherwise), reverts the file and reports back. The revert is recorded as the platform's own change (`system:serviceaccount:payments:cha-bagan-ops`).
+- **Verify.** Recovery is measured from the snapshots published after the execution (observation `measured`). "Cause removed" comes from the order's `applied` status.
+- When `LIVE_INGEST_TOKEN` is set, every `/api/live/*` call needs `Authorization: Bearer <token>`.
+
+The wire format is in `demo-mesh/runtime/PROTOCOL.md`.
+
 ## 5. Design patterns and where they live
 
 | Pattern | Used for | Where |

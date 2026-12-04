@@ -12,5 +12,6 @@ export * from "./resilience";
 export * from "./telemetry";
 export * from "./live";
 export * from "./db/correctionStore";
+export * from "./db/liveRemediationStore";
 export * from "./notify";
 export * from "./changes";

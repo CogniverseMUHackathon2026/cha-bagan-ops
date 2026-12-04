@@ -19,8 +19,14 @@ export interface FixtureEntry {
   file: string;
   exercises: { requirements: string[]; decisions: string[] };
   counts: Record<string, number>;
-  /** "I" = scenarios A–H (fixtures/index.json); "II" = advanced scenarios I–R and the R8 dataset. */
-  part: "I" | "II";
+  /** "I" = scenarios A–H (fixtures/index.json); "II" = advanced scenarios I–R and the R8 dataset; "live" = a live feed. */
+  part: "I" | "II" | "live";
+  /**
+   * A live feed (e.g. LIVE, published by demo-mesh): its runs are snapshots of real traffic, posted to
+   * POST /api/live/runs. It has no fixture file, so it is never replayed (replayable is false), but the console
+   * shows its latest snapshot like any other scenario.
+   */
+  live?: boolean;
   /** Whether POST /api/scenarios/{id}/play can replay it into a run. */
   replayable: boolean;
   /** Why it cannot be replayed (only when replayable is false). */
@@ -157,14 +163,44 @@ function partTwo(): FixtureEntry[] {
   return entries;
 }
 
+/**
+ * Live feeds: scenario ids whose runs are snapshots of real traffic, posted by a running system (demo-mesh/) to
+ * POST /api/live/runs rather than replayed from a fixture file. Always listed, so the console can show the latest
+ * snapshot; until the feed has published once, its pages say how to start it.
+ */
+export const LIVE_FEEDS = [{ id: "LIVE", title: "Live demo mesh (real traffic)" }] as const;
+
+export function isLiveFeed(id: string): boolean {
+  return LIVE_FEEDS.some((f) => f.id === id);
+}
+
+function liveEntries(): FixtureEntry[] {
+  return LIVE_FEEDS.map((f) => ({
+    id: f.id,
+    title: f.title,
+    file: "",
+    exercises: { requirements: [], decisions: [] },
+    counts: {},
+    part: "live" as const,
+    replayable: false,
+    reason: "live feed: its runs are snapshots of real traffic published by demo-mesh (pnpm mesh), not a fixture replay",
+    seed: null,
+    live: true,
+    note: "Start the demo mesh with `pnpm mesh`; it posts a snapshot of the last 5 minutes every 30 s to POST /api/live/runs.",
+  }));
+}
+
 export function readFixtureIndex(): FixtureIndex {
   const one = partOne();
   const two = partTwo();
   const available = one.found || two.some((e) => e.replayable);
-  if (!available) return { available: false, seed: null, scenarios: [] };
+  const live = liveEntries();
+  if (!available) return { available: false, seed: null, scenarios: live };
   // Part I ids win on a clash (exact ids only; nothing is renamed or merged).
   const seen = new Set(one.entries.map((e) => e.id));
-  return { available, seed: one.seed, scenarios: [...one.entries, ...two.filter((e) => !seen.has(e.id))] };
+  const fixtures = [...one.entries, ...two.filter((e) => !seen.has(e.id))];
+  const taken = new Set(fixtures.map((e) => e.id));
+  return { available, seed: one.seed, scenarios: [...fixtures, ...live.filter((e) => !taken.has(e.id))] };
 }
 
 export type PlayResult =

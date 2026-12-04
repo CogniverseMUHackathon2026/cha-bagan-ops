@@ -100,14 +100,15 @@ function badValue(root: unknown): { path: string; problem: "nul" | "depth" } | n
 
 /**
  * Parses a JSON body: null for an empty body; a Response for a body that is too large (413), malformed (400), not an
- * object (400), nested too deeply or carrying a NUL byte (422 INVALID_FIELD naming the field).
+ * object (400), nested too deeply or carrying a NUL byte (422 INVALID_FIELD naming the field). `maxBytes` defaults to
+ * MAX_BODY_BYTES; only a bulk ingest route (a live telemetry snapshot) passes a larger limit.
  */
-export async function readJson(req: Request): Promise<Record<string, unknown> | null | Response> {
+export async function readJson(req: Request, maxBytes: number = MAX_BODY_BYTES): Promise<Record<string, unknown> | null | Response> {
   const tooLarge = () =>
-    apiError(413, "PAYLOAD_TOO_LARGE", `Request body is larger than ${MAX_BODY_BYTES} bytes`, "Send only the fields the endpoint documents");
+    apiError(413, "PAYLOAD_TOO_LARGE", `Request body is larger than ${maxBytes} bytes`, "Send only the fields the endpoint documents");
   const declared = Number(req.headers.get("content-length") ?? NaN);
-  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) return tooLarge();
-  const text = await readLimited(req, MAX_BODY_BYTES);
+  if (Number.isFinite(declared) && declared > maxBytes) return tooLarge();
+  const text = await readLimited(req, maxBytes);
   if (text === null) return tooLarge();
   if (!text.trim()) return null;
   let body: unknown;

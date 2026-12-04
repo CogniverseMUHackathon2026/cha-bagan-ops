@@ -1,0 +1,11 @@
+{
+  "apiVersion": "v1",
+  "kind": "ConfigMap",
+  "metadata": {
+    "name": "payments-api-config",
+    "namespace": "payments"
+  },
+  "data": {
+    "LOG_LEVEL": "info"
+  }
+}

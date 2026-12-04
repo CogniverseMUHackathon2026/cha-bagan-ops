@@ -12,6 +12,8 @@ import { buildRunView, type RunView } from "@/server/view";
 import { getIncidentCtx } from "@/server/incidents/context";
 import { ensureIncidentForRun, gateView, loadIncident } from "@/server/incidents/service";
 import { reasoningStatus } from "@/server/incidents/agent";
+import { isLiveFeed } from "@/server/scenarios";
+import type { LiveRemediation } from "@ops/adapters/src/db/liveRemediationStore";
 
 type Params = Promise<{ id: string }>;
 
@@ -63,14 +65,17 @@ async function Incident({ params }: { params: Params }) {
     );
   // Open (or reuse) the API incident for this replay so the plan buttons act on real, audited state.
   let live: Live = null;
+  let orders: LiveRemediation[] = [];
   try {
     const ictx = await getIncidentCtx();
     const ensured = await ensureIncidentForRun(ictx, view.run.id);
     live = ensured.incident ? await liveIncident(ictx, ensured.incident.id) : null;
+    // A live feed (demo-mesh): what the real system did with the approved fix.
+    if (live && isLiveFeed(view.run.scenarioId)) orders = await ictx.liveRemediations.list({ incidentId: live.id, limit: 500 });
   } catch {
     live = null;
   }
-  return <IncidentBody v={view} live={live} settings={settings} reasoning={reasoningInfo()} />;
+  return <IncidentBody v={view} live={live} settings={settings} reasoning={reasoningInfo()} orders={orders} />;
 }
 
 /** What the human checkpoints act on: the API incident's own status, cause, severity and current plan (its action ids). */
@@ -151,7 +156,7 @@ const STATUS_TEXT: Record<string, string> = {
   VERIFYING: "verifying recovery",
 };
 
-function IncidentBody({ v, live, settings, reasoning }: { v: RunView; live: Live; settings: Autonomy; reasoning: ReasoningInfo }) {
+function IncidentBody({ v, live, settings, reasoning, orders = [] }: { v: RunView; live: Live; settings: Autonomy; reasoning: ReasoningInfo; orders?: LiveRemediation[] }) {
   const incidentId = live?.id ?? null;
   const e = v.health.edge;
   const att = v.attribution;
@@ -179,7 +184,7 @@ function IncidentBody({ v, live, settings, reasoning }: { v: RunView; live: Live
   const severity = live?.severity ?? v.severity.severity;
   const sevChanged = !!live?.severity && live.severity !== v.severity.severity;
   const sevTone = severity === "SEV-1" ? "pill-crit" : severity === "SEV-2" ? "pill-warn" : "pill-mute";
-  const caller = mech?.caller ?? "payments-api";
+  const caller = mech?.caller ?? v.entryService;
 
   return (
     <div className="pb-24">
@@ -539,6 +544,7 @@ function IncidentBody({ v, live, settings, reasoning }: { v: RunView; live: Live
                 </div>
               )}
             </section>
+            {orders.length > 0 && <LiveOrders orders={orders} />}
             {v.plan?.notes.length ? (
               <div className="rounded-xl bg-surface-2 px-4 py-3 text-[12px] leading-relaxed text-ink-3 ring-1 ring-line">
                 {v.plan.notes.map((n) => (
@@ -559,6 +565,49 @@ function IncidentBody({ v, live, settings, reasoning }: { v: RunView; live: Live
 }
 
 /* ---------------------------------------------------------------- */
+
+/** One compact line per remediation order of a live feed: applied to the real system, waiting, or failed. */
+function LiveOrders({ orders }: { orders: LiveRemediation[] }) {
+  return (
+    <div className="flex flex-col gap-1.5 rounded-xl bg-surface-2 px-4 py-3 text-[12.5px] leading-snug ring-1 ring-line" role="status">
+      {orders.map((o) => (
+        <div key={o.id} className="flex items-start gap-2">
+          {o.status === "applied" ? (
+            <CircleCheck size={14} className="mt-[1px] flex-none text-accent" />
+          ) : o.status === "failed" ? (
+            <XCircle size={14} className="mt-[1px] flex-none text-crit" />
+          ) : (
+            <span className="dot dot-live mt-[5px] flex-none text-warn" />
+          )}
+          <span className="min-w-0 text-ink-2">
+            {o.status === "applied" ? (
+              <>
+                Applied to the real system by {o.feed === "LIVE" ? "demo-mesh" : o.feed} at <span className="num">{o.finishedAt ? hhmmss(Date.parse(o.finishedAt)) : "?"}</span>
+                {o.revertRevisionId && (
+                  <span className="text-ink-3">
+                    {" "}
+                    (revert <span className="mono">{o.revertRevisionId}</span>)
+                  </span>
+                )}
+              </>
+            ) : o.status === "failed" ? (
+              <>
+                <span className="font-semibold text-crit-ink">{o.feed === "LIVE" ? "demo-mesh" : o.feed} could not apply <span className="mono">{o.id}</span>:</span> <span className="text-ink-3">{o.detail}</span>
+              </>
+            ) : (
+              <>
+                Waiting for {o.feed === "LIVE" ? "demo-mesh" : o.feed} to apply <span className="mono">{o.id}</span>{" "}
+                <span className="text-ink-3">
+                  ({o.objectKind}/{o.objectName} {o.field} → {o.toValue})
+                </span>
+              </>
+            )}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function Key({ k, v, sub, tone, small }: { k: string; v: string; sub?: string; tone?: "crit"; small?: boolean }) {
   return (

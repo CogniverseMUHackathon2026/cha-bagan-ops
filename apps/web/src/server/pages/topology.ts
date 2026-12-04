@@ -1,6 +1,7 @@
 // Topology page: the service directory and dependency graph from config, overlaid with the replay's
 // per-service health and the blast radius roles (symptom / constrained / cause / subset).
 
+import { edgeOf } from "@ops/core";
 import { getCtx } from "../context";
 import { requestsOf, runView } from "./data";
 
@@ -69,7 +70,7 @@ export async function loadTopology(scenarioId: string): Promise<TopologyView | n
     if (m.total) healthOf.set(s.id, { total: m.total, bad: m.bad, errorRate: m.errorRate, scope: "user-visible" });
   }
   // The edge gateway is where the user-visible indicator is measured: its health is the edge evaluation itself.
-  const edgeId = config.services.find((s) => s.id === "gateway-edge")?.id;
+  const { gateway: edgeId, service: entryService } = edgeOf(config);
   const em = v.health.edge.measured;
   if (edgeId && !healthOf.has(edgeId) && em.total) healthOf.set(edgeId, { total: em.total, bad: em.bad, errorRate: em.errorRate, scope: "user-visible" });
   for (const s of v.health.internal) {
@@ -112,7 +113,7 @@ export async function loadTopology(scenarioId: string): Promise<TopologyView | n
     if (attempts > 0) upstreamNode.callerSide = { caller: m.caller, attempts, failed, errorRate: failed / attempts, flags: m.flags };
   }
   const symptom = nodes.find((n) => n.role === "symptom" || n.role === "subset")?.id ?? m?.caller ?? null;
-  const symptomPath = symptom ? (edges.find((e) => e.to === symptom && e.from === "gateway-edge") ?? null) : null;
+  const symptomPath = symptom ? (edges.find((e) => e.to === symptom && e.from === edgeId) ?? null) : null;
 
   // Look-alikes: services whose ids share a long prefix but sit on different sides of the edge path.
   const lookAlikes: LookAlike[] = [];
@@ -148,6 +149,6 @@ export async function loadTopology(scenarioId: string): Promise<TopologyView | n
     amplification: { attemptsPerFailed: amp.attemptsPerFailedRequest, load: amp.loadAmplification },
     subset,
     kind: v.attribution.kind,
-    defaultSelected: symptom ?? "payments-api",
+    defaultSelected: symptom ?? entryService,
   };
 }

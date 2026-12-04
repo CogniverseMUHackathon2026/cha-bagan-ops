@@ -1,0 +1,11 @@
+{
+  "apiVersion": "v1",
+  "kind": "ConfigMap",
+  "metadata": {
+    "name": "fx-rates-service-config",
+    "namespace": "payments"
+  },
+  "data": {
+    "LOG_LEVEL": "info"
+  }
+}

@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { getCtx } from "@/server/context";
 import { handle } from "@/server/http";
+import { edgePathLabel } from "@ops/core";
 
 export async function GET() {
   await connection();
@@ -9,7 +10,7 @@ export async function GET() {
     const { version, config } = await ctx.config.current();
     return Response.json({
       configVersion: version,
-      edgePath: "gateway-edge → payments-api → {ledger-service, kyc-service, fx-rates-service}",
+      edgePath: edgePathLabel(config),
       services: config.services.map((s) => ({ ...s, dependsOn: config.dependencies[s.id] ?? [] })),
     });
   });

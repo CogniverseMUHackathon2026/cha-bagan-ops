@@ -42,6 +42,8 @@ import { analyzeRun, type RunAnalysis } from "./analysis";
 import type { IncidentCtx } from "./context";
 import { conflict, notFound } from "./errors";
 import { gateDecisionAttrs, setSpanAttrs, withStageSpanSync } from "../telemetry";
+import { isLiveFeed } from "../scenarios";
+import { remediationView } from "../liveRemediations";
 
 export const PLATFORM: Actor = { id: "platform", role: "platform", kind: "system" };
 export const ATTRIBUTION_ENGINE: Actor = { id: "attribution-engine", role: "platform", kind: "system" };
@@ -375,6 +377,27 @@ async function createFor(ctx: IncidentCtx, runId: string): Promise<EnsureResult>
     return { incident: null, created: false, decision: "no_incident", reason };
   }
 
+  // A live feed (demo-mesh) posts a fresh snapshot run every 30 s. While its incident is still open, a failing
+  // snapshot with the same cause belongs to that incident (alert grouping) instead of opening a new one per
+  // snapshot. A different cause (another object broke) opens its own incident. Once a human closes it (RESOLVED),
+  // the next failing snapshot opens a new incident.
+  if (isLiveFeed(run.scenarioId)) {
+    // One change, one incident: the same object broken by a new change (a new revision) opens its own incident.
+    const causeKey = (c: { objectKind?: string; objectName?: string; revisionId?: string } | null | undefined) =>
+      c?.objectKind ? `${c.objectKind}/${c.objectName}@${c.revisionId ?? "?"}` : "unattributed";
+    const key = causeKey(corrected.cause);
+    // Grouping window: an open incident last touched over an hour ago no longer absorbs new failures.
+    const since = run.evaluationMs - 60 * 60_000;
+    const open = (await ctx.incidents.list({ scenarioId: run.scenarioId, limit: 20 })).find(
+      (i) => i.status !== "RESOLVED" && i.updatedAtMs >= since && causeKey(i.state.processing?.attribution?.cause) === key,
+    );
+    if (open) {
+      const reason = `live feed ${run.scenarioId}: incident ${open.id} (cause ${key}) is still open; this snapshot is grouped into it`;
+      await ctx.incidents.recordTriage(runId, "grouped", reason, open.id);
+      return { incident: open, created: false, decision: "incident", reason };
+    }
+  }
+
   const number = await ctx.incidents.nextNumber();
   const id = incidentIdOf(number);
   const nowMs = run.evaluationMs;
@@ -512,12 +535,13 @@ export async function incidentDetail(ctx: IncidentCtx, l: Loaded) {
   const { row, state, analysis: a, plan } = l;
   const cluster = new SimulatedCluster(ctx.sql, row.runId);
   await cluster.seed(a.revisions);
-  const [executions, objects, changes, prs, notifications] = await Promise.all([
+  const [executions, objects, changes, prs, notifications, liveRemediations] = await Promise.all([
     ctx.idempotency.forIncident(row.id),
     cluster.objects(),
     cluster.changes(),
     new GitPullRequestStore(ctx.sql).forIncident(row.id),
     ctx.outbox.notifications(row.id, 30),
+    isLiveFeed(row.scenarioId) ? ctx.liveRemediations.list({ incidentId: row.id, limit: 500 }) : Promise.resolve([]),
   ]);
   const evidenceIds = new Set(state.processing.attribution?.evidence ?? [...a.attribution.evidence.metrics, ...a.attribution.evidence.logs, ...a.attribution.evidence.spans].map((e) => e.id));
   const rec = recommendedAction(l);
@@ -585,6 +609,8 @@ export async function incidentDetail(ctx: IncidentCtx, l: Loaded) {
     reopenings: state.reopenings,
     escalations: state.escalations,
     remediation: { executions, cluster: objects, clusterChanges: changes, pullRequests: prs },
+    /** Orders a live feed applies to its real system (demo-mesh), with what it reported back. Empty for replays. */
+    liveRemediations: liveRemediations.map(remediationView),
     settings: l.settings,
     notifications,
     history: l.events.map((e) => ({

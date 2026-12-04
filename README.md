@@ -42,6 +42,24 @@ pnpm db:down                  # stop Postgres
 
 Database migrations run automatically on the first request.
 
+### Live mode: a real system to break
+
+```bash
+pnpm mesh                     # third terminal: 5 real services + traffic; open http://localhost:3000/?s=LIVE
+```
+
+`demo-mesh/` runs a small payments mesh (gateway-edge → payments-api → ledger / kyc / fx-rates). It has real code, a sidecar that enforces the mesh config the way Envoy does, and a load generator. Every 30 s it posts a snapshot of the last 5 minutes to `POST /api/live/runs`. Each snapshot is a run of the `LIVE` feed, so every page and the incident API analyse it like a scenario. Edit `demo-mesh/services/*.mjs` or `demo-mesh/mesh/**.json` (or commit the edit), and the next snapshot shows the failure and the change that caused it. The list of things to break is in [demo-mesh/README.md](demo-mesh/README.md).
+
+The fix is real too. The whole loop, in five steps:
+
+1. **Break it.** For example, set `maxConnections` to `1` and `http1MaxPendingRequests` to `0` in `demo-mesh/mesh/destinationrules/ledger-service.json`, then save.
+2. **Incident.** Within about 30 s the next snapshot opens an incident on `/incidents/LIVE`, naming the object, field, old and new value, and who changed it.
+3. **Approve.** Approve the proposed revert as the role the gate asks for (`platform-demo` for mesh objects, `owner-demo` for a Deployment, that is, a code change). The human-recency guard still holds a change you made a few minutes ago until a human approves it.
+4. **Execute.** The platform records a remediation order. The mesh's remediator pulls it, reverts the real file (a config field, or the exact previous code) and reports back. The revert is recorded as the platform's own change (`system:serviceaccount:payments:cha-bagan-ops`), and errors drop in the next snapshots.
+5. **Verify, then close.** Verify measures recovery from the snapshots published after the fix (observation `measured`, not simulated), and a human closes the incident.
+
+The revert is a change to the file in your working tree, not a Git commit. Commit it yourself if you want it in history.
+
 > **Windows note:** if your shell sets `NODE_ENV=development` globally, `next build` fails. Clear it for build commands, for example `env -u NODE_ENV pnpm --filter web build`.
 
 ### URLs
@@ -55,6 +73,9 @@ Database migrations run automatically on the first request.
 | Grafana dashboard | http://localhost:3300/d/cha-bagan-ops |
 | Prometheus alerts | http://localhost:9090/alerts |
 | nginx in front of two API instances | http://localhost:8088 |
+| Live feed (demo-mesh) | http://localhost:3000/?s=LIVE and `/incidents/LIVE` |
+| Live snapshots | `POST /api/live/runs` (the mesh publishes), `GET /api/live/runs?feed=LIVE` (latest snapshot runs) |
+| Live remediation orders | `GET /api/live/remediations?feed=LIVE&status=pending` (the mesh pulls), `POST /api/live/remediations/{id}` (the mesh reports `applied` / `failed`) |
 
 ### Two API instances behind nginx (R17)
 
@@ -91,6 +112,7 @@ All variables live in one `.env` at the repo root. The web app and the worker bo
 | `WORKER_POLL_MS`, `WORKER_BATCH`, `WORKER_ID` | `1000`, `25`, host-pid | Worker tuning |
 | `APPROVAL_TIMEOUT_MS` | unset (15 min from the safety policy) | The worker escalates an approval left undecided this long. It never auto-approves. |
 | `APPROVAL_SWEEP_MS` | `15000` | How often the worker looks for timed-out approvals; `0` turns the sweep off |
+| `LIVE_INGEST_TOKEN` | unset | When set, the live routes (`/api/live/runs`, `/api/live/remediations`) require `Authorization: Bearer <token>`. Start `pnpm mesh` with the same value. Unset: any local caller may post. |
 
 To swap an adapter live, change `REASONING_ADAPTER` (for example `gemini` → `deepseek` or `rules`) or `TELEMETRY_ADAPTER`, restart, and run the same incident again. Nothing else changes.
 
@@ -103,11 +125,14 @@ pnpm check                    # behaviour checks, fixtures only (no server neede
                               #   calibration, R10/R11 variants, attribution from the Appendix A columns alone
 pnpm test                     # vitest (see the table below)
 pnpm slo:report               # print the SLI / burn report for each scenario
+pnpm mesh                     # the live demo mesh (see "Live mode" above); not a check, but needed by check:live
 
-# These three need `pnpm dev` (and `pnpm worker`) running. They write to the demo database.
+# These need `pnpm dev` (and `pnpm worker`) running. They write to the demo database.
 pnpm check:api                # HTTP end-to-end: whole lifecycle, idempotency, roles, corrections, leases
 pnpm check:api-security       # 95 checks: body parsing, directory roles, validated claims, field allow-lists, limits
 pnpm check:replay             # replays scenarios I–R through the API and compares each attribution with the core's
+pnpm check:live               # the live loop end to end: needs `pnpm dev` and `pnpm mesh`; breaks demo-mesh, approves,
+                              #   lets the mesh revert the real file, verifies the measured recovery, closes
 ```
 
 `BASE_URL=http://localhost:8088` points the three API checks at nginx instead of :3000.
@@ -178,7 +203,7 @@ curl localhost:3000/api/settings                    # autonomy, kill switch, who
 
 ### Known limitations
 
-Every requirement and scenario is mapped to code, tests and demo steps in [`docs/requirements-map.md`](docs/requirements-map.md), with the gaps listed honestly. In short: the HTTP command routes call the core lifecycle functions directly rather than through the `IncidentCommand` handler (the analysis does run through the core stage `Pipeline`); the R11 revert conflict needs the RC variant, which is not in the scenario picker; the R10 variants have no page; the Collector-outage and API-instance-kill drills are scripts, not automated tests; and the mesh, cluster and Git remote are simulated.
+Every requirement and scenario is mapped to code, tests and demo steps in [`docs/requirements-map.md`](docs/requirements-map.md), with the gaps listed honestly. In short: the HTTP command routes call the core lifecycle functions directly rather than through the `IncidentCommand` handler (the analysis does run through the core stage `Pipeline`); the R11 revert conflict needs the RC variant, which is not in the scenario picker; the R10 variants have no page; the Collector-outage and API-instance-kill drills are scripts, not automated tests; and for the fixture scenarios the mesh, cluster and Git remote are simulated. The `LIVE` feed is different: its fixes are applied to demo-mesh's real files, but as file changes, not Git commits or pull requests.
 
 ## Architecture in one page
 

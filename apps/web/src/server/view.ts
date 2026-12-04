@@ -13,6 +13,7 @@ import {
   PipelineStageError,
   resolveRules,
   sloPolicyFor,
+  edgeOf,
   type AnalyzedIncident,
   type AttributionResult,
   type AutonomyLevel,
@@ -58,6 +59,8 @@ export interface RunView {
   blast: BlastRadius;
   severity: SeverityDecision;
   plan: RemediationPlan | null;
+  /** The entry service behind the edge gateway (platform config), the fallback symptom service. */
+  entryService: string;
   gates: { actionId: string; decision: GateDecision }[];
   /** The autonomy level the gates were evaluated at (the server's effective setting on the incident page). */
   autonomy: AutonomyLevel;
@@ -110,7 +113,7 @@ export async function buildRunView(
   const [analysis, requests, runs] = await Promise.all([analyzeRun(ctx, run), ctx.observations.requests(run.id), ctx.scenarios.latestPerScenario()]);
   const { health, metrics, logs, spans, revisions, config, facts, attribution, blast, severity } = analysis;
 
-  const policy = sloPolicyFor(config, "payments-api");
+  const policy = sloPolicyFor(config);
   const directory = new Map(config.services.map((s) => [s.id, s]));
 
   // 10-second buckets: what a dashboard counts (every attempt) vs what users felt.
@@ -216,6 +219,7 @@ export async function buildRunView(
   for (const r of runs) if (!latest.has(r.scenarioId)) latest.set(r.scenarioId, r.id);
 
   return {
+    entryService: edgeOf(config).service,
     scenarios: index.scenarios.map((s) => ({ id: s.id, title: s.title, runId: latest.get(s.id) ?? null })),
     run,
     health,

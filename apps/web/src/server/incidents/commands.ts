@@ -6,12 +6,15 @@ import {
   actionDigest,
   afterExecutionFailure,
   allowedCommands,
+  classify,
   digestOf,
   executeOnce,
   fold,
   makeEvent,
   nextAttempt,
+  resolveRules,
   revertResolutionAction,
+  sloPolicyFor,
   verifyRecovery,
   type Actor,
   type ApprovalGrant,
@@ -34,7 +37,9 @@ import {
 import { ConcurrencyError, PgIdempotencyStore, type AppendOptions, type IncidentRow } from "@ops/adapters/src/db/incidentStore";
 import { SimulatedCluster, SimulatedClusterRemediation } from "@ops/adapters/src/remediation/simulatedCluster";
 import { GitPullRequestRemediation, GitPullRequestStore, gitRevertDryRun } from "@ops/adapters/src/remediation/gitPullRequest";
+import type { LiveRemediation } from "@ops/adapters/src/db/liveRemediationStore";
 import { recordSelfHealRevert } from "../telemetry";
+import { isLiveFeed } from "../scenarios";
 import { assertKnownFields } from "../http";
 import { HUMAN_ROLES, parseActor, requireHuman, holdersOf } from "./actors";
 import type { IncidentCtx } from "./context";
@@ -870,6 +875,11 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
   };
   // An in_progress reservation whose lease expired (its executor presumed dead) is not answered as a replay: it goes
   // through the gate and state checks below, and executeOnce takes the key over atomically (lease recovery).
+  // A replay of a live-feed execution answers with the order the first execution recorded.
+  const replayedOrder = async () => {
+    const o = isLiveFeed(l.row.scenarioId) ? await ctx.liveRemediations.byIdempotencyKey(scopedKey) : null;
+    return o ? { liveRemediation: { id: o.id, status: o.status } } : {};
+  };
   if (existing && !(existing.state === "in_progress" && existing.leaseExpired)) {
     const r = await executeOnce(idem, noopCmd, null, actor, { ...eventCtx(l.nowMs), incidentId: id });
     const events = r.ok ? r.value.events : r.error.events;
@@ -878,7 +888,7 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
     if (r.ok) {
       return {
         status: 200,
-        body: { replayed: true, outcome: r.value.outcome, originalAt: new Date(existing.firstAtMs).toISOString(), originalActor: existing.actor, actionId: action.id, idempotencyKey: key, incident: listItem(row) },
+        body: { replayed: true, outcome: r.value.outcome, originalAt: new Date(existing.firstAtMs).toISOString(), originalActor: existing.actor, actionId: action.id, idempotencyKey: key, ...(await replayedOrder()), incident: listItem(row) },
       };
     }
     throw conflict(r.error.code, r.error.message, r.error.code === "IN_PROGRESS" ? "Retry shortly with the same key; the side effect is applied once" : "Use a new idempotency key for different arguments", {
@@ -1061,6 +1071,35 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
 
   // 6. execute once (Command: idempotency key, precondition, execute, undo)
   let gitAdapter: GitPullRequestRemediation | null = null;
+  // A live feed (demo-mesh) is a real system: the applied fix becomes an order its remediator pulls, applies to the
+  // real files and reports back (demo-mesh/runtime/PROTOCOL.md, "Real remediation"). Recorded inside execute, keyed by
+  // the idempotency key, so a replay or a lease recovery never creates a second order.
+  let liveOrder: LiveRemediation | null = null;
+  const recordLiveOrder = async (outcome: ExecutionOutcome): Promise<ExecutionOutcome> => {
+    if (outcome.status !== "applied" || !isLiveFeed(l.row.scenarioId) || !action.target) return outcome;
+    const forward = isForwardFix(action) && typeof action.args.field === "string";
+    const field = forward ? String(action.args.field) : ra.field!;
+    const fromValue = action.args.from !== undefined ? String(action.args.from) : outcome.before !== undefined ? String(outcome.before) : "";
+    const toValue = action.args.to !== undefined ? String(action.args.to) : ra.toValue!;
+    liveOrder = await ctx.liveRemediations.create({
+      feed: l.row.scenarioId,
+      incidentId: id,
+      runId: l.row.runId,
+      actionId: action.id,
+      idempotencyKey: scopedKey,
+      channel: action.channel,
+      level: action.level,
+      revisionId: targetRevisionFor(a, action)?.id ?? null,
+      objectKind: action.target.kind,
+      objectName: action.target.name,
+      field,
+      fromValue,
+      toValue,
+      approvedBy: approvalGrantFor(l.events, action.id)?.approvedBy ?? null,
+      actor: actor.id,
+    });
+    return { ...outcome, detail: `${outcome.detail}; order ${liveOrder.id} sent to ${l.row.scenarioId} to apply on the real system` };
+  };
   const cmd: RemediationCommand<null> = {
     actionId: action.id,
     idempotencyKey: scopedKey,
@@ -1083,10 +1122,10 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
       if (action.channel === "git_pr") {
         gitAdapter = git();
         const res = await gitAdapter.apply(ra, scopedKey);
-        return { status: res.applied ? "applied" : "failed", detail: res.note, before: res.before, after: res.after };
+        return recordLiveOrder({ status: res.applied ? "applied" : "failed", detail: res.note, before: res.before, after: res.after });
       }
       const res = await live().apply(ra, scopedKey);
-      return { status: res.applied ? "applied" : "failed", detail: res.note, before: res.before, after: res.after };
+      return recordLiveOrder({ status: res.applied ? "applied" : "failed", detail: res.note, before: res.before, after: res.after });
     },
     undo: async () => {
       const restored = await cluster.undo(scopedKey, actor.id);
@@ -1129,7 +1168,7 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
   }
   if (result.value.replayed) {
     const row = await ctx.incidents.append(id, result.value.events);
-    return { status: 200, body: { replayed: true, outcome: result.value.outcome, actionId: action.id, idempotencyKey: key, incident: listItem(row) } };
+    return { status: 200, body: { replayed: true, outcome: result.value.outcome, actionId: action.id, idempotencyKey: key, ...(await replayedOrder()), incident: listItem(row) } };
   }
 
   // 7. record: lifecycle events + outbox, in one transaction; retried on a concurrent append (the effect is already keyed).
@@ -1138,6 +1177,7 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
   const pr = ga?.lastPr;
   const saga = ga?.lastSaga;
   // R11: which strategy Git allowed (commit revert or field-level forward-fix) and its dry-run answer.
+  const order = liveOrder as LiveRemediation | null;
   const revertCheckView = ga?.lastCheck
     ? { strategy: ga.lastCheck.chosen, approved: isForwardFix(action) ? "field_forward_fix" : "commit_revert", gitDryRun: ga.lastCheck.dryRun.detail, conflicts: ga.lastCheck.analysis.conflicts.length, preserved: ga.lastCheck.analysis.patch.preserved }
     : null;
@@ -1163,7 +1203,7 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
       s = fold(id, [...s.events, ...r.value]);
     }
     const executed = events.find((e) => e.type === "action_executed");
-    if (executed) Object.assign(executed.payload, { idempotencyKey: key, detail: outcome.detail, channel: action.channel, planId: plan.id, level: action.level, prNumber: pr?.number ?? null, ...(revertCheckView ? { revertCheck: revertCheckView } : {}), saga: saga?.log ?? null, leaseRecovered: (result.value.events[0]?.payload as Record<string, unknown> | undefined)?.leaseRecovered ?? null });
+    if (executed) Object.assign(executed.payload, { idempotencyKey: key, detail: outcome.detail, channel: action.channel, planId: plan.id, level: action.level, prNumber: pr?.number ?? null, ...(revertCheckView ? { revertCheck: revertCheckView } : {}), saga: saga?.log ?? null, leaseRecovered: (result.value.events[0]?.payload as Record<string, unknown> | undefined)?.leaseRecovered ?? null, ...(order ? { liveRemediationId: order.id } : {}) });
     const outbox: AppendOptions["outbox"] =
       ciDelayMs > 0 && pr && outcome.status === "applied"
         ? [{ topic: "saga_step", aggregateId: id, dedupeKey: `saga:${scopedKey}`, payload: { kind: "git_pr.continue", incidentId: id, runId: l.row.runId, prNumber: pr.number, actionId: action.id, idempotencyKey: scopedKey, controller: a.gitops?.controller ?? null }, delayMs: ciDelayMs }]
@@ -1184,6 +1224,7 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
           revertCheck: revertCheckView,
           saga: saga ?? null,
           queued: outbox.length > 0,
+          ...(order ? { liveRemediation: { id: order.id, status: order.status } } : {}),
           incident: listItem(row),
         },
       };
@@ -1215,8 +1256,8 @@ export async function recordVerification(ctx: IncidentCtx, id: string, body: Bod
       return { atMs: at, errorRate: er, total };
     });
   }
-  const holdMs = body?.hold_ms === undefined ? 5 * 60_000 : num(body.hold_ms);
-  if (!Number.isFinite(holdMs) || holdMs < 0 || holdMs > 24 * 3_600_000) throw unprocessable("INVALID_FIELD", "hold_ms must be a number 0..86400000", "e.g. 300000 for 5 minutes", { field: "hold_ms" });
+  const holdIn = body?.hold_ms === undefined ? undefined : num(body.hold_ms);
+  if (holdIn !== undefined && (!Number.isFinite(holdIn) || holdIn < 0 || holdIn > 24 * 3_600_000)) throw unprocessable("INVALID_FIELD", "hold_ms must be a number 0..86400000", "e.g. 300000 for 5 minutes", { field: "hold_ms" });
   let nowIn: number | undefined;
   if (body?.now_ms !== undefined) {
     if (!snapshots) throw unprocessable("INVALID_FIELD", "now_ms is only meaningful with snapshots", "Send snapshots with it, or omit both for a platform-measured verification", { field: "now_ms" });
@@ -1248,19 +1289,34 @@ export async function recordVerification(ctx: IncidentCtx, id: string, body: Bod
   const a = l.analysis;
   const cluster = new SimulatedCluster(ctx.sql, l.row.runId);
   await cluster.seed(a.revisions);
+  // A live feed (demo-mesh) is a real system: without reported snapshots the platform measures its own published
+  // telemetry after the change, and the cause counts as removed once the live system reported the order applied.
+  const liveFeed = !snapshots && isLiveFeed(l.row.scenarioId);
+  const holdMs = holdIn ?? (liveFeed ? 120_000 : 5 * 60_000);
+  const orders = liveFeed ? await ctx.liveRemediations.list({ incidentId: id, limit: 500 }) : [];
+  const appliedOrder = orders.filter((o) => o.status === "applied").at(-1) ?? null;
+  const latestOrder = orders.at(-1) ?? null;
 
-  // Cause removed: the attributed field no longer holds the bad value on the (simulated) cluster.
+  // Cause removed: the attributed field no longer holds the bad value on the (simulated) cluster, or, on a live
+  // feed, the live system reported an order of this incident applied to the real system.
   const cause = l.state.processing.attribution?.cause;
   const live = cause ? await cluster.get(`${cause.objectKind}/${cause.objectName}`, cause.field) : null;
-  const causeRemoved = cause ? live === cause.previousValue : !!l.state.processing.lastExecution;
+  const causeRemoved = orders.length ? appliedOrder !== null : cause ? live === cause.previousValue : !!l.state.processing.lastExecution;
   const prs = await new GitPullRequestStore(ctx.sql).forIncident(id);
   const pendingSync = prs.filter((p) => ["open", "ci_passed", "merged"].includes(p.status));
 
   // Symptom: reported snapshots, or the simulation (fixtures hold no post-remediation telemetry).
   const execAt = l.state.processing.lastExecution?.atMs ?? l.nowMs;
-  let observation: "reported" | "simulated" = "reported";
+  let observation: "reported" | "simulated" | "measured" = "reported";
   let nowMs = l.nowMs;
-  if (!snapshots) {
+  let measuredRunId: string | null = null;
+  if (liveFeed) {
+    observation = "measured";
+    const m = await measuredSnapshots(ctx, l, execAt);
+    snapshots = m?.snapshots ?? [];
+    nowMs = m?.nowMs ?? l.nowMs;
+    measuredRunId = m?.runId ?? null;
+  } else if (!snapshots) {
     observation = "simulated";
     const sim = (l.analysis.run.context ?? {}) as { simulation?: { rollback_restores_service?: boolean }; remediation?: { cause_removed?: boolean } };
     const persists = sim.simulation?.rollback_restores_service === false || sim.remediation?.cause_removed === true;
@@ -1272,20 +1328,32 @@ export async function recordVerification(ctx: IncidentCtx, id: string, body: Bod
   } else {
     nowMs = nowIn ?? Math.max(...snapshots.map((s) => s.atMs));
   }
-  const v = verifyRecovery({ snapshots, objective: a.health.edge.policy.objective, holdMs, nowMs, causeRemoved, minRequests: 10 });
+  const v = snapshots.length
+    ? verifyRecovery({ snapshots, objective: a.health.edge.policy.objective, holdMs, nowMs, causeRemoved, minRequests: 10 })
+    : {
+        causeRemoved,
+        symptomResolved: false,
+        recovered: false,
+        heldForMs: 0,
+        reason: `No snapshot from ${l.row.scenarioId} covers the time after the action yet (it publishes every 30 s); verify again shortly`,
+        next: "keep_watching" as const,
+      };
+  // The live system has not applied the order yet: the symptom cannot have gone, and that is not a failed fix.
+  const awaitingLive = liveFeed && latestOrder?.status === "pending" && !v.recovered;
+  if (awaitingLive) v.reason = `Waiting for ${latestOrder!.feed} to apply ${latestOrder!.id} to the real system; ${v.reason}`;
 
   const steps: [LifecycleCommand, Actor][] = [
     [{ kind: "record_verification", verification: { causeRemoved: v.causeRemoved, symptomResolved: v.symptomResolved, recovered: v.recovered, heldForMs: v.heldForMs, reason: v.reason } }, actor],
   ];
   let next = v.next ?? (v.recovered ? "close" : undefined);
-  if (!v.recovered && pendingSync.length) {
+  if (!v.recovered && (pendingSync.length || awaitingLive)) {
     next = "keep_watching";
   } else if (!v.recovered && v.next !== "keep_watching") {
     steps.push([{ kind: "not_recovered", reason: v.reason }, actor]);
   }
   const { events, state } = await dispatchAll(ctx, l, steps);
   const recorded = events.find((e) => e.type === "recovery_verified" || (e.type === "verification_failed" && (e.payload as Record<string, unknown>).causeRemoved !== undefined));
-  if (recorded) Object.assign(recorded.payload, { observation, next, liveValue: live, expectedValue: cause?.previousValue ?? null, snapshots: snapshots.length, holdMs, pendingSync: pendingSync.map((p) => p.number) });
+  if (recorded) Object.assign(recorded.payload, { observation, next, liveValue: live, expectedValue: cause?.previousValue ?? null, snapshots: snapshots.length, holdMs, pendingSync: pendingSync.map((p) => p.number), ...(liveFeed ? { measuredRunId, liveRemediationId: latestOrder?.id ?? null } : {}) });
 
   // Loop guard: the same failed plan is not tried again; too many failures escalate.
   if (state.status === "PLANNING" && l.plan) {
@@ -1298,8 +1366,49 @@ export async function recordVerification(ctx: IncidentCtx, id: string, body: Bod
   const row = await commit(ctx, l, events);
   return {
     ...summaryOf(row, events),
-    verification: { ...v, next, observation, holdMs, liveValue: live, expectedValue: cause?.previousValue ?? null, pendingSync: pendingSync.map((p) => ({ number: p.number, status: p.status })) },
+    verification: { ...v, next, observation, holdMs, liveValue: live, expectedValue: cause?.previousValue ?? null, pendingSync: pendingSync.map((p) => ({ number: p.number, status: p.status })),
+      ...(liveFeed ? { measuredRunId, liveRemediation: latestOrder ? { id: latestOrder.id, status: latestOrder.status, revertRevisionId: latestOrder.revertRevisionId } : null } : {}),
+    },
   };
+}
+
+/**
+ * The live feed measured after the change: every snapshot run published after the execution, stitched together
+ * without overlap (each run adds only requests newer than the run before it, so a short --window still covers the
+ * whole hold), from the execution on, through the SLO exclusions the console applies (classify + resolveRules + sloPolicyFor), in 30 s
+ * buckets. null when no snapshot covers the time after the execution yet.
+ */
+async function measuredSnapshots(ctx: IncidentCtx, l: Loaded, execAt: number): Promise<{ snapshots: IndicatorSnapshot[]; nowMs: number; runId: string } | null> {
+  const feed = l.row.scenarioId;
+  const after = (await ctx.scenarios.listRuns(200)).filter((r) => r.scenarioId === feed && r.evaluationMs > execAt).sort((x, y) => x.evaluationMs - y.evaluationMs);
+  const newest = after.at(-1);
+  if (!newest) return null;
+  const config = l.analysis.config;
+  const policy = sloPolicyFor(config);
+  const rows: Awaited<ReturnType<typeof ctx.observations.requests>> = [];
+  let covered = execAt - 1;
+  for (const run of after) {
+    for (const r of await ctx.observations.requests(run.id)) if (r.tsMs > covered && r.tsMs <= run.evaluationMs) rows.push(r);
+    covered = Math.max(covered, run.evaluationMs);
+  }
+  const kept = classify(rows, resolveRules(policy.exclusions), { services: new Map(config.services.map((s) => [s.id, s])) }).kept;
+  const BUCKET = 30_000;
+  const n = Math.ceil((newest.evaluationMs - execAt) / BUCKET);
+  const buckets = Array.from({ length: n }, () => ({ total: 0, bad: 0 }));
+  for (const k of kept) {
+    const b = buckets[Math.min(n - 1, Math.floor((k.tsMs - execAt) / BUCKET))];
+    b.total++;
+    if (k.outcome === "error") b.bad++;
+  }
+  const snapshots: IndicatorSnapshot[] = [];
+  buckets.forEach((b, i) => {
+    const start = execAt + i * BUCKET;
+    const end = Math.min(start + BUCKET, newest.evaluationMs);
+    // A trailing sliver of a bucket holds too few requests to say anything; it is left out rather than read as a gap.
+    if (i > 0 && end - start < 10_000) return;
+    snapshots.push({ atMs: end, errorRate: b.total ? b.bad / b.total : 0, total: b.total });
+  });
+  return { snapshots, nowMs: newest.evaluationMs, runId: newest.id };
 }
 
 // ---------- closure ----------

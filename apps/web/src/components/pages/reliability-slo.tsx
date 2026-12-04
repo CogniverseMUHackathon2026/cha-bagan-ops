@@ -241,14 +241,14 @@ export function R8Section({ v, policy }: { v: R8View; policy: string }) {
               {
                 id: "openslo",
                 label: "OpenSLO",
-                filename: "payments-api.openslo.yaml",
+                filename: `${v.service}.openslo.yaml`,
                 text: v.exports.openSlo,
                 note: `${(v.exports.openSlo.match(/^kind: SLO$/gm) ?? []).length} SLOs · ${(v.exports.openSlo.match(/^kind: AlertPolicy$/gm) ?? []).length} alert policies`,
               },
               {
                 id: "prom",
                 label: "Prometheus rules",
-                filename: "payments-api.rules.yaml",
+                filename: `${v.service}.rules.yaml`,
                 text: v.exports.prometheusRules,
                 note: `${(v.exports.prometheusRules.match(/- alert: /g) ?? []).length} alerts · ${(v.exports.prometheusRules.match(/- record: /g) ?? []).length} recording rules`,
               },

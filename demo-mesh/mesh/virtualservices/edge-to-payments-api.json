@@ -1,0 +1,23 @@
+{
+  "apiVersion": "networking.istio.io/v1",
+  "kind": "VirtualService",
+  "metadata": {
+    "name": "edge-to-payments-api",
+    "namespace": "payments"
+  },
+  "spec": {
+    "hosts": [
+      "payments-api"
+    ],
+    "http": [
+      {
+        "timeout": "3s",
+        "retries": {
+          "attempts": 0,
+          "perTryTimeout": "3s",
+          "retryOn": "5xx,connect-failure"
+        }
+      }
+    ]
+  }
+}

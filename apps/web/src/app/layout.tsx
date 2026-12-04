@@ -18,7 +18,7 @@ const themeScript = `(function(){try{var t=localStorage.getItem('theme');if(!t){
 
 async function catalog() {
   "use cache";
-  return readFixtureIndex().scenarios.filter((s) => s.replayable !== false).map((s) => ({ id: s.id, title: s.title }));
+  return readFixtureIndex().scenarios.filter((s) => s.replayable !== false || s.live).map((s) => ({ id: s.id, title: s.title }));
 }
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

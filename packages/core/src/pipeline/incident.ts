@@ -6,7 +6,7 @@
 // when there is nothing to remediate (no failure, or the attribution was declined: a human reviews instead).
 
 import type { PlatformConfig } from "../config";
-import { sloPolicyFor } from "../config";
+import { edgeOf, sloPolicyFor } from "../config";
 import { attribute } from "../attribution/attribute";
 import type { AttributedCause, AttributionResult } from "../attribution/attribute";
 import { factsFromRawContext } from "../attribution/facts";
@@ -272,7 +272,7 @@ export const blastRadiusStage: Stage<An & MeasureOutput & AttributeOutput, Blast
   name: "blast_radius",
   description: "User-visible vs internal error rates, retry amplification, affected services and subsets",
   run(s) {
-    const policy = sloPolicyFor(s.config, "payments-api");
+    const policy = sloPolicyFor(s.config);
     const blast = measureBlastRadius({ requests: s.requests, metrics: s.metrics, services: s.config.services, dependencies: s.config.dependencies, policy, facts: s.facts, attribution: s.attribution });
     const directory = new Map(s.config.services.map((x) => [x.id, x]));
     const kept = classify(s.requests, resolveRules(policy.exclusions), { services: directory }).kept;
@@ -304,7 +304,7 @@ export const planStage: Stage<In & MeasureOutput & AttributeOutput & BlastOutput
   run(s) {
     const att = s.attribution;
     const mechanism = mechanismOf(att);
-    const failingService = att.mechanism?.caller ?? s.services.find((x) => x.evaluation.measured.bad > 0)?.id ?? "payments-api";
+    const failingService = att.mechanism?.caller ?? s.services.find((x) => x.evaluation.measured.bad > 0)?.id ?? edgeOf(s.config).service;
     const constrainedService = att.mechanism?.upstream ?? att.externalUpstream ?? undefined;
     const gitops = gitopsOwnershipOf(s.facts);
     const cause = att.cause;
@@ -323,7 +323,7 @@ export const planStage: Stage<In & MeasureOutput & AttributeOutput & BlastOutput
       incidentId: s.incidentId,
       planId: s.planId,
       mechanism,
-      failingService: att.mechanism?.caller ?? "payments-api",
+      failingService: att.mechanism?.caller ?? edgeOf(s.config).service,
       constrainedService,
       attribution: cause ? attributionRefOf(cause) : null,
       revision: causeRevision,

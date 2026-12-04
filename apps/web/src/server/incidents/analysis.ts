@@ -11,6 +11,7 @@
 
 import {
   analysisPipeline,
+  edgeOf,
   gitopsOwnershipOf,
   mechanismOf,
   PipelineStageError,
@@ -261,7 +262,7 @@ async function computeStages(ctx: Ctx, run: ScenarioRun, root: Span): Promise<Ru
     logs: read.logs,
     spans: read.spans,
     mechanism: mechanismOf(attribution),
-    failingService: attribution.mechanism?.caller ?? health.services.find((s) => s.evaluation.measured.bad > 0)?.id ?? "payments-api",
+    failingService: attribution.mechanism?.caller ?? health.services.find((s) => s.evaluation.measured.bad > 0)?.id ?? edgeOf(config).service,
     constrainedService: attribution.mechanism?.upstream ?? attribution.externalUpstream ?? undefined,
     baselineErrorRate,
     requestsPer30s,

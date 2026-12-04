@@ -82,6 +82,9 @@ export function buildEvidence(args: {
       const scoped =
         (mode === "rate_limited" && m.labels.status === "429") ||
         (mode === "application_error" && args.canary && m.labels.rollout === "canary") ||
+        // Not a canary: the failing service's own counter of its own 5xx answers is the metric behind an
+        // application error (its handler failed; no upstream was involved).
+        (mode === "application_error" && !args.canary && !!caller && m.labels.reporter === caller && /^5/.test(m.labels.status ?? "")) ||
         (mode === "upstream_error" && m.labels.reporter === upstream) ||
         (!["rate_limited", "application_error", "upstream_error"].includes(mode) && m.labels.reporter === "gateway-edge");
       if (scoped) out.metrics.push({ kind: "metric", id: m.id, why: `${m.labels.reporter} reports ${m.value.toLocaleString("en-US")} × ${m.labels.status}${m.labels.response_flags && m.labels.response_flags !== "-" ? " " + m.labels.response_flags : ""}` });

@@ -30,7 +30,7 @@ export const EXCLUSION_RULES: Record<string, ExclusionRule> = {
     kind: "drop",
     id: "off_edge_path",
     label: "Off the edge request path",
-    reason: "service is not on gateway-edge → payments-api → {ledger, kyc, fx-rates-service}",
+    reason: "service is not on the edge request path (edgePath: false in the platform config)",
     matches: (r, ctx) => {
       const svc = ctx.services.get(r.service);
       // Unknown services are NOT silently treated as edge traffic (Section 8): they are excluded and surfaced.

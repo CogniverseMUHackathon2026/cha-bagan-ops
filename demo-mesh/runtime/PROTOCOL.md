@@ -1,0 +1,155 @@
+# demo-mesh internal protocol
+
+How the pieces of `demo-mesh/` talk to each other. Plain Node 24, ES modules (`.mjs`), no dependencies.
+
+```
+loadgen ──HTTP──▶ gateway-edge :7100 ──▶ payments-api :7101 ──▶ ledger-service :7102
+                                                         ├──▶ kyc-service :7103
+                                                         └──▶ fx-rates-service :7104
+   every service = runtime/service-host.mjs <service-id>  (forked child process, one "pod")
+   supervisor (runtime/supervisor.mjs) = control plane + collector + load generator + publisher
+```
+
+## Files
+
+| Path | Owner | What |
+|---|---|---|
+| `runtime/topology.mjs` | shared | ports, upstreams, VirtualService names, cluster names |
+| `runtime/service-host.mjs` | data plane | HTTP server for one service; loads `services/<id>.mjs`; inbound telemetry |
+| `runtime/sidecar.mjs` | data plane | outbound calls with Envoy-like policy (pool, pending queue, timeout, retries, outlier detection, flags) |
+| `services/*.mjs` | **students edit** | application code |
+| `mesh/<plural>/<name>.json` | **students edit** | Kubernetes-like objects: DestinationRule, VirtualService, EnvoyFilter, ConfigMap |
+| `start.mjs`, `runtime/supervisor.mjs`, `runtime/changes.mjs`, `runtime/collector.mjs`, `runtime/loadgen.mjs`, `runtime/publisher.mjs` | control plane | spawn/restart pods, detect changes, collect telemetry, drive traffic, publish snapshots |
+
+## Mesh objects (`mesh/<plural>/<name>.json`)
+
+```json
+{ "apiVersion": "networking.istio.io/v1", "kind": "DestinationRule",
+  "metadata": { "name": "ledger-service", "namespace": "payments" },
+  "spec": { ... } }
+```
+ConfigMaps carry `data` (string values) instead of `spec`. The directory is the resource plural (`destinationrules`, `virtualservices`, `envoyfilters`, `configmaps`).
+
+The supervisor reads every file into one **mesh state** and pushes it to every pod:
+
+```js
+{ DestinationRule: { "ledger-service": spec, ... },
+  VirtualService:  { "payments-to-ledger": spec, ... },
+  EnvoyFilter:     { "edge-local-ratelimit": spec },
+  ConfigMap:       { "ledger-service-config": data, ... } }
+```
+
+Policy fields the sidecar reads (all optional; defaults in brackets):
+
+- DestinationRule `<upstream>`: `trafficPolicy.connectionPool.tcp.maxConnections` [1024], `trafficPolicy.connectionPool.http.http1MaxPendingRequests` [1024], `trafficPolicy.outlierDetection.consecutive5xxErrors` [off], `.baseEjectionTime` ["30s"], `.maxEjectionPercent` [100].
+- VirtualService (name from `VIRTUAL_SERVICES`): `http[0].timeout` ["15s"], `http[0].retries.attempts` [0], `http[0].retries.perTryTimeout`, `http[0].retries.retryOn` ["5xx,connect-failure"].
+- EnvoyFilter `edge-local-ratelimit` (gateway inbound only): `local_rate_limit.token_bucket.max_tokens`, `.tokens_per_fill`, `.fill_interval` ["1s"].
+- ConfigMap `<service>-config`: `data` handed to the service as `ctx.config`.
+
+Field paths for change detection: everything under `spec` without the `spec.` prefix (e.g. `trafficPolicy.connectionPool.tcp.maxConnections`, `http[0].timeout`, `local_rate_limit.token_bucket.max_tokens`); ConfigMap fields as `data.<KEY>`; metadata as `metadata.labels.<k>` / `metadata.annotations.<k>`.
+
+## IPC: supervisor → pod (`child.send`)
+
+The pod is forked as `node runtime/service-host.mjs <service-id>` with env `POD_NAME`, `CODE_VERSION` (content hash of `services/<id>.mjs`). The supervisor sends, right after fork and again on every change:
+
+| Message | Meaning |
+|---|---|
+| `{ type: "mesh", mesh }` | full mesh state (above) |
+| `{ type: "endpoints", endpoints: { [service]: { port, pod, ready } } }` | where every service lives (EDS) |
+| `{ type: "reload", version, pod }` | `services/<id>.mjs` changed: re-import it with `?v=<version>` (no downtime); new pod name |
+
+## IPC: pod → supervisor (`process.send`)
+
+| Message | When |
+|---|---|
+| `{ type: "ready", pod, version }` | module loaded and server listening (also after a successful reload) |
+| `{ type: "crash", error }` | the module failed to load (syntax error, missing `handle` export, top-level throw): sent, then `process.exit(1)` — the supervisor treats it as CrashLoopBackOff |
+| `{ type: "tel", requests, spans, logs, metrics }` | telemetry batch, flushed every 500 ms |
+
+Telemetry records (timestamps are epoch ms):
+
+```js
+EdgeRow   { tsMs, route, service, outcome: "success"|"error", attempt, isCanary, meshRejected, latencyMs, statusCode, responseFlags, requestId, merchantId, pod }
+Span      { tsMs, durationMs, traceId /*32 hex*/, spanId /*16 hex*/, parentSpanId /*or null*/, service, kind: "SERVER"|"CLIENT", statusCode, attributes }
+Log       { tsMs, service, level: "info"|"warning"|"error", message, traceId /*or null*/ }
+Metric    { tsMs, name, labels, value, agg: "sum"|"max" }
+```
+
+Only the gateway emits `EdgeRow`s (one per attempt it served; `outcome` is `error` for status >= 500 or 429; `service` is the service that produced the response — `payments-api` normally, `gateway-edge` when the gateway's own code failed; `meshRejected` is true for 429 RL; `pod` is the payments-api pod). The load generator adds an `EdgeRow` with `service: "gateway-edge"`, 503, `UF` when the gateway itself is unreachable.
+
+Metrics the data plane emits:
+
+| Name | Labels | agg | Who |
+|---|---|---|---|
+| `upstream_rq_total` | `reporter` (caller), `cluster` | sum | sidecar, per call |
+| `upstream_rq_pending_overflow` | `reporter`, `cluster` | sum | sidecar (also `0` per call, so the series exists) |
+| `upstream_cx_overflow` | `reporter`, `cluster` | sum | sidecar, a call had to queue because the pool was full |
+| `upstream_cx_active` | `reporter`, `cluster`, `stat: "max"` | max | sidecar, concurrent calls in flight |
+| `upstream_rq_timeout`, `upstream_rq_retry` | `reporter`, `cluster` | sum | sidecar |
+| `outlier_detection_ejections_active` | `reporter`, `cluster` | max | sidecar (0 or 1 per call) |
+| `istio_requests_total` | `reporter: "source"`, `source_workload`, `destination_workload`, `response_code`, `response_flags` | sum | sidecar |
+| `istio_requests_total` | `reporter: "destination"`, same, `response_flags: "-"` | sum | callee host (caller from `x-ops-caller`) |
+| `http_requests_total`, `http_requests_errors_total` | `reporter` = `service` = the service, `status` (errors only, 5xx) | sum | every host except the gateway, inbound |
+| `envoy_http_local_rate_limited` | `reporter: "gateway-edge"`, `filter: "edge-local-ratelimit"` | sum | gateway host |
+| anything via `ctx.metrics.gauge/count` | `{ service, ...labels }` (no `reporter`) | max / sum | service code |
+
+The collector derives `http_requests_total` / `http_requests_errors_total` (reporter `gateway-edge`) from the edge rows, and `kube_*` metrics from pod state.
+
+## HTTP headers between pods
+
+Request: `x-request-id`, `x-attempt`, `x-merchant-id`, `traceparent` (`00-<trace>-<parent span>-01`), `x-ops-caller` (calling service).
+Response: `x-envoy-response-flags` (flags to relay toward the edge, `-` if none), `x-served-by`, `x-served-by-pod`.
+
+## Service module API (`services/<id>.mjs`)
+
+```js
+export async function handle(req, ctx) { return { status: 200, body: {...} } }
+// req: { method, path, route /* pathname */, query, body, headers, requestId }
+// ctx.service, ctx.pod, ctx.config          ConfigMap data (strings)
+// ctx.call(service, method, path, body)     → { ok, status, body, flags, servedBy, pod, latencyMs }   (never throws)
+// ctx.forward(service)                      → same method/path/body, returns a response that relays status + flags
+// ctx.fail(result, message)                 → logs message (error), returns { status: 5xx, body, flags: result.flags }
+// ctx.log.info/warn/error(message)          → a log line on this request's trace
+// ctx.metrics.gauge(name, labels, value), ctx.metrics.count(name, labels, n)
+// ctx.sleep(ms)
+```
+An exception thrown by `handle` becomes a 500 with an error log `Unhandled exception in <service>: <message>`.
+
+## Real remediation: platform → demo-mesh (pull, like a GitOps agent)
+
+The platform never writes demo-mesh's files. When an approved fix (roll back / revert / patch) is executed on an
+incident of a live feed, the platform records a **remediation order**. The mesh's remediator pulls pending orders,
+applies the revert to the real file, and reports the result. Both calls accept `Authorization: Bearer <LIVE_INGEST_TOKEN>`
+(required only when the platform sets that variable).
+
+`GET /api/live/remediations?feed=LIVE&status=pending` →
+
+```json
+{ "feed": "LIVE", "count": 1, "remediations": [ {
+    "id": "LRM-000001", "feed": "LIVE", "status": "pending",
+    "incidentId": "INC-435", "actionId": "ACT-1-1", "channel": "git_pr", "level": "roll_back",
+    "revisionId": "CFG-L0001",
+    "objectKind": "Deployment", "objectName": "payments-api",
+    "field": "spec.template.spec.containers[payments-api].image",
+    "fromValue": "registry.local/payments-api:b1ae679", "toValue": "registry.local/payments-api:7b43ee3",
+    "approvedBy": "owner-demo", "actor": "owner-demo", "createdAt": "2026-12-05T...Z" } ] }
+```
+
+`fromValue` is the bad value that must be live now; `toValue` is what to restore. `revisionId` is the demo-mesh revision
+id (`CFG-L…`) of the cause when the platform knows it (null otherwise: match by object + field + fromValue).
+A forward-fix may carry several fields comma-joined in `field` / `fromValue` / `toValue` (same order).
+
+`POST /api/live/remediations/{id}` with `{ "status": "applied" | "failed", "detail": "...", "revertRevisionId": "CFG-L0042" | null }` →
+`200 { remediation }`. Only a `pending` order changes; repeating the same report is a no-op `200`; a different report for
+a finished order is `409`.
+
+The mesh applies an order exactly once:
+- mesh field: set the JSON leaf back to `toValue` (number/boolean kept as such; `(absent)` deletes the leaf), write atomically;
+- Deployment image: restore the exact previous file content (kept by content hash under `.state/blobs/`);
+- if the live value is no longer `fromValue` (someone changed it since), report `failed` ("the world changed") and touch nothing.
+
+The resulting change is recorded as the platform's own revision: source `k8s_audit`, author
+`system:serviceaccount:payments:cha-bagan-ops` (service_account), message `revert <revisionId> for <incidentId> (<actionId>, approved by <approvedBy>)`.
+
+Verification of a live incident measures recovery from the feed's snapshots published after the execution
+(`observation: "measured"`), and `causeRemoved` comes from the order's `applied` status.

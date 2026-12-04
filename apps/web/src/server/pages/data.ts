@@ -8,7 +8,7 @@ import type { AutonomyLevel, RequestObservation } from "@ops/core";
 import { getCtx } from "../context";
 import { getIncidentCtx } from "../incidents/context";
 import { repoPath } from "../paths";
-import { readFixtureIndex } from "../scenarios";
+import { isLiveFeed, readFixtureIndex } from "../scenarios";
 import { buildRunView, type RunView } from "../view";
 
 export type Loaded<T> = { ok: true; data: T } | { ok: false; error: string; hint: string };
@@ -37,9 +37,9 @@ export async function attempt<T>(fn: () => Promise<T>): Promise<Loaded<T>> {
   }
 }
 
-/** Whether an id names a replayable scenario in the catalog (exact match; R8-72H and missing advanced fixtures are not). */
+/** Whether an id names a replayable scenario or a live feed in the catalog (exact match; R8-72H and missing advanced fixtures are not). */
 export function isKnownScenario(id: string): boolean {
-  return readFixtureIndex().scenarios.some((x) => x.id === id && x.replayable !== false);
+  return readFixtureIndex().scenarios.some((x) => x.id === id && (x.replayable !== false || x.live === true));
 }
 
 /**
@@ -114,6 +114,8 @@ async function storedRunView(
   const v = await buildRunView(await getCtx(), scenarioId, autonomy, { killSwitch });
   // A replay or config save landed between the key read and the build: serve it, but don't keep it under this key.
   if (!v || v.run.id !== runId || v.health.configVersion !== configVersion) cacheLife("seconds");
+  // A live feed publishes a new run every 30 s: keep each snapshot's view briefly instead of forever.
+  else if (isLiveFeed(scenarioId)) cacheLife("minutes");
   else cacheLife("max");
   return v;
 }

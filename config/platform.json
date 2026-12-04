@@ -9,6 +9,7 @@
     { "id": "settlement-service", "name": "Settlement", "owner": "TEAM-SETTLEMENT", "edgePath": false },
     { "id": "notification-service", "name": "Notifications", "owner": "TEAM-PLATFORM", "edgePath": false }
   ],
+  "edge": { "gateway": "gateway-edge", "service": "payments-api", "routeTemplate": "{caller}-to-{upstream}" },
   "dependencies": {
     "gateway-edge": ["payments-api"],
     "payments-api": ["ledger-service", "kyc-service", "fx-rates-service"],
