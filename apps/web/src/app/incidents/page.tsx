@@ -1,0 +1,94 @@
+import { Suspense } from "react";
+import { Siren } from "lucide-react";
+import { burn } from "@/lib/format";
+import { attempt } from "@/server/pages/data";
+import { listIncidents } from "@/server/pages/incidents";
+import { ErrorState, PageFrame, PageHeader } from "@/components/pages/frame";
+import { IncidentTable, IncidentTableSkeleton } from "@/components/pages/incidents";
+
+export const metadata = { title: "Incidents · Cha-Bagan Ops" };
+
+export default function IncidentsPage() {
+  return (
+    <PageFrame>
+      <PageHeader eyebrow="Incidents" icon={Siren} title="Every failure we replayed." muted="Ranked by what users felt.">
+        One incident per recorded window that went wrong. Severity comes from the error rate people actually saw and how fast it
+        spends the error budget, never from how many errors were logged.
+      </PageHeader>
+      <Suspense fallback={<IncidentsSkeleton />}>
+        <IncidentsBody />
+      </Suspense>
+    </PageFrame>
+  );
+}
+
+async function IncidentsBody() {
+  const res = await attempt(listIncidents);
+  if (!res.ok) return <ErrorState error={res.error} hint={res.hint} />;
+  const { rows, quiet, failed } = res.data;
+  const sev1 = rows.filter((r) => r.severity === "SEV-1").length;
+  const human = rows.filter((r) => r.status.key !== "awaiting").length;
+  const worst = rows.reduce((m, r) => (r.burn > m.burn ? r : m), rows[0] ?? null);
+
+  return (
+    <>
+      <div className="card rise mt-8 grid grid-cols-4 divide-x divide-line">
+        <Cell label="Open incidents" value={String(rows.length)} foot={`from ${rows.length + quiet.length} replayed windows`} />
+        <Cell label="Paging now" value={String(sev1)} tone={sev1 ? "crit" : undefined} foot="SEV-1: both burn windows over threshold" />
+        <Cell label="Need a human first" value={String(human)} tone={human ? "warn" : undefined} foot="cause outside the mesh or not proven" />
+        <Cell
+          label="Fastest budget burn"
+          value={worst ? burn(worst.burn) : "—"}
+          foot={worst ? `INC-${worst.id} · ${worst.title}` : "no burn measured"}
+        />
+      </div>
+
+      <div className="mt-6">
+        <IncidentTable rows={rows} />
+      </div>
+
+      {(quiet.length > 0 || failed.length > 0) && (
+        <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-1 px-1 text-[12px] text-ink-3">
+          {quiet.length > 0 && (
+            <span>
+              Quiet windows (no incident opened): {quiet.map((q) => `${q.id} · ${q.title}`).join(", ")}
+            </span>
+          )}
+          {failed.length > 0 && (
+            <span className="text-warn-ink">Could not replay: {failed.map((q) => q.id).join(", ")}. Check that the fixtures exist and Postgres is up.</span>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+function Cell({ label, value, foot, tone }: { label: string; value: string; foot: string; tone?: "crit" | "warn" }) {
+  const c = tone === "crit" ? "text-crit-ink" : tone === "warn" ? "text-warn-ink" : "text-ink";
+  return (
+    <div className="min-w-0 px-5 py-4">
+      <div className="label">{label}</div>
+      <div className={`num mt-1.5 text-[26px] font-semibold leading-none tracking-[-0.03em] ${c}`}>{value}</div>
+      <div className="mt-2 truncate text-[12px] text-ink-3">{foot}</div>
+    </div>
+  );
+}
+
+function IncidentsSkeleton() {
+  return (
+    <>
+      <div className="card mt-8 grid grid-cols-4 divide-x divide-line">
+        {Array.from({ length: 4 }, (_, i) => (
+          <div key={i} className="px-5 py-4">
+            <span className="skeleton block h-3 w-24" />
+            <span className="skeleton mt-2.5 block h-[26px] w-16" />
+            <span className="skeleton mt-2.5 block h-3 w-40" />
+          </div>
+        ))}
+      </div>
+      <div className="mt-6">
+        <IncidentTableSkeleton />
+      </div>
+    </>
+  );
+}
