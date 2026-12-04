@@ -2,12 +2,15 @@
 //
 // - Claims due messages with FOR UPDATE SKIP LOCKED, so several workers never take the same message.
 // - Each message's effect is written with the claiming transaction and committed together with its
-//   dispatched mark: notifications are delivered once (UNIQUE outbox_id), queued saga steps run once.
+//   dispatched mark: notifications are recorded once (UNIQUE outbox_id) and relayed to the configured Notifier
+//   (NOTIFIER: console log line by default, webhook POST with NOTIFY_WEBHOOK_URL; notifications.ts); a notifier
+//   failure rolls the record back and the message is retried with backoff. Queued saga steps run once.
 // - A heartbeat row every loop is the input of the dead-man's switch (/api/readyz, /api/metrics).
 // - Every APPROVAL_SWEEP_MS it escalates approvals left undecided past the timeout (approvalTimeout.ts):
 //   core approval_timeout, applied once even with several workers (SKIP LOCKED + status re-check + version).
 //
 // Run: pnpm worker   (env: DATABASE_URL from the root .env; WORKER_POLL_MS, WORKER_BATCH, GIT_SIM_CI_FAIL,
+//                     NOTIFIER (console | webhook), NOTIFY_WEBHOOK_URL, NOTIFY_WEBHOOK_SECRET, NOTIFY_WEBHOOK_TIMEOUT_MS,
 //                     APPROVAL_TIMEOUT_MS (default: config safety.approvalTimeoutMinutes, else 15 min),
 //                     APPROVAL_SWEEP_MS (default 15000; 0 disables the sweep),
 //                     APPROVAL_SWEEP_INCIDENTS (optional comma list: sweep only these incidents, e.g. for a demo))
@@ -22,6 +25,7 @@ import { newEventId, PgHeartbeat, PgIncidentStore, PgOutbox, type ClaimedMessage
 import { SimulatedCluster } from "@ops/adapters/src/remediation/simulatedCluster";
 import { GitPullRequestRemediation } from "@ops/adapters/src/remediation/gitPullRequest";
 import { resolveApprovalTimeout, sweepApprovalTimeouts } from "./approvalTimeout";
+import { deliverNotification, workerNotifier } from "./notifications";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -52,6 +56,8 @@ const WORKER: Actor = { id: WORKER_ID, role: "platform", kind: "system" };
 
 const sql = createDb(url);
 const outbox = new PgOutbox(sql);
+// One notifier for the process: a webhook notifier keeps its circuit breaker and retry budget across messages.
+const notifier = workerNotifier(process.env);
 const heartbeat = new PgHeartbeat(sql);
 const stats = {
   startedAt: new Date().toISOString(),
@@ -85,16 +91,12 @@ async function sweepApprovals() {
 const log = (msg: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ ts: new Date().toISOString(), service: "cha-bagan-worker", worker: WORKER_ID, msg, ...extra }));
 
-async function deliverNotification(tx: any, m: ClaimedMessage) {
-  const p = m.payload;
-  const rows = await tx`
-    INSERT INTO notifications (outbox_id, channel, subject, body, entity_id)
-    VALUES (${m.id}, ${String(p.channel ?? "incident")}, ${String(p.subject ?? p.eventType ?? "event")}, ${String(p.body ?? "")}, ${m.aggregateId})
-    ON CONFLICT (outbox_id) DO NOTHING RETURNING id`;
-  if (rows.length) {
-    stats.notifications++;
-    log("notification", { channel: p.channel, entity: m.aggregateId, subject: p.subject, body: p.body });
-  }
+async function relayNotification(tx: any, m: ClaimedMessage) {
+  const receipt = await deliverNotification(tx, m, notifier);
+  if (!receipt) return; // recorded by an earlier delivery of this message: nothing is sent twice
+  stats.notifications++;
+  // The console notifier's own JSON line is the delivery; other notifiers get a relay record here.
+  if (notifier.name !== "console") log("notification_relayed", { notifier: receipt.notifier, channel: m.payload.channel, entity: m.aggregateId, subject: m.payload.subject, detail: receipt.detail });
 }
 
 /** Continue a Git revert saga whose CI/merge/sync was queued with a delay; escalate if it compensated. */
@@ -137,7 +139,7 @@ async function runSagaStep(tx: any, m: ClaimedMessage) {
 }
 
 async function dispatch(tx: any, m: ClaimedMessage) {
-  if (m.topic === "notification") return deliverNotification(tx, m);
+  if (m.topic === "notification") return relayNotification(tx, m);
   if (m.topic === "saga_step") return runSagaStep(tx, m);
   throw new Error(`unknown outbox topic "${m.topic}"`);
 }
@@ -145,7 +147,7 @@ async function dispatch(tx: any, m: ClaimedMessage) {
 let running = true;
 async function loop() {
   await migrate(sql, resolve(root, "packages/adapters/src/db/migrations"));
-  log("started", { pollMs: POLL_MS, batch: BATCH, approvalSweepMs: SWEEP_MS, approvalSweepOnly: SWEEP_ONLY.length ? SWEEP_ONLY : "all", approvalTimeout: await resolveApprovalTimeout(sql) });
+  log("started", { pollMs: POLL_MS, batch: BATCH, notifier: notifier.name, approvalSweepMs: SWEEP_MS, approvalSweepOnly: SWEEP_ONLY.length ? SWEEP_ONLY : "all", approvalTimeout: await resolveApprovalTimeout(sql) });
   while (running) {
     stats.loops++;
     try {

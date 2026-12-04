@@ -18,7 +18,8 @@ import type { Clock } from "../ports";
 import { proposePlan, type FailureMechanism } from "../remediation/planner";
 import { actionDigest, type ProposedAction, type RemediationPlan } from "../remediation/types";
 import { runSafetyChain } from "../safety/chain";
-import { safetyPolicyFrom, type ApprovalGrant, type AutonomyLevel, type GateDecision, type GitOpsOwnership } from "../safety/types";
+import { DEFAULT_GUARDS } from "../safety/guards";
+import { safetyPolicyFrom, type ApprovalGrant, type AutonomyLevel, type GateDecision, type GitOpsOwnership, type Guard, type SafetyContext } from "../safety/types";
 import { evaluateSlo, type SloEvaluation } from "../slo/evaluate";
 import { resolveRules } from "../slo/exclusions";
 import { classify } from "../slo/sli";
@@ -28,9 +29,8 @@ import { Pipeline, proceed, stop, type PipelineRun, type Stage, type StageHooks 
 
 // ---------- input and per-stage outputs ----------
 
-export interface IncidentPipelineInput {
-  incidentId: string;
-  planId: string;
+/** What the analysis half of the chain (measure → severity) reads: one run's rows, its changes, context and config. */
+export interface AnalysisInput {
   windowStartMs: number;
   windowEndMs: number;
   evaluationMs: number;
@@ -42,6 +42,12 @@ export interface IncidentPipelineInput {
   /** Raw run context (pods, gitops, change records, change sources ...), read through factsFromRawContext. */
   context: Record<string, unknown>;
   config: PlatformConfig;
+}
+
+/** The whole chain's input: the analysis input plus what the plan and gate stages need. */
+export interface IncidentPipelineInput extends AnalysisInput {
+  incidentId: string;
+  planId: string;
   gate: {
     autonomy: AutonomyLevel;
     killSwitch: boolean;
@@ -119,9 +125,11 @@ export const sameObjectTarget: TargetRevisionStrategy = (action, s) => {
 
 export interface IncidentPipelineOptions {
   /** Post-process the attribution (e.g. the API adds live telemetry gaps as unknowns). Default: unchanged. */
-  afterAttribute?: (attribution: AttributionResult, input: IncidentPipelineInput) => AttributionResult;
+  afterAttribute?: (attribution: AttributionResult, input: AnalysisInput) => AttributionResult;
   /** Default causeRevisionTarget (the console view). */
   targetRevision?: TargetRevisionStrategy;
+  /** The safety chain's guards. Default DEFAULT_GUARDS; the app passes guardsWithRegressionPrediction(), its real gate. */
+  guards?: Guard[];
 }
 
 // ---------- helpers shared with the web app (identical to server/view.ts and server/incidents/analysis.ts) ----------
@@ -160,6 +168,18 @@ export function gitopsOwnershipOf(facts: PlatformFacts): GitOpsOwnership | null 
     : null;
 }
 
+/**
+ * GitOps ownership as the gate reads it: the base ownership plus the controller facts only the R11 silent-regression
+ * guard reads (controller family, last reconcile, when a closed sync window opens). The default guards ignore them.
+ * Same as the incident API's gate (server/incidents/service.ts gitopsForGate).
+ */
+export function gateGitOpsOf(gitops: GitOpsOwnership | null, facts: PlatformFacts): SafetyContext["gitops"] {
+  if (!gitops) return null;
+  const f = facts.gitops;
+  const syncWindow = gitops.syncWindow ? { ...gitops.syncWindow, opensAtMs: f?.syncWindowOpensAtMs } : gitops.syncWindow;
+  return { ...gitops, syncWindow, kind: f?.kind, lastReconcileAtMs: f?.lastReconcileAtMs } as SafetyContext["gitops"];
+}
+
 /** The lifecycle's AttributionRef for an attributed cause (what `attribute` commands carry). */
 export function attributionRefOf(cause: AttributedCause): AttributionRef {
   return {
@@ -176,8 +196,11 @@ export function attributionRefOf(cause: AttributedCause): AttributionRef {
 // ---------- the stages ----------
 
 type In = IncidentPipelineInput;
+// measure → severity read only the analysis input, so the run analysis (server/incidents/analysis.ts) runs them
+// without an incident, plan id or gate settings; plan and gate need the whole input.
+type An = AnalysisInput;
 
-export const measureStage: Stage<In, MeasureOutput> = {
+export const measureStage: Stage<An, MeasureOutput> = {
   name: "measure",
   description: "Honest SLI on the edge path: exclusions, burn ladder, budget; metric path cross-check; per-service indicators",
   run(s) {
@@ -211,7 +234,7 @@ export const measureStage: Stage<In, MeasureOutput> = {
   },
 };
 
-export function attributeStage(after?: IncidentPipelineOptions["afterAttribute"]): Stage<In & MeasureOutput, AttributeOutput> {
+export function attributeStage(after?: IncidentPipelineOptions["afterAttribute"]): Stage<An & MeasureOutput, AttributeOutput> {
   return {
     name: "attribute",
     description: "Classify failures by response flag × reporter, rank change candidates by mechanism, name the cause or decline",
@@ -245,7 +268,7 @@ export function attributeStage(after?: IncidentPipelineOptions["afterAttribute"]
   };
 }
 
-export const blastRadiusStage: Stage<In & MeasureOutput & AttributeOutput, BlastOutput> = {
+export const blastRadiusStage: Stage<An & MeasureOutput & AttributeOutput, BlastOutput> = {
   name: "blast_radius",
   description: "User-visible vs internal error rates, retry amplification, affected services and subsets",
   run(s) {
@@ -266,7 +289,7 @@ export const blastRadiusStage: Stage<In & MeasureOutput & AttributeOutput, Blast
   },
 };
 
-export const severityStage: Stage<In & MeasureOutput & AttributeOutput & BlastOutput, SeverityOutput> = {
+export const severityStage: Stage<An & MeasureOutput & AttributeOutput & BlastOutput, SeverityOutput> = {
   name: "severity",
   description: "Severity from the user-visible impact and burn, never from the internal attempt rate",
   run(s) {
@@ -317,7 +340,7 @@ export const planStage: Stage<In & MeasureOutput & AttributeOutput & BlastOutput
   },
 };
 
-export function gateStage(target: TargetRevisionStrategy = causeRevisionTarget): Stage<In & MeasureOutput & AttributeOutput & BlastOutput & SeverityOutput & PlanOutput, GateOutput> {
+export function gateStage(target: TargetRevisionStrategy = causeRevisionTarget, guards: Guard[] = DEFAULT_GUARDS): Stage<In & MeasureOutput & AttributeOutput & BlastOutput & SeverityOutput & PlanOutput, GateOutput> {
   return {
     name: "gate",
     description: "Safety chain (Chain of Responsibility) on every proposed action; the model never runs it",
@@ -326,6 +349,7 @@ export function gateStage(target: TargetRevisionStrategy = causeRevisionTarget):
       if (!s.plan) return stop({ gates }, "no plan to gate");
       const policy = safetyPolicyFrom(s.config);
       const changeRecords = s.facts.changeRecords.map((c) => ({ id: c.id, type: c.type, status: c.status, openedBy: c.openedBy }));
+      const gitops = gateGitOpsOf(s.gitops, s.facts);
       for (const action of s.plan.actions) {
         gates.push({
           actionId: action.id,
@@ -334,14 +358,14 @@ export function gateStage(target: TargetRevisionStrategy = causeRevisionTarget):
             argsDigest: actionDigest(action),
             targetRevision: target(action, s) ?? undefined,
             changeRecords,
-            gitops: s.gitops,
+            gitops,
             autonomy: s.gate.autonomy,
             killSwitch: s.gate.killSwitch,
             ...(s.gate.approvalFor ? { approval: s.gate.approvalFor(action) } : {}),
             ...(s.gate.approvalRequestedAtMs ? { approvalRequestedAtMs: s.gate.approvalRequestedAtMs(action) } : {}),
             nowMs: s.gate.nowMs ?? s.evaluationMs,
             policy,
-          }),
+          }, guards),
         });
       }
       const count = (o: GateDecision["outcome"]) => gates.filter((g) => g.decision.outcome === o).length;
@@ -364,7 +388,24 @@ export function incidentPipeline(opts: IncidentPipelineOptions = {}) {
     .then(blastRadiusStage)
     .then(severityStage)
     .then(planStage)
-    .then(gateStage(opts.targetRevision ?? causeRevisionTarget));
+    .then(gateStage(opts.targetRevision ?? causeRevisionTarget, opts.guards));
+}
+
+// The same chain in its two halves, for callers that analyse once and act many times: the run analysis
+// (server/incidents/analysis.ts) runs measure → severity once per run and config version and caches it; the console
+// view (server/view.ts) continues with plan → gate per autonomy / kill-switch setting. Same stages, same order.
+
+/** measure → attribute → blast_radius → severity. */
+export function analysisPipeline(opts: Pick<IncidentPipelineOptions, "afterAttribute"> = {}) {
+  return Pipeline.start<AnalysisInput>("analyze").then(measureStage).then(attributeStage(opts.afterAttribute)).then(blastRadiusStage).then(severityStage);
+}
+
+/** What the analysis half hands to the action half, plus the incident, plan id and gate settings. */
+export type AnalyzedIncident = IncidentPipelineInput & MeasureOutput & AttributeOutput & BlastOutput & SeverityOutput;
+
+/** plan → gate, continuing from an analysis. */
+export function actionPipeline(opts: Pick<IncidentPipelineOptions, "targetRevision" | "guards"> = {}) {
+  return Pipeline.start<AnalyzedIncident>("act").then(planStage).then(gateStage(opts.targetRevision ?? causeRevisionTarget, opts.guards));
 }
 
 export interface IncidentAnalysis {

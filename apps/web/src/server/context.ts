@@ -2,6 +2,8 @@
 
 import {
   createDb,
+  fixtureChangeSources,
+  FixtureChangeFeed,
   loadPlatformConfig,
   migrate,
   PgAuditStore,
@@ -10,7 +12,7 @@ import {
   PgScenarioStore,
   type Sql,
 } from "@ops/adapters";
-import type { Clock } from "@ops/core";
+import type { ChangeEventSource, Clock, ScenarioRun } from "@ops/core";
 import { repoPath } from "./paths";
 import { selectTelemetry, type TelemetrySelection } from "./telemetry/select";
 
@@ -60,4 +62,17 @@ async function init(): Promise<Ctx> {
   const observations = new PgObservationStore(sql);
   const telemetry = selectTelemetry({ fixture: observations, scenarios });
   return { sql, config, scenarios, observations, audit, clock: { now: () => Date.now() }, telemetry };
+}
+
+/**
+ * R10 change-event sources for one run: one ChangeEventSource adapter per source instance (Git repositories, the
+ * GitOps controller, the Kubernetes audit log, the flag service), for the core's searchChangeSources. In replay the
+ * run's stored config_revisions play each vendor's API (FixtureChangeFeed) and the run's declared inventory
+ * (context.change_sources) decides which instances exist and which are unreachable; a live deployment wires
+ * readers for the real Git / Argo CD / API-server / flag-service clients here instead. (A function of the context,
+ * not a field, so a context cached across hot reloads picks it up.)
+ */
+export async function changeSourcesFor(ctx: Pick<Ctx, "observations">, run: ScenarioRun): Promise<ChangeEventSource[]> {
+  const feed = new FixtureChangeFeed().add(run.id, { context: run.context, revisions: await ctx.observations.listChanges(run.id) });
+  return fixtureChangeSources(feed, run.id);
 }

@@ -144,6 +144,65 @@ export function withStageSpan<T>(stage: string, attrs: Attributes, fn: (span: Sp
   });
 }
 
+/**
+ * Wall clock with sub-millisecond resolution, the Clock a core pipeline runs on when its StageRecords become spans
+ * (Date.now() would time most pure stages at 0 ms).
+ */
+export const stageClock = { now: () => performance.timeOrigin + performance.now() };
+
+/** A finished core pipeline stage (structural copy of @ops/core StageRecord). */
+export interface StageRecordLike {
+  pipeline: string;
+  stage: string;
+  index: number;
+  status: "ok" | "stopped" | "skipped" | "error";
+  startedAtMs: number;
+  endedAtMs: number;
+  summary: string;
+  reason?: string;
+  attributes: Record<string, string | number | boolean>;
+}
+
+/**
+ * Records one core pipeline stage (Pipes and Filters StageRecord, R13) as a `stage <name>` span after it ran, timed by
+ * the record itself (the pipeline's Clock), so a pure synchronous chain still yields one span per stage. The span
+ * carries the record's attributes, its status, summary and stop/skip reason, then `attrs` (the caller's richer view
+ * of the stage's output, which wins on a clash). `name` renames the stage for dashboards; `startMs` widens the span
+ * to include I/O done for the stage before the chain ran. ops.stage.duration / ops.stage.runs are recorded as for
+ * withStageSpan. Never throws.
+ */
+export function recordStageSpan(
+  r: StageRecordLike,
+  opts: { name?: string; parent?: Span; startMs?: number; attrs?: Record<string, AttributeValue | null | undefined> } = {},
+) {
+  safe(() => {
+    const stage = opts.name ?? r.stage;
+    const startMs = Math.min(opts.startMs ?? r.startedAtMs, r.startedAtMs);
+    const merged: Record<string, AttributeValue | null | undefined> = {
+      "ops.stage": stage,
+      "ops.pipeline": r.pipeline,
+      "ops.stage.index": r.index,
+      "ops.stage.status": r.status,
+      "ops.stage.summary": r.summary ? clip(r.summary) : undefined,
+      "ops.stage.reason": r.reason ? clip(r.reason) : undefined,
+      ...r.attributes,
+      ...(opts.attrs ?? {}),
+    };
+    const clean: Attributes = {};
+    for (const [k, v] of Object.entries(merged)) if (v !== undefined && v !== null) clean[k] = v;
+    const parentCtx = opts.parent ? trace.setSpan(context.active(), opts.parent) : context.active();
+    const span = tracer().startSpan(`stage ${stage}`, { kind: SpanKind.INTERNAL, attributes: clean, startTime: startMs }, parentCtx);
+    const failed = r.status === "error";
+    span.setStatus(failed ? { code: SpanStatusCode.ERROR, message: clip(r.reason ?? r.summary) } : { code: SpanStatusCode.OK });
+    span.end(Math.max(startMs, r.endedAtMs));
+    if (r.status === "skipped") return; // not run: no duration to record
+    const outcome = failed ? "error" : "ok";
+    const i = instruments();
+    i.stageDuration.record(Math.max(0, r.endedAtMs - startMs) / 1000, { stage, outcome });
+    i.stageRuns.add(1, { stage, outcome });
+  });
+}
+
 /** One span per agent tool call (query_metrics, get_trace, open_revert_pr, ...). */
 export function withToolSpan<T>(tool: string, attrs: Attributes, fn: (span: Span) => Promise<T>): Promise<T> {
   return inSpan(`tool ${tool}`, { "ops.tool": tool, ...attrs }, SpanKind.CLIENT, fn, (ok, s) => {

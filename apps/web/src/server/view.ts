@@ -2,34 +2,36 @@
 // the current config through the pure core: nothing is hard-coded per scenario. Indicator, attribution, blast
 // radius and severity come from the shared run analysis (incidents/analysis.ts), which reads metrics, logs and
 // traces through ctx.telemetry (live backends with TELEMETRY_ADAPTER=live, with failover); `telemetry` says
-// which path served them and whether it is degraded. Plan and gate are spans too (R13).
+// which path served them and whether it is degraded. Plan and gate continue the core incident chain from that
+// analysis (Pipes and Filters: plan → gate, core pipeline/incident.ts); each stage is a span too (R13).
 
 import {
-  actionDigest,
+  actionPipeline,
+  causeRevisionTarget,
   classify,
-  proposePlan,
+  guardsWithRegressionPrediction,
+  PipelineStageError,
   resolveRules,
-  runSafetyChain,
-  safetyPolicyFrom,
   sloPolicyFor,
+  type AnalyzedIncident,
   type AttributionResult,
   type AutonomyLevel,
   type BlastRadius,
   type ConfigRevision,
-  type FailureMechanism,
   type GateDecision,
   type LogLine,
   type MetricSample,
   type RemediationPlan,
   type ScenarioRun,
   type SeverityDecision,
+  type StageRecord,
   type TraceSpan,
 } from "@ops/core";
 import type { Ctx } from "./context";
 import type { HealthView } from "./health";
 import { analyzeRun } from "./incidents/analysis";
 import { playScenario, readFixtureIndex } from "./scenarios";
-import { gateDecisionAttrs, setSpanAttrs, withStageSpanSync } from "./telemetry";
+import { gateDecisionAttrs, recordStageSpan, stageClock } from "./telemetry";
 import type { TelemetrySource } from "./telemetry/read";
 
 export interface SeriesPoint {
@@ -88,26 +90,11 @@ async function resolveRun(ctx: Ctx, scenarioId: string): Promise<ScenarioRun | n
   return res.ok ? res.run : null;
 }
 
-function mechanismFor(att: AttributionResult): FailureMechanism {
-  const m = att.mechanism;
-  if (!m) return "unknown";
-  if (m.segment === "canary") return "canary";
-  if (m.segment === "pod") return "pod_crash";
-  switch (m.mode) {
-    case "pool_overflow":
-      return "pool_overflow";
-    case "host_ejection":
-      return "host_ejection";
-    case "deadline_exceeded":
-      return "deadline";
-    case "upstream_error":
-      return "upstream_error";
-    case "rate_limited":
-      return "rate_limited";
-    default:
-      return "unknown";
-  }
-}
+/**
+ * The console's half of the core chain, plan → gate. The gate runs the incident API's guard list (the default chain
+ * plus the R11 silent-regression guard) and targets the reverted revision, else the cause's revision.
+ */
+const planAndGate = actionPipeline({ targetRevision: causeRevisionTarget, guards: guardsWithRegressionPrediction() });
 
 export async function buildRunView(
   ctx: Ctx,
@@ -155,73 +142,62 @@ export async function buildRunView(
     routeMap.set(k.route, rt);
   }
 
-  // Plan + safety gate for each proposed action, at the given autonomy level and kill-switch state.
-  let plan: RemediationPlan | null = null;
-  const gates: RunView["gates"] = [];
-  if (attribution.kind === "attributed" || attribution.kind === "external") {
-    const cause = attribution.cause;
-    const rev =
-      cause?.changeEvent.kind === "revision"
-        ? (revisions.find((r) => r.id === (cause.changeEvent as { revisionId: string }).revisionId) ?? null)
-        : null;
-    let k = 0;
-    plan = withStageSpanSync("plan", { "ops.run.id": run.id, "ops.scenario.id": run.scenarioId }, (span) => {
-      const p = proposePlan({
-      incidentId: `INC-${run.scenarioId}`,
-      planId: `PLAN-${run.scenarioId}`,
-      mechanism: mechanismFor(attribution),
-      failingService: attribution.mechanism?.caller ?? "payments-api",
-      constrainedService: attribution.mechanism?.upstream ?? attribution.externalUpstream ?? undefined,
-      attribution: cause
-        ? {
-            objectKind: cause.objectKind,
-            objectName: cause.objectName,
-            field: cause.field,
-            previousValue: cause.previousValue,
-            currentValue: cause.currentValue,
-            changeEvent: cause.changeEvent.kind === "revision" ? cause.changeEvent.commitSha : cause.changeEvent.description,
-            revisionId: cause.changeEvent.kind === "revision" ? cause.changeEvent.revisionId : undefined,
-          }
-        : null,
-      revision: rev,
-      pod: attribution.mechanism?.pod ?? undefined,
-      canaryRollout: cause?.objectKind === "Rollout" ? cause.objectName : undefined,
-      newActionId: () => `ACT-${String(++k).padStart(3, "0")}`,
-      });
-      setSpanAttrs(span, { "ops.plan.id": p.id, "ops.plan.digest": p.digest, "ops.plan.actions": p.actions.map((x) => `${x.id}:${x.level}`), "ops.plan.mechanism": mechanismFor(attribution) });
-      return p;
-    });
-    const safety = safetyPolicyFrom(config);
-    const gitops = facts.gitops
-      ? {
-          controller: facts.gitops.controller,
-          repository: facts.gitops.repository,
-          selfHeal: facts.gitops.selfHeal,
-          managedPaths: facts.gitops.managedPaths,
-          reconcileIntervalSeconds: facts.gitops.reconcileIntervalSeconds,
-          syncWindow: facts.gitops.syncWindow ? { open: false, reason: facts.gitops.syncWindow } : null,
-        }
-      : null;
-    for (const action of plan.actions) {
-      const target = action.revertsRevisionId ? revisions.find((r) => r.id === action.revertsRevisionId) : (rev ?? undefined);
-      const decision = withStageSpanSync("gate", { "ops.run.id": run.id, "ops.action.id": action.id, "ops.action.level": action.level, "ops.autonomy": autonomy, "ops.kill_switch": killSwitch }, (span) => {
-        const d = runSafetyChain({
-          action,
-          argsDigest: actionDigest(action),
-          targetRevision: target ?? undefined,
-          changeRecords: facts.changeRecords.map((c) => ({ id: c.id, type: c.type, status: c.status, openedBy: c.openedBy })),
-          gitops,
-          autonomy,
-          killSwitch,
-          nowMs: run.evaluationMs,
-          policy: safety,
+  // Plan + safety gate for each proposed action, at the given autonomy level and kill-switch state: the chain
+  // continues from the analysis state. The plan stage ends it, with a recorded reason, when there is no cause to act
+  // on (no failure, or the attribution was declined), and the gate is then recorded as skipped.
+  const spanBase = { "ops.run.id": run.id, "ops.scenario.id": run.scenarioId };
+  const recordSpans = (records: StageRecord[], plan: RemediationPlan | null, gates: RunView["gates"], mechanism?: string) => {
+    for (const r of records) {
+      if (r.stage === "plan") {
+        recordStageSpan(r, {
+          attrs: plan
+            ? { ...spanBase, "ops.plan.id": plan.id, "ops.plan.digest": plan.digest, "ops.plan.actions": plan.actions.map((x) => `${x.id}:${x.level}`), "ops.plan.mechanism": mechanism }
+            : spanBase,
         });
-        setSpanAttrs(span, gateDecisionAttrs(d));
-        return d;
-      });
-      gates.push({ actionId: action.id, decision });
+      } else if (r.stage === "gate" && plan && gates.length) {
+        // One gate span per action, as before: each carries that action's decision (outcome, mode, guards ...).
+        for (const g of gates) {
+          const action = plan.actions.find((a) => a.id === g.actionId);
+          recordStageSpan(r, { attrs: { ...spanBase, "ops.action.id": g.actionId, "ops.action.level": action?.level, "ops.autonomy": autonomy, "ops.kill_switch": killSwitch, ...gateDecisionAttrs(g.decision) } });
+        }
+      } else {
+        recordStageSpan(r, { attrs: { ...spanBase, "ops.autonomy": autonomy, "ops.kill_switch": killSwitch } });
+      }
     }
+  };
+  const input: AnalyzedIncident = {
+    incidentId: `INC-${run.scenarioId}`,
+    planId: `PLAN-${run.scenarioId}`,
+    windowStartMs: run.windowStartMs,
+    windowEndMs: run.windowEndMs,
+    evaluationMs: run.evaluationMs,
+    requests,
+    metrics,
+    logs,
+    spans,
+    revisions,
+    context: run.context,
+    config,
+    gate: { autonomy, killSwitch },
+    facts,
+    edge: health.edge,
+    services: health.services,
+    attribution,
+    blast,
+    baselineErrorRate: analysis.baselineErrorRate,
+    requestsPer30s: analysis.requestsPer30s,
+    severity,
+  };
+  let chain: ReturnType<typeof planAndGate.run>;
+  try {
+    chain = planAndGate.run(input, stageClock);
+  } catch (e) {
+    if (e instanceof PipelineStageError) recordSpans(e.records, null, []);
+    throw e;
   }
+  const plan: RemediationPlan | null = chain.state.plan ?? null;
+  const gates: RunView["gates"] = chain.state.gates ?? [];
+  recordSpans(chain.stages, plan, gates, chain.state.mechanism);
 
   // A trace that shows the failure: prefer one holding an orphan CLIENT span.
   const orphanIds = attribution.evidence.orphanClientSpans;

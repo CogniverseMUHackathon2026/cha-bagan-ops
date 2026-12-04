@@ -19,7 +19,8 @@ import type {
 } from "../ports";
 import { digestOf } from "../remediation/types";
 import { runSafetyChain } from "../safety/chain";
-import type { ApprovalGrant, GateDecision, SafetyContext } from "../safety/types";
+import { DEFAULT_GUARDS } from "../safety/guards";
+import type { ApprovalGrant, GateDecision, Guard, SafetyContext } from "../safety/types";
 
 export const COMMAND_PLATFORM_ACTOR: Actor = { id: "platform", role: "platform", kind: "system" };
 
@@ -62,8 +63,11 @@ function refuse(
   };
 }
 
-/** Decide one command against the current state. Pure: same state, command and context → same result. */
-export function decideIncidentCommand(state: IncidentState, cmd: IncidentCommand, ctx: IncidentCommandContext, prior?: PriorCommand): IncidentCommandResult {
+/**
+ * Decide one command against the current state. Pure: same state, command and context → same result. `guards` is the
+ * safety chain (default DEFAULT_GUARDS; the app's gate is guardsWithRegressionPrediction()).
+ */
+export function decideIncidentCommand(state: IncidentState, cmd: IncidentCommand, ctx: IncidentCommandContext, prior?: PriorCommand, guards: Guard[] = DEFAULT_GUARDS): IncidentCommandResult {
   // 1. validation
   if (cmd.incidentId !== state.id) {
     return refuse(state, cmd, { code: "INCIDENT_MISMATCH", by: "validation", message: `Command is for ${cmd.incidentId}, not ${state.id}` });
@@ -93,7 +97,7 @@ export function decideIncidentCommand(state: IncidentState, cmd: IncidentCommand
       const grant: ApprovalGrant = { actionId, argsDigest: safety.argsDigest, approvedBy: cmd.actor.id, role: cmd.actor.role, approverKind: cmd.actor.kind, atMs: ctx.events.nowMs };
       safety = { ...safety, approval: grant };
     }
-    gate = runSafetyChain(safety);
+    gate = runSafetyChain(safety, guards);
     const approvalVerdict = gate.trace.find((t) => t.guardId === "approval");
     if (cmd.kind === "approve" && (approvalVerdict?.facts?.refusal === "role_mismatch" || approvalVerdict?.facts?.refusal === "not_human")) {
       return refuse(state, cmd, { code: "ROLE_REQUIRED", by: "safety", guard: "approval", message: approvalVerdict.reason }, [], gate);
@@ -153,11 +157,14 @@ export function decideIncidentCommand(state: IncidentState, cmd: IncidentCommand
 
 /** The handler behind the IncidentCommand port. */
 export class IncidentCommandDispatcher implements IncidentCommandHandler {
-  constructor(private readonly priorFor: (incidentId: string, key: string) => PriorCommand | undefined = () => undefined) {}
+  constructor(
+    private readonly priorFor: (incidentId: string, key: string) => PriorCommand | undefined = () => undefined,
+    private readonly guards: Guard[] = DEFAULT_GUARDS,
+  ) {}
 
   handle(state: IncidentState, command: IncidentCommand, ctx: IncidentCommandContext): IncidentCommandResult {
     const prior = command.idempotencyKey ? this.priorFor(command.incidentId, command.idempotencyKey) : undefined;
-    return decideIncidentCommand(state, command, ctx, prior);
+    return decideIncidentCommand(state, command, ctx, prior, this.guards);
   }
 }
 
@@ -166,6 +173,8 @@ export interface InMemoryCommandBusOptions {
   newId?: () => string;
   /** Safety context for an action of an incident (from the current plan and analysis); omit to skip the safety chain. */
   safetyFor?: (incidentId: string, actionId: string, state: IncidentState) => SafetyContext | null;
+  /** The safety chain's guards. Default DEFAULT_GUARDS; pass guardsWithRegressionPrediction() for the app's gate. */
+  guards?: Guard[];
 }
 
 /**
@@ -183,7 +192,7 @@ export class InMemoryCommandBus implements CommandBus {
 
   constructor(private readonly opts: InMemoryCommandBusOptions) {
     this.newId = opts.newId ?? (() => `CMD-EV-${String(++this.seq).padStart(5, "0")}`);
-    this.handler = new IncidentCommandDispatcher((incidentId, key) => this.keys.get(`${incidentId}:${key}`));
+    this.handler = new IncidentCommandDispatcher((incidentId, key) => this.keys.get(`${incidentId}:${key}`), opts.guards);
   }
 
   /** Start a stream (e.g. with the events of detect()). */

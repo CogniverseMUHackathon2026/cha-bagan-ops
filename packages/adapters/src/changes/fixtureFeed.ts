@@ -144,15 +144,18 @@ const DEFAULT_NAMES: Record<ChangeSource, string> = {
   feature_flag: "feature-flags",
 };
 
-/** Serves every registered run's changes through the four vendor readers. */
+/** What the feed reads of a run: its recorded changes and its context (the declared source inventory). */
+export type ChangeFeedRun = Pick<ScenarioData, "revisions" | "context">;
+
+/** Serves every registered run's changes through the four vendor readers (a fixture, or a stored replay run). */
 export class FixtureChangeFeed implements GitCommitReader, GitOpsSyncReader, K8sAuditReader, FlagChangeReader {
-  private readonly runs = new Map<string, ScenarioData>();
+  private readonly runs = new Map<string, ChangeFeedRun>();
 
   static fromScenario(data: ScenarioData, runId: string = data.id): FixtureChangeFeed {
     return new FixtureChangeFeed().add(runId, data);
   }
 
-  add(runId: string, data: ScenarioData): this {
+  add(runId: string, data: ChangeFeedRun): this {
     this.runs.set(runId, data);
     return this;
   }
