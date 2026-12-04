@@ -137,7 +137,8 @@ export function generatePostIncidentReview(input: PostIncidentReviewInput): Post
   const actionItems: ActionItem[] = [];
   const owner = (svc: string | null | undefined) => (svc ? input.blast?.affectedServices.find((a) => a.service === svc)?.owner ?? `${svc} owner` : "platform team");
   if (att.kind === "attributed" && att.cause) {
-    actionItems.push({ owner: att.cause.principals?.author ?? "change owner", action: `Review the guardrail for ${att.cause.objectKind}/${att.cause.objectName} ${att.cause.field} (e.g. a policy check on lowering it below observed peak)`, why: "the change reached production and bound at load" });
+    // Blameless: the item goes to the team that owns the guardrail, never to the person who made the change.
+    actionItems.push({ owner: owner(att.mechanism?.upstream ?? att.mechanism?.caller), action: `Review the guardrail for ${att.cause.objectKind}/${att.cause.objectName} ${att.cause.field} (e.g. a policy check on lowering it below observed peak)`, why: "the change reached production and bound at load" });
   }
   if (att.kind === "external" && att.externalUpstream) actionItems.push({ owner: owner(att.externalUpstream), action: `Investigate ${att.externalDependency?.resource ?? "the failing dependency"} in ${att.externalUpstream}`, why: "the root cause is inside the upstream, not in the mesh" });
   if (att.kind === "declined") actionItems.push({ owner: "observability team", action: `Close the blind spots: ${att.missingEvidence.slice(0, 3).join("; ")}`, why: "the platform could not attribute without them" });
