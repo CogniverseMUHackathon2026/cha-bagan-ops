@@ -99,7 +99,7 @@ const gateSettings = cache(async (): Promise<{ autonomy: AutonomyLevel; killSwit
 /** Latest runs + config version, read once per request (the incidents list asks for eight views at once). */
 const cacheKeys = cache(async () => {
   const ctx = await getCtx();
-  const [runs, { version }] = await Promise.all([ctx.scenarios.listRuns(200), ctx.config.current()]);
+  const [runs, { version }] = await Promise.all([ctx.scenarios.latestPerScenario(), ctx.config.current()]);
   return { runs, version };
 });
 

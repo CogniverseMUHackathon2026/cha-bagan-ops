@@ -75,7 +75,7 @@ const g = globalThis as unknown as { __opsPlaying?: Map<string, Promise<unknown>
 
 /** Latest run for a scenario; replays the fixture once when the scenario was never played. */
 async function resolveRun(ctx: Ctx, scenarioId: string): Promise<ScenarioRun | null> {
-  const runs = await ctx.scenarios.listRuns(200);
+  const runs = await ctx.scenarios.latestPerScenario();
   const hit = runs.find((r) => r.scenarioId === scenarioId);
   if (hit) return hit;
   g.__opsPlaying ??= new Map();
@@ -120,7 +120,7 @@ export async function buildRunView(
   const run = await resolveRun(ctx, scenarioId);
   if (!run) return null;
 
-  const [analysis, requests, runs] = await Promise.all([analyzeRun(ctx, run), ctx.observations.requests(run.id), ctx.scenarios.listRuns(200)]);
+  const [analysis, requests, runs] = await Promise.all([analyzeRun(ctx, run), ctx.observations.requests(run.id), ctx.scenarios.latestPerScenario()]);
   const { health, metrics, logs, spans, revisions, config, facts, attribution, blast, severity } = analysis;
 
   const policy = sloPolicyFor(config, "payments-api");

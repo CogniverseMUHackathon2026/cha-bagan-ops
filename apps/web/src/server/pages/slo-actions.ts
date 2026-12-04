@@ -6,13 +6,14 @@
 import { refresh } from "next/cache";
 import { getCtx } from "../context";
 import { updateSlo } from "../slo";
-import { explain, requestsOf } from "./data";
+import { explain, isKnownScenario, requestsOf } from "./data";
 import { canonical, computePreview, type DraftPolicy, type SloPreview } from "./slo";
 
 export async function previewSlo(scenarioId: string, draft: DraftPolicy): Promise<{ ok: true; preview: SloPreview } | { ok: false; error: string }> {
   try {
+    if (!isKnownScenario(scenarioId)) return { ok: false, error: `No replay called ${scenarioId} in the replay catalog. Pick one from the scenario menu.` };
     const ctx = await getCtx();
-    const runs = await ctx.scenarios.listRuns(200);
+    const runs = await ctx.scenarios.latestPerScenario();
     const run = runs.find((r) => r.scenarioId === scenarioId);
     if (!run) return { ok: false, error: `Replay ${scenarioId} has not been played yet. Open the Overview once to replay it.` };
     const [rows, { config }] = await Promise.all([requestsOf(run.id), ctx.config.current()]);

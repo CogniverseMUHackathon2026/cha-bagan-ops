@@ -326,6 +326,13 @@ export class PgScenarioStore implements ScenarioStore {
     const rows = await this.sql`SELECT * FROM scenario_runs ORDER BY started_at DESC LIMIT ${limit}`;
     return rows.map(toRun);
   }
+
+  async latestPerScenario() {
+    const rows = await this.sql`
+      SELECT * FROM (SELECT DISTINCT ON (scenario_id) * FROM scenario_runs ORDER BY scenario_id, started_at DESC) latest
+      ORDER BY started_at DESC`;
+    return rows.map(toRun);
+  }
 }
 
 const KIND_TABLE: Record<ObservationKind, { table: string; order: string; map: (r: any) => unknown }> = {

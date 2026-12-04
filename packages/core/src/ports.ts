@@ -153,6 +153,8 @@ export interface ScenarioStore {
   getRun(id: string): Promise<ScenarioRun | null>;
   latestRun(): Promise<ScenarioRun | null>;
   listRuns(limit?: number): Promise<ScenarioRun[]>;
+  /** The newest run of every scenario ever played (one per scenario id, newest first), however many runs exist. */
+  latestPerScenario(): Promise<ScenarioRun[]>;
 }
 
 export interface ObservationStore {
