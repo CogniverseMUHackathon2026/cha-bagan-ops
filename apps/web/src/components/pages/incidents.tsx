@@ -81,7 +81,12 @@ export function IncidentTable({ rows }: { rows: IncidentRow[] }) {
         <span className="text-right">Started</span>
       </div>
 
-      {shown.length === 0 ? (
+      {rows.length === 0 ? (
+        <EmptyState title="No incidents yet" icon={CircleCheck} action={{ href: "/incidents/A", label: "Open scenario A" }}>
+          Nothing has burned the error budget. The worker (<span className="mono">pnpm worker</span>) checks recorded runs in the background and
+          opens an incident, with an in-app notification, when one does. Opening a scenario also opens its incident.
+        </EmptyState>
+      ) : shown.length === 0 ? (
         <EmptyState title="No incidents match" icon={Search}>
           Nothing in the replayed windows matches this filter. Clear the search or pick <b className="text-ink">All</b>.
         </EmptyState>

@@ -12,6 +12,7 @@ import { buildRunView, type RunView } from "@/server/view";
 import { getIncidentCtx } from "@/server/incidents/context";
 import { ensureIncidentForRun, gateView, loadIncident } from "@/server/incidents/service";
 import { reasoningStatus } from "@/server/incidents/agent";
+import { requirePageUser } from "@/server/auth/session";
 
 type Params = Promise<{ id: string }>;
 
@@ -37,6 +38,7 @@ async function serverAutonomy(): Promise<Autonomy> {
 }
 
 async function Incident({ params }: { params: Params }) {
+  await requirePageUser(`/incidents/${(await params).id}`);
   const id = (await params).id.toUpperCase().replace(/^INC-/, "");
   await io(); // the analysis and the incident clock read the wall time: render per request
   const settings = await serverAutonomy();
@@ -63,14 +65,16 @@ async function Incident({ params }: { params: Params }) {
     );
   // Open (or reuse) the API incident for this replay so the plan buttons act on real, audited state.
   let live: Live = null;
+  let liveError: string | null = null;
   try {
     const ictx = await getIncidentCtx();
     const ensured = await ensureIncidentForRun(ictx, view.run.id);
     live = ensured.incident ? await liveIncident(ictx, ensured.incident.id) : null;
-  } catch {
+  } catch (err) {
     live = null;
+    liveError = err instanceof Error ? err.message : String(err);
   }
-  return <IncidentBody v={view} live={live} settings={settings} reasoning={reasoningInfo()} />;
+  return <IncidentBody v={view} live={live} liveError={liveError} settings={settings} reasoning={reasoningInfo()} />;
 }
 
 /** What the human checkpoints act on: the API incident's own status, cause, severity and current plan (its action ids). */
@@ -151,7 +155,7 @@ const STATUS_TEXT: Record<string, string> = {
   VERIFYING: "verifying recovery",
 };
 
-function IncidentBody({ v, live, settings, reasoning }: { v: RunView; live: Live; settings: Autonomy; reasoning: ReasoningInfo }) {
+function IncidentBody({ v, live, liveError, settings, reasoning }: { v: RunView; live: Live; liveError: string | null; settings: Autonomy; reasoning: ReasoningInfo }) {
   const incidentId = live?.id ?? null;
   const e = v.health.edge;
   const att = v.attribution;
@@ -199,14 +203,28 @@ function IncidentBody({ v, live, settings, reasoning }: { v: RunView; live: Live
               </span>
             )}
           </nav>
+          {!live && (
+            <div role="alert" className="mt-4 rounded-xl bg-warn-soft px-4 py-3 text-[13px] leading-snug text-warn-ink ring-1 ring-warn/30">
+              <span className="font-semibold">The incident record is unavailable, so approval, execution, verification and closure are turned off.</span>{" "}
+              What you see is the analysis of the replay alone. {liveError ? <span className="mono text-[12px]">({liveError.slice(0, 160)})</span> : null} Check that
+              Postgres is up (<span className="mono">pnpm db:up</span>) and reload.
+            </div>
+          )}
           <div className="rise mt-4 flex items-center gap-2">
             <span className={`pill ${sevTone}`} title={sevChanged ? `Changed by a human (assessed ${v.severity.severity}): ${live?.severityReason ?? ""}` : undefined}>
               {severity}
               {sevChanged && <span className="font-normal opacity-75">· set by a human</span>}
             </span>
             <span className={`pill ${statusPill.tone}`}>{statusPill.text}</span>
+            <span
+              className={`pill ${v.telemetry.adapter === "live" ? "pill-warn" : "pill-mute"}`}
+              title={v.telemetry.label}
+            >
+              {v.telemetry.adapter === "live" ? "live telemetry" : "replay · fixture telemetry"}
+              {v.telemetry.degraded ? " · degraded" : ""}
+            </span>
             <span className="text-[12.5px] text-ink-3">
-              Detected {hhmmss(v.run.evaluationMs)} +06:00 · replay of “{v.run.title}”
+              Detected {hhmmss(v.run.evaluationMs)} +06:00 · {v.telemetry.adapter === "live" ? "run" : "replay of"} “{v.run.title}”
             </span>
             {live && (
               <div className="ml-auto">

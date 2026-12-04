@@ -16,6 +16,7 @@ import { existsSync } from "node:fs";
 import { loadScenarioFile, type ScenarioData } from "../packages/adapters/src/fixtures/loadScenario";
 import { createDb } from "../packages/adapters/src/db/client";
 import { PgScenarioStore } from "../packages/adapters/src/db/stores";
+import { sessionClient } from "./lib/session";
 
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
 const root = resolve(import.meta.dirname, "..");
@@ -31,17 +32,8 @@ const check = (name: string, cond: boolean, detail = "") => {
 const section = (t: string) => console.log(`\n== ${t} ==`);
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-async function call(method: string, path: string, body?: unknown): Promise<{ status: number; json: any; text: string }> {
-  const res = await fetch(`${BASE}${path}`, { method, headers: body === undefined ? {} : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
-  const text = await res.text();
-  let json: any = null;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    /* not JSON */
-  }
-  return { status: res.status, json, text };
-}
+// Signed in (scripts/lib/session.ts): legacy approver ids act through the demo admin, the on-call SRE through the engineer.
+const call = sessionClient(BASE).call;
 const brief = (r: { status: number; json: any; text: string }) => `${r.status} ${r.json?.error ?? ""} ${(r.json?.message ?? r.text).toString().slice(0, 300)}`;
 
 /** The same store call playScenario makes; returns the incident the API ensures for the run. */

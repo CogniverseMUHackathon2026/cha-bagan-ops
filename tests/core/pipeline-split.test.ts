@@ -168,7 +168,7 @@ function before(s: ScenarioData, revisions: ConfigRevision[], autonomy: Autonomy
         decision: runSafetyChain({
           action, argsDigest: actionDigest(action), targetRevision: target ?? undefined,
           changeRecords: facts.changeRecords.map((c) => ({ id: c.id, type: c.type, status: c.status, openedBy: c.openedBy })),
-          gitops, autonomy, killSwitch, nowMs: s.evaluationMs, policy: safety,
+          gitops, autonomy, killSwitch, executedActionsLastHour: 0, nowMs: s.evaluationMs, policy: safety,
         }),
       });
     }
@@ -259,7 +259,7 @@ describe("the app's two pipeline halves equal the previous hand-written analysis
           action, argsDigest: actionDigest(action),
           targetRevision: causeRevisionTarget(action, { revisions: search.revisions, causeRevision: causeRev }),
           changeRecords: facts.changeRecords.map((c) => ({ id: c.id, type: c.type, status: c.status, openedBy: c.openedBy })),
-          gitops: gateGitOpsOf(got.gitops, facts), autonomy: "L2", killSwitch: false, nowMs: s.evaluationMs, policy: safetyPolicyFrom(config),
+          gitops: gateGitOpsOf(got.gitops, facts), autonomy: "L2", killSwitch: false, executedActionsLastHour: 0, nowMs: s.evaluationMs, policy: safetyPolicyFrom(config),
         },
         guards,
       );

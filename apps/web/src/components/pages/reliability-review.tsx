@@ -1,5 +1,5 @@
 // R14: the blameless post-incident review generated from a resolved incident's own records, and the
-// platform's calibration scored against ground truth derived from every replay's records.
+// platform's calibration scored against the judges' ground-truth file (CALIBRATION_GROUND_TRUTH).
 
 import Link from "next/link";
 import { ArrowRight, BookOpenCheck, CircleHelp, ClipboardList, FileSearch, Info, ListChecks, Scale, ShieldX } from "lucide-react";
@@ -242,11 +242,15 @@ function Calibration({ c, policy }: { c: CalibrationView; policy: string }) {
     <div className="flex flex-col gap-6">
       <SectionHead
         title="Is it right?"
-        muted={`Scored on ${c.scenarios} replays.`}
+        muted={
+          c.unavailable ??
+          `Scored on ${c.scenarios} replays against ${c.truthFile ?? "the judges' file"}.${c.missing.length ? ` Not in the fixtures: ${c.missing.join(", ")}.` : ""}`
+        }
         proves={
           <>
-            the platform measures itself against ground truth taken from each fixture&apos;s own records, never from its own output. It counts how often a named
-            cause is right, whether it abstains when the evidence is missing, and whether every evidence id it cites resolves to a stored record.
+            the platform measures itself against ground truth the judges supply in a separate file, never against its own output or an answer key of its own. It
+            counts how often a named cause is right, whether it abstains when the evidence is missing, and whether every evidence id it cites resolves to a stored
+            record.
           </>
         }
         aside={<span className="pill pill-mute mono !text-[11px]">{policy}</span>}

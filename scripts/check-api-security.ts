@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import { existsSync } from "node:fs";
 import { loadScenarioFile } from "../packages/adapters/src/fixtures/loadScenario";
 import { createDb } from "../packages/adapters/src/db/client";
+import { sessionClient, type As } from "./lib/session";
 
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
 const root = resolve(import.meta.dirname, "..");
@@ -24,21 +25,11 @@ const check = (name: string, cond: boolean, detail = "") => {
 const section = (t: string) => console.log(`\n== ${t} ==`);
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-async function call(method: string, path: string, body?: unknown, raw?: string): Promise<{ status: number; json: any; text: string }> {
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers: body === undefined && raw === undefined ? {} : { "content-type": "application/json" },
-    body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
-  });
-  const text = await res.text();
-  let json: any = null;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    /* not JSON */
-  }
-  return { status: res.status, json, text };
-}
+// Signed in: the engineer by default, the admin for approvals and settings (scripts/lib/session.ts translates the
+// legacy actors); `opts.as` forces a session, "anon" sends none.
+const client = sessionClient(BASE);
+const call = (method: string, path: string, body?: unknown, raw?: string, opts: { as?: As } = {}) => client.call(method, path, body, { ...opts, raw });
+const ADMIN_ID = process.env.DEMO_ADMIN_USER ?? "admin";
 const brief = (r: { status: number; json: any; text: string }) => `${r.status} ${r.json?.error ?? ""} ${(r.json?.message ?? r.text).toString().slice(0, 220)}`;
 const history = async (id: string) => ((await call("GET", `/api/incidents/${id}`)).json?.history ?? []) as any[];
 
@@ -100,69 +91,76 @@ async function c1Concurrency(created: string[]) {
   check("4 parallel re-plans → no 500 (201 or 409)", plans.every((r) => r.status === 201 || r.status === 409), plans.map((r) => `${r.status}${r.json?.error ? `:${r.json.error}` : ""}`).join(", "));
 }
 
-/** C2: a caller could claim any role; "autoagent"-style ids were treated as humans. */
+/** C2: a caller could claim any identity or role in the body; now the session decides who acts and with which role. */
 async function c2RoleSpoofing(created: string[]) {
-  section("C2 role spoofing → roles come from the directory");
+  section("C2 identity and role come from the session, never from the request body");
   const X = await fresh("c2");
   created.push(X.id);
-  const approve = (body: Record<string, unknown>) => call("POST", `/api/incidents/${X.id}/approvals`, { decision: "approve", action_id: X.git.id, reason: "check-api-security", ...body });
+  const path = `/api/incidents/${X.id}/approvals`;
+  const approve = (body: Record<string, unknown>, as: As = "engineer") => call("POST", path, { decision: "approve", action_id: X.git.id, reason: "check-api-security", ...body }, undefined, { as });
 
-  const spoof = await approve({ actor: "sre-demo", role: "platform-engineer" });
-  check("sre-demo claiming platform-engineer → 403 ROLE_MISMATCH naming the directory role sre-on-call",
-    spoof.status === 403 && spoof.json?.error === "ROLE_MISMATCH" && spoof.json?.directoryRole === "sre-on-call" && /sre-on-call/.test(spoof.json?.message), brief(spoof));
+  const anon = await approve({ actor: "platform-demo" }, "anon");
+  check("Signed out, naming an approver → 401 UNAUTHENTICATED", anon.status === 401 && anon.json?.error === "UNAUTHENTICATED", brief(anon));
+  const engineer = await approve({});
+  check("Signed-in engineer → 403 ADMIN_REQUIRED", engineer.status === 403 && engineer.json?.error === "ADMIN_REQUIRED", brief(engineer));
+  const spoofAdmin = await approve({ actor: ADMIN_ID });
+  check("Engineer naming the admin in actor → 403 ACTOR_MISMATCH", spoofAdmin.status === 403 && spoofAdmin.json?.error === "ACTOR_MISMATCH", brief(spoofAdmin));
+  const spoofRole = await approve({ role: "platform-engineer" });
+  check("Engineer claiming platform-engineer → 403 ROLE_MISMATCH", spoofRole.status === 403 && spoofRole.json?.error === "ROLE_MISMATCH", brief(spoofRole));
+  const spoofAdminRole = await approve({ role: "admin" });
+  check("Engineer claiming admin → 403 ROLE_MISMATCH", spoofAdminRole.status === 403 && spoofAdminRole.json?.error === "ROLE_MISMATCH", brief(spoofAdminRole));
   const outsider = await approve({ actor: "mallory@evil.example", role: "platform-engineer" });
-  check("Unknown id claiming platform-engineer → 403 naming who holds it",
-    outsider.status === 403 && (outsider.json?.holders ?? []).includes("platform-demo") && /platform-demo/.test(outsider.json?.detail ?? ""), brief(outsider));
-  const outsiderNoRole = await approve({ actor: "mallory@evil.example" });
-  check("Unknown id without a role → 403 (holds no approver role), holders named",
-    outsiderNoRole.status === 403 && (outsiderNoRole.json?.holders ?? []).includes("platform-demo"), brief(outsiderNoRole));
+  check("Unknown id in actor → 403 ACTOR_MISMATCH", outsider.status === 403 && outsider.json?.error === "ACTOR_MISMATCH", brief(outsider));
   const autoagentRole = await approve({ actor: "autoagent", role: "platform-engineer" });
-  check('"autoagent" claiming platform-engineer → 403 (an agent never holds a human role)', autoagentRole.status === 403 && autoagentRole.json?.error === "ROLE_MISMATCH", brief(autoagentRole));
-  const autoagent = await approve({ actor: "autoagent" });
-  check('"autoagent" (no role) is detected as an agent → 403 HUMAN_REQUIRED', autoagent.status === 403 && autoagent.json?.error === "HUMAN_REQUIRED", brief(autoagent));
-  const bot = await approve({ actor: "release-Bot" });
+  check('"autoagent" claiming platform-engineer → 403 ROLE_MISMATCH (an agent never holds a human role)', autoagentRole.status === 403 && autoagentRole.json?.error === "ROLE_MISMATCH", brief(autoagentRole));
+  const autoagent = await approve({ actor: "autoagent" }, "admin");
+  check('"autoagent" (even in an admin\'s request) is an agent → 403 HUMAN_REQUIRED', autoagent.status === 403 && autoagent.json?.error === "HUMAN_REQUIRED", brief(autoagent));
+  const bot = await approve({ actor: "release-Bot" }, "admin");
   check('"release-Bot" is detected as an agent (case-insensitive) → 403 HUMAN_REQUIRED', bot.status === 403 && bot.json?.error === "HUMAN_REQUIRED", brief(bot));
-  const declared = await approve({ actor: "platform-demo", actor_kind: "agent" });
-  check('actor_kind "agent" on a directory id → treated as an agent → 403 HUMAN_REQUIRED', declared.status === 403 && declared.json?.error === "HUMAN_REQUIRED", brief(declared));
-  const sys = await approve({ actor: "mallory@evil.example", actor_kind: "system" });
-  check('actor_kind "system" on a non-platform id → 403 ROLE_MISMATCH', sys.status === 403 && sys.json?.error === "ROLE_MISMATCH", brief(sys));
+  const declared = await approve({ actor_kind: "agent" }, "admin");
+  check('actor_kind "agent" for the signed-in person → 403 ACTOR_MISMATCH', declared.status === 403 && declared.json?.error === "ACTOR_MISMATCH", brief(declared));
+  const sys = await approve({ actor: "platform", actor_kind: "system" }, "admin");
+  check('Acting as a platform component → 403 ACTOR_MISMATCH', sys.status === 403 && sys.json?.error === "ACTOR_MISMATCH", brief(sys));
   const d = await call("GET", `/api/incidents/${X.id}`);
   check("…incident still PLANNING, no approval recorded", d.json?.incident?.status === "PLANNING" && !(d.json?.history ?? []).some((h: any) => h.type === "approval_decided"), d.json?.incident?.status);
 
   const closeOutsider = await call("POST", `/api/incidents/${X.id}/closure`, { actor: "mallory@evil.example", recovery: "x" });
-  check("Unknown id cannot close (403 UNVERIFIED_ACTOR)", closeOutsider.status === 403 && closeOutsider.json?.error === "UNVERIFIED_ACTOR", brief(closeOutsider));
+  check("Closing as someone else → 403 ACTOR_MISMATCH", closeOutsider.status === 403 && closeOutsider.json?.error === "ACTOR_MISMATCH", brief(closeOutsider));
   const closeBot = await call("POST", `/api/incidents/${X.id}/closure`, { actor: "ci-bot", recovery: "x" });
   check('"ci-bot" cannot close (403 HUMAN_REQUIRED)', closeBot.status === 403 && closeBot.json?.error === "HUMAN_REQUIRED", brief(closeBot));
 
-  const s1 = await call("PUT", "/api/settings", { kill_switch: true, actor: "mallory@evil.example", reason: "x" });
-  check("Unknown id cannot touch the kill switch (403)", s1.status === 403, brief(s1));
-  const s2 = await call("PUT", "/api/settings", { autonomy: "L3", actor: "autoagent", reason: "raise myself" });
-  check('"autoagent" cannot raise autonomy (403)', s2.status === 403 && s2.json?.error === "HUMAN_REQUIRED", brief(s2));
-  const s3 = await call("PUT", "/api/settings", { autonomy: "L3", actor: "platform-demo", reason: "raise" });
-  check("platform-engineer cannot raise autonomy → 403 ROLE_REQUIRED naming sre-on-call / engineering-manager",
-    s3.status === 403 && s3.json?.error === "ROLE_REQUIRED" && /sre-on-call/.test(s3.json?.message) && /engineering-manager/.test(s3.json?.message), brief(s3));
-  const s4 = await call("PUT", "/api/settings", { autonomy: "L3", actor: "sre-demo", role: "engineering-manager", reason: "raise" });
-  check("sre-demo claiming engineering-manager → 403 ROLE_MISMATCH", s4.status === 403 && s4.json?.error === "ROLE_MISMATCH", brief(s4));
-  // Safety first: any directory human may engage the kill switch; releasing it needs sre-on-call / engineering-manager.
-  const engage = await call("PUT", "/api/settings", { kill_switch: true, actor: "platform-demo", reason: "check-api-security: engage" });
-  const releaseByPe = await call("PUT", "/api/settings", { kill_switch: false, actor: "platform-demo", reason: "check-api-security: release" });
-  const release = await call("PUT", "/api/settings", { kill_switch: false, actor: "sre-demo", reason: "check-api-security: release" });
-  check("platform-engineer may ENGAGE the kill switch (200)", engage.status === 200 && engage.json?.killSwitch === true, brief(engage));
-  check("…but not release it (403 ROLE_REQUIRED)", releaseByPe.status === 403 && releaseByPe.json?.error === "ROLE_REQUIRED", brief(releaseByPe));
-  check("…sre-on-call releases it (200)", release.status === 200 && release.json?.killSwitch === false, brief(release));
+  const s0 = await call("PUT", "/api/settings", { kill_switch: true, reason: "x" }, undefined, { as: "anon" });
+  check("Signed out cannot touch the kill switch (401)", s0.status === 401, brief(s0));
+  const s1 = await call("PUT", "/api/settings", { kill_switch: true, actor: "mallory@evil.example", reason: "x" }, undefined, { as: "engineer" });
+  check("Naming someone else on the controls → 403 ACTOR_MISMATCH", s1.status === 403 && s1.json?.error === "ACTOR_MISMATCH", brief(s1));
+  const s2 = await call("PUT", "/api/settings", { autonomy: "L3", actor: "autoagent", reason: "raise myself" }, undefined, { as: "admin" });
+  check('"autoagent" cannot raise autonomy (403 HUMAN_REQUIRED)', s2.status === 403 && s2.json?.error === "HUMAN_REQUIRED", brief(s2));
+  const s3 = await call("PUT", "/api/settings", { autonomy: "L3", reason: "raise" }, undefined, { as: "engineer" });
+  check("An engineer cannot raise autonomy → 403 ADMIN_REQUIRED", s3.status === 403 && s3.json?.error === "ADMIN_REQUIRED", brief(s3));
+  const s4 = await call("PUT", "/api/settings", { autonomy: "L3", role: "admin", reason: "raise" }, undefined, { as: "engineer" });
+  check("An engineer claiming admin → 403 ROLE_MISMATCH", s4.status === 403 && s4.json?.error === "ROLE_MISMATCH", brief(s4));
+  // Safety first: any signed-in person may engage the kill switch; releasing it needs an admin.
+  const engage = await call("PUT", "/api/settings", { kill_switch: true, reason: "check-api-security: engage" }, undefined, { as: "engineer" });
+  const releaseByEng = await call("PUT", "/api/settings", { kill_switch: false, reason: "check-api-security: release" }, undefined, { as: "engineer" });
+  const release = await call("PUT", "/api/settings", { kill_switch: false, reason: "check-api-security: release" }, undefined, { as: "admin" });
+  check("An engineer may ENGAGE the kill switch (200)", engage.status === 200 && engage.json?.killSwitch === true, brief(engage));
+  check("…but not release it (403 ADMIN_REQUIRED)", releaseByEng.status === 403 && releaseByEng.json?.error === "ADMIN_REQUIRED", brief(releaseByEng));
+  check("…the admin releases it (200), recorded under the admin's account", release.status === 200 && release.json?.killSwitch === false && release.json?.updatedBy === ADMIN_ID, brief(release));
 }
 
 /** I1: PUT /api/slo had no authorisation and defaulted the actor to sre-demo. */
 async function i1Slo() {
-  section("I1 PUT /api/slo needs a human in the directory");
+  section("I1 PUT /api/slo needs a signed-in admin");
   const cur = (await call("GET", "/api/slo")).json;
   const objective = cur?.defaults?.objective ?? cur?.objective ?? 0.999;
-  const agent = await call("PUT", "/api/slo", { objective, actor: "auto-agent" });
+  const agent = await call("PUT", "/api/slo", { objective, actor: "auto-agent" }, undefined, { as: "admin" });
   check("Agent → 403 HUMAN_REQUIRED (policy unchanged)", agent.status === 403 && agent.json?.error === "HUMAN_REQUIRED", brief(agent));
-  const anon = await call("PUT", "/api/slo", { objective });
-  check("No actor → 422 FIELD_REQUIRED (no default actor)", anon.status === 422 && anon.json?.error === "FIELD_REQUIRED", brief(anon));
-  const outsider = await call("PUT", "/api/slo", { objective, actor: "mallory@evil.example" });
-  check("Unknown id → 403 UNVERIFIED_ACTOR", outsider.status === 403 && outsider.json?.error === "UNVERIFIED_ACTOR", brief(outsider));
+  const anon = await call("PUT", "/api/slo", { objective }, undefined, { as: "anon" });
+  check("Signed out → 401 UNAUTHENTICATED", anon.status === 401 && anon.json?.error === "UNAUTHENTICATED", brief(anon));
+  const eng = await call("PUT", "/api/slo", { objective }, undefined, { as: "engineer" });
+  check("Engineer → 403 ADMIN_REQUIRED", eng.status === 403 && eng.json?.error === "ADMIN_REQUIRED", brief(eng));
+  const outsider = await call("PUT", "/api/slo", { objective, actor: "mallory@evil.example" }, undefined, { as: "admin" });
+  check("Naming someone else → 403 ACTOR_MISMATCH", outsider.status === 403 && outsider.json?.error === "ACTOR_MISMATCH", brief(outsider));
   const after = (await call("GET", "/api/slo")).json;
   check("…the SLO config version did not move", after?.version === cur?.version, `${cur?.version} → ${after?.version}`);
 }

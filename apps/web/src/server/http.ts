@@ -1,6 +1,7 @@
 // Error bodies follow the statement's shape: { error, message, detail } (Section 12).
 
 import { randomUUID } from "node:crypto";
+import { currentPrincipal, runAs } from "./auth/principal";
 
 export function apiError(
   status: number,
@@ -16,14 +17,24 @@ const UNAVAILABLE = new Set(["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "CONNECT
 /** Postgres rejecting a value's bytes (e.g. a NUL in text): the caller's input, not a server fault. */
 const PG_BAD_TEXT = new Set(["22021", "22P05"]);
 
+export const unauthenticated = () =>
+  apiError(401, "UNAUTHENTICATED", "Sign in to use this endpoint", 'POST /api/auth/login {"username", "password"}; the session cookie it sets authenticates later requests');
+
 /**
  * Runs a handler and turns unexpected failures into a readable error instead of a stack trace. A thrown Response
  * (from the validation helpers below) is returned as is. A 500 never echoes the internal error: the detail names an
  * id that the server log carries next to the real error.
+ *
+ * Authenticated by default: the session cookie must name a signed-in person (else 401), and the handler runs as that
+ * person (currentPrincipal()). Only `{ public: true }` endpoints (sign-in, liveness) skip it.
  */
-export async function handle(fn: () => Promise<Response>): Promise<Response> {
+export async function handle(fn: () => Promise<Response>, opts: { public?: boolean } = {}): Promise<Response> {
   try {
-    return await fn();
+    if (opts.public || currentPrincipal()) return await fn();
+    const { getSessionUser } = await import("./auth/session");
+    const user = await getSessionUser();
+    if (!user) return unauthenticated();
+    return await runAs(user, fn);
   } catch (err) {
     if (err instanceof Response) return err;
     const code = (err as { code?: string }).code ?? "";

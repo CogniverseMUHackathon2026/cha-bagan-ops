@@ -7,6 +7,7 @@ import { attempt, param, scenarioFrom } from "@/server/pages/data";
 import { runAgentPage, type AgentMode } from "@/server/pages/agent";
 import { AutonomyLadder, FaultTable, InjectionFlags, KillSwitch, Outcome, statusOf, Trajectory } from "@/components/pages/agent";
 import { ErrorState, PageFrame, PageHeader, Sk } from "@/components/pages/frame";
+import { requirePageUser } from "@/server/auth/session";
 
 export const metadata = { title: "Agent · Cha-Bagan Ops" };
 
@@ -30,6 +31,7 @@ const MODES: AgentMode[] = ["scenario", "injection", "faulty"];
 const LEVELS: AutonomyLevel[] = ["L0", "L1", "L2", "L3"];
 
 async function AgentBody({ searchParams }: { searchParams: SP }) {
+  await requirePageUser("/agent");
   const sp = await searchParams;
   const s = scenarioFrom(sp);
   const modeRaw = param(sp, "mode") as AgentMode | undefined;

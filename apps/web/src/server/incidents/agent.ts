@@ -47,7 +47,7 @@ export function reasoningStatus() {
 const AGENT: Actor = { id: "auto-agent", role: "agent", kind: "agent" };
 
 export async function runAgentForIncident(ctx: IncidentCtx, id: string, body: Record<string, unknown> | null) {
-  const startedBy = parseActor(body, { required: false, fallback: "sre-demo" });
+  const startedBy = parseActor(body);
   const l = await loadIncident(ctx, id);
   const a = l.analysis;
   const run = a.run;

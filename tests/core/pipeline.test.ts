@@ -171,6 +171,7 @@ function reference(s: ScenarioData, autonomy: AutonomyLevel = "L2", killSwitch =
           gitops,
           autonomy,
           killSwitch,
+          executedActionsLastHour: 0, // a replay executes nothing (the pipeline's default)
           nowMs: s.evaluationMs,
           policy: safety,
         }),
@@ -288,7 +289,7 @@ describe("incident pipeline: stage records, timing and the onStage hook (R13 spa
       const target = sameObjectTarget(action, { revisions: s.revisions, causeRevision: viaApi.causeRevision });
       const want = runSafetyChain({
         action, argsDigest: actionDigest(action), targetRevision: target, changeRecords: viaApi.facts.changeRecords.map((c) => ({ id: c.id, type: c.type, status: c.status, openedBy: c.openedBy })),
-        gitops: viaApi.gitops, autonomy: "L2", killSwitch: false, nowMs: s.evaluationMs, policy: safety,
+        gitops: viaApi.gitops, autonomy: "L2", killSwitch: false, executedActionsLastHour: 0, nowMs: s.evaluationMs, policy: safety,
       });
       expect(viaApi.gates.find((g) => g.actionId === action.id)!.decision).toEqual(want);
     }

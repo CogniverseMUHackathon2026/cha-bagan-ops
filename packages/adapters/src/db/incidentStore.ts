@@ -274,6 +274,17 @@ export class PgIncidentStore {
     return rows.map(toStored);
   }
 
+  /**
+   * Section 20 budget: actions executed platform-wide (every incident) since `sinceWallMs`, on the wall clock the
+   * event store records (recorded_at), not an incident's scenario clock.
+   */
+  async executedActionsSince(sinceWallMs: number): Promise<number> {
+    const [r] = await this.sql`
+      SELECT count(*)::int AS n FROM incident_events
+      WHERE event_type = 'action_executed' AND recorded_at > ${new Date(sinceWallMs)}`;
+    return Number(r?.n ?? 0);
+  }
+
   /** Load the stream and fold it (the authoritative state, independent of the projection). */
   async load(incidentId: string): Promise<{ row: IncidentRow; events: StoredEvent[]; state: IncidentState } | null> {
     const row = await this.get(incidentId);

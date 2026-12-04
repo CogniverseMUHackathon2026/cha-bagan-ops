@@ -7,6 +7,7 @@ import { RELIABILITY_TABS, ReliabilitySkeleton, ReliabilityTabs, type Reliabilit
 import { R8Section } from "@/components/pages/reliability-slo";
 import { AlertStormSection, GraySection, StormSection } from "@/components/pages/reliability-scenarios";
 import { ReviewSection } from "@/components/pages/reliability-review";
+import { requirePageUser } from "@/server/auth/session";
 
 export const metadata = { title: "Reliability · Cha-Bagan Ops" };
 
@@ -72,6 +73,7 @@ function TabsFallback() {
 const REGEN = "Regenerate the advanced fixtures with pnpm fixtures:advanced, then reload. Nothing was changed.";
 
 async function Body({ searchParams }: { searchParams: SP }) {
+  await requirePageUser("/reliability");
   const tab = tabFrom(await searchParams);
   return <div className="mt-8">{await renderTab(tab)}</div>;
 }

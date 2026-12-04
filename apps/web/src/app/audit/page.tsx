@@ -4,6 +4,7 @@ import { loadAudit } from "@/server/pages/audit";
 import { attempt, param } from "@/server/pages/data";
 import { AuditLog } from "@/components/pages/audit";
 import { ErrorState, PageFrame, PageHeader, Sk } from "@/components/pages/frame";
+import { requirePageUser } from "@/server/auth/session";
 
 export const metadata = { title: "Audit log · Cha-Bagan Ops" };
 
@@ -24,6 +25,7 @@ export default function AuditPage({ searchParams }: { searchParams: SP }) {
 }
 
 async function AuditBody({ searchParams }: { searchParams: SP }) {
+  await requirePageUser("/audit");
   const sp = await searchParams;
   const res = await attempt(() => loadAudit());
   if (!res.ok) return <ErrorState error={res.error} hint={res.hint} />;

@@ -3,7 +3,8 @@
 // The platform's autonomy level and kill switch, as the server holds them (GET /api/settings).
 // One small store shared by the sidebar card and the incident plan: whoever changes a setting updates the
 // store, so every reader in this tab re-renders, and posts on a BroadcastChannel so other open tabs re-read it.
-// Only a named human changes these (PUT /api/settings is audited server-side); the console acts as sre-demo.
+// Only a signed-in person changes these (PUT /api/settings is audited server-side under their account; raising
+// autonomy or releasing the kill switch needs an admin).
 
 import { useEffect, useSyncExternalStore } from "react";
 
@@ -27,7 +28,8 @@ export const LEVEL_SHORT: Record<Level, string> = {
   L3: "Runs allowlisted, reversible fixes, then reports.",
 };
 
-export const CONSOLE_HUMAN = "sre-demo";
+/** Who changes settings from the console: the signed-in person (the server reads the session; the body names nobody). */
+export const CONSOLE_HUMAN = "your account";
 
 type State = { settings: PlatformSettings | null; error: string | null };
 let state: State = { settings: null, error: null };
@@ -86,7 +88,7 @@ export function useSettings(): State | null {
 }
 
 /**
- * Change a setting on the server as the console's human. Returns the server's message on refusal.
+ * Change a setting on the server as the signed-in person. Returns the server's message on refusal.
  * The caller refreshes its route (router.refresh) so server-rendered gates re-evaluate at the new level.
  */
 export async function updateSettings(change: { autonomy?: Level; kill_switch?: boolean }, reason: string): Promise<{ ok: true } | { ok: false; message: string }> {
@@ -94,7 +96,7 @@ export async function updateSettings(change: { autonomy?: Level; kill_switch?: b
     const r = await fetch("/api/settings", {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...change, actor: CONSOLE_HUMAN, reason }),
+      body: JSON.stringify({ ...change, reason }),
     });
     const j = await r.json().catch(() => null);
     if (!r.ok) return { ok: false, message: `${r.status} ${j?.error ?? ""} · ${j?.message ?? "the server refused the change"}` };

@@ -94,7 +94,7 @@ describe("safety chain: unknown autonomy fails closed; escalation is always allo
       target: { kind: "Deployment", name: "y" },
       ...p,
     }) as ProposedAction;
-  const gate = (p: Partial<SafetyContext>) => runSafetyChain({ action: action(), argsDigest: "d", autonomy: "L3", killSwitch: false, policy, nowMs: T, ...p } as SafetyContext);
+  const gate = (p: Partial<SafetyContext>) => runSafetyChain({ action: action(), argsDigest: "d", autonomy: "L3", killSwitch: false, policy, nowMs: T, gitops: null, ...p } as SafetyContext);
 
   it.each(["L4", "l3", undefined, ""])("autonomy %s → refused by the autonomy guard (no TypeError, no pass)", (autonomy) => {
     const g = gate({ autonomy: autonomy as never });

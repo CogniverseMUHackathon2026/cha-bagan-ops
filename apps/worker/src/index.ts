@@ -8,24 +8,30 @@
 // - A heartbeat row every loop is the input of the dead-man's switch (/api/readyz, /api/metrics).
 // - Every APPROVAL_SWEEP_MS it escalates approvals left undecided past the timeout (approvalTimeout.ts):
 //   core approval_timeout, applied once even with several workers (SKIP LOCKED + status re-check + version).
+// - Every DETECT_MS it detects incidents in the background (detection.ts): new runs are triaged with the API's own
+//   SLO and attribution logic, so an incident and its incident_detected notification exist without anyone opening
+//   a page. One incident per run (UNIQUE run_id under an advisory lock), one notification per event.
 //
 // Run: pnpm worker   (env: DATABASE_URL from the root .env; WORKER_POLL_MS, WORKER_BATCH, GIT_SIM_CI_FAIL,
 //                     NOTIFIER (console | webhook), NOTIFY_WEBHOOK_URL, NOTIFY_WEBHOOK_SECRET, NOTIFY_WEBHOOK_TIMEOUT_MS,
 //                     APPROVAL_TIMEOUT_MS (default: config safety.approvalTimeoutMinutes, else 15 min),
 //                     APPROVAL_SWEEP_MS (default 15000; 0 disables the sweep),
-//                     APPROVAL_SWEEP_INCIDENTS (optional comma list: sweep only these incidents, e.g. for a demo))
+//                     APPROVAL_SWEEP_INCIDENTS (optional comma list: sweep only these incidents, e.g. for a demo),
+//                     DETECT_MS (default 10000; 0 disables background detection), TELEMETRY_ADAPTER (as the API))
 
 import { existsSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { dispatch as dispatchCommand, makeEvent, type Actor } from "@ops/core";
+import type { Actor } from "@ops/core";
 import { createDb, migrate } from "@ops/adapters/src/db/client";
-import { newEventId, PgHeartbeat, PgIncidentStore, PgOutbox, type ClaimedMessage } from "@ops/adapters/src/db/incidentStore";
-import { SimulatedCluster } from "@ops/adapters/src/remediation/simulatedCluster";
-import { GitPullRequestRemediation } from "@ops/adapters/src/remediation/gitPullRequest";
+import { PgHeartbeat, PgOutbox, type ClaimedMessage } from "@ops/adapters/src/db/incidentStore";
+import { getIncidentCtx } from "../../web/src/server/incidents/context";
+import { triageRecentRuns } from "../../web/src/server/incidents/service";
 import { resolveApprovalTimeout, sweepApprovalTimeouts } from "./approvalTimeout";
+import { detectIfDue, detectionIntervalMs, newDetectionState, type DetectionDeps } from "./detection";
 import { deliverNotification, workerNotifier } from "./notifications";
+import { runSagaStep } from "./sagaStep";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -72,6 +78,15 @@ const stats = {
   lastError: null as string | null,
 };
 let lastSweepAt = 0;
+const DETECT_MS = detectionIntervalMs(process.env);
+const detection = newDetectionState();
+// The API's incident services over this process's own pool (same DATABASE_URL and TELEMETRY_ADAPTER as the API).
+const detectionDeps: DetectionDeps = {
+  triage: async (limit) => triageRecentRuns(await getIncidentCtx(), limit, "worker"),
+  mode: async () => (await getIncidentCtx()).telemetry.name,
+  now: () => Date.now(),
+  log: (msg, extra) => log(msg, extra),
+};
 
 /** Escalate approvals left undecided past the timeout (never auto-approve). */
 async function sweepApprovals() {
@@ -99,64 +114,34 @@ async function relayNotification(tx: any, m: ClaimedMessage) {
   if (notifier.name !== "console") log("notification_relayed", { notifier: receipt.notifier, channel: m.payload.channel, entity: m.aggregateId, subject: m.payload.subject, detail: receipt.detail });
 }
 
-/** Continue a Git revert saga whose CI/merge/sync was queued with a delay; escalate if it compensated. */
-async function runSagaStep(tx: any, m: ClaimedMessage) {
-  const p = m.payload;
-  if (p.kind !== "git_pr.continue") throw new Error(`unknown saga step kind "${String(p.kind)}"`);
-  const incidentId = String(p.incidentId);
-  const cluster = new SimulatedCluster(tx, String(p.runId));
-  const git = new GitPullRequestRemediation({
-    sql: tx,
-    cluster,
-    incidentId,
-    controller: p.controller ? String(p.controller) : undefined,
-    ciFail: process.env.GIT_SIM_CI_FAIL === "1",
-  });
-  const { saga, pr } = await git.continueQueued(Number(p.prNumber));
+/** Continue a Git revert saga whose CI/merge/sync was queued with a delay (sagaStep.ts). */
+async function continueSaga(tx: any, m: ClaimedMessage) {
+  const r = await runSagaStep(tx, m, WORKER);
   stats.sagaSteps++;
-  log("saga_step", { incident: incidentId, pr: pr.number, status: saga.status, steps: saga.log.map((l) => `${l.phase}:${l.step}:${l.ok ? "ok" : "fail"}`) });
-
-  const store = new PgIncidentStore(tx);
-  const loaded = await store.load(incidentId);
-  if (!loaded) throw new Error(`incident ${incidentId} not found`);
-  const nowMs = loaded.row.clockAnchorMs + Math.max(0, Date.now() - loaded.row.wallAnchorMs);
-  const ctx = { newId: newEventId, nowMs };
-  const events = [
-    makeEvent(ctx, incidentId, "saga_continued" as never, WORKER, {
-      prNumber: pr.number,
-      prStatus: pr.status,
-      actionId: p.actionId,
-      sagaStatus: saga.status,
-      failedStep: saga.failedStep ?? null,
-      log: saga.log,
-    }),
-  ];
-  if (saga.escalate) {
-    const r = dispatchCommand(loaded.state, { kind: "escalate", reason: `Revert PR #${pr.number} saga ${saga.status} at ${saga.failedStep}: compensations ran in reverse` }, WORKER, ctx);
-    if (r.ok) events.push(...r.value);
-  }
-  await store.append(incidentId, events);
+  if (r.halted) return log("saga_halted", { incident: r.incidentId, pr: r.prNumber, reason: r.haltReason });
+  log("saga_step", { incident: r.incidentId, pr: r.prNumber, status: r.sagaStatus, steps: (r.log ?? []).map((l) => `${l.phase}:${l.step}:${l.ok ? "ok" : "fail"}`) });
 }
 
 async function dispatch(tx: any, m: ClaimedMessage) {
   if (m.topic === "notification") return relayNotification(tx, m);
-  if (m.topic === "saga_step") return runSagaStep(tx, m);
+  if (m.topic === "saga_step") return continueSaga(tx, m);
   throw new Error(`unknown outbox topic "${m.topic}"`);
 }
 
 let running = true;
 async function loop() {
   await migrate(sql, resolve(root, "packages/adapters/src/db/migrations"));
-  log("started", { pollMs: POLL_MS, batch: BATCH, notifier: notifier.name, approvalSweepMs: SWEEP_MS, approvalSweepOnly: SWEEP_ONLY.length ? SWEEP_ONLY : "all", approvalTimeout: await resolveApprovalTimeout(sql) });
+  log("started", { pollMs: POLL_MS, batch: BATCH, notifier: notifier.name, approvalSweepMs: SWEEP_MS, approvalSweepOnly: SWEEP_ONLY.length ? SWEEP_ONLY : "all", approvalTimeout: await resolveApprovalTimeout(sql), detectMs: DETECT_MS, telemetryAdapter: process.env.TELEMETRY_ADAPTER ?? "fixture" });
   while (running) {
     stats.loops++;
     try {
       await sweepApprovals().catch((e) => log("approval_sweep_error", { error: e instanceof Error ? e.message : String(e) }));
+      await detectIfDue(detectionDeps, detection, DETECT_MS);
       const r = await outbox.drain(WORKER_ID, BATCH, dispatch);
       stats.dispatched += r.dispatched;
       stats.failed += r.failed;
       const s = await outbox.stats();
-      await heartbeat.beat(WORKER_ID, { ...stats, outboxPending: s.pending, outboxLagS: s.oldestPendingAgeS });
+      await heartbeat.beat(WORKER_ID, { ...stats, detection: { ...detection, intervalMs: DETECT_MS }, outboxPending: s.pending, outboxLagS: s.oldestPendingAgeS });
       if (r.dispatched === BATCH) continue; // more due: go again without sleeping
     } catch (e) {
       stats.lastError = e instanceof Error ? e.message : String(e);

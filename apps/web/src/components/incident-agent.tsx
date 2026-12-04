@@ -302,7 +302,7 @@ export function AgentCard({ live, reasoning, platformLabel }: { live: LiveIncide
       }
     };
     const poller = poll();
-    const r = await callApi("POST", `${base}/agent/run`, { actor: "sre-demo" });
+    const r = await callApi("POST", `${base}/agent/run`, {});
     polling.current = false;
     await poller;
     if (!r.ok) {
@@ -352,7 +352,7 @@ export function AgentCard({ live, reasoning, platformLabel }: { live: LiveIncide
             stored as an operator correction and reused on later incidents with the same mechanism. Say why the agent is right.
           </>
         ) : undefined,
-        request: (actor, reason) => ({
+        request: (reason) => ({
           method: "POST",
           path: `${base}/attribution`,
           body: {
@@ -361,7 +361,6 @@ export function AgentCard({ live, reasoning, platformLabel }: { live: LiveIncide
             ...(proposal?.ruled_out?.length ? { ruled_out: proposal.ruled_out } : {}),
             ...(proposal?.evidence_ids?.length ? { evidence: proposal.evidence_ids } : {}),
             reason,
-            actor,
           },
         }),
         submitLabel: wouldCorrect ? "Adopt and record correction" : "Adopt cause",

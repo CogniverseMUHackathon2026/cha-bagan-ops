@@ -101,6 +101,8 @@ function gate(action: ProposedAction, r: ConfigRevision, extra: Partial<SafetyCo
     killSwitch: false,
     nowMs: NOW,
     policy,
+    gitops: null, // no controller unless a check passes one (omitted would mean "unknown" and fail closed)
+    executedActionsLastHour: 0, // nothing executed yet this hour (omitted would mean "unknown" and fail closed)
     ...extra,
   });
 }
