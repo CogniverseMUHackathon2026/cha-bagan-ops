@@ -21,3 +21,4 @@ export * from "./correlate";
 export * from "./learn";
 export * from "./pipeline";
 export * from "./changes";
+export * from "./gitops";

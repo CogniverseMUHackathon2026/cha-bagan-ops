@@ -99,6 +99,18 @@ All variables live in one `.env` at the repo root. The web app and the worker bo
 | `DEMO_ENGINEER_USER`, `DEMO_ADMIN_USER` | `engineer`, `admin` | Accounts the API check scripts sign in as |
 | `CALIBRATION_GROUND_TRUTH` | unset | Path (absolute, or relative to the repository) of the judge-supplied R14 calibration ground truth. Unset: nothing is scored, and the review tab says why. |
 
+GitOps integration (all optional; see [`docs/gitops.md`](docs/gitops.md) §3):
+
+| Variable | Default / example | What it does |
+|---|---|---|
+| `GITOPS_ENCRYPTION_KEY` | unset | 32 bytes, base64 (`openssl rand -base64 32`). Encrypts stored Git credentials. Unset: no GitHub credential is stored. |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_OAUTH_REDIRECT_URI` | unset, unset, `http://localhost:3000/api/gitops/connect/github/callback` | GitHub OAuth App. A fine-grained token works without them. |
+| `GITHUB_API_URL` | `https://api.github.com` | GitHub Enterprise: `https://<host>/api/v3` |
+| `GITHUB_WEBHOOK_SECRET` | unset | Webhook HMAC secret; unset refuses webhooks |
+| `GITOPS_LOCAL_ROOT` | unset | Directory of local bare repositories (`scripts/gitops/make-demo-repo.ts` writes `.gitops-repos`) |
+| `ARGOCD_URL`, `ARGOCD_TOKEN` | unset | Real Argo CD sync status; unset uses the SIMULATED controller, labelled as such |
+| `GITOPS_SIM_SYNC_DELAY_MS`, `GITOPS_SIM_SYNC_FAIL` | `5000`, unset | Simulated controller delay; `1` makes the simulated sync fail |
+
 To swap an adapter live, change `REASONING_ADAPTER` (for example `gemini` → `deepseek` or `rules`) or `TELEMETRY_ADAPTER`, restart, and run the same incident again. Nothing else changes.
 
 ## Checks and tests
@@ -134,6 +146,7 @@ The API checks open many incidents, replay scenarios and change settings (they s
 | `tests/telemetry` | The single telemetry read path: live rows, per-signal failover to the Postgres copy, no-data as unknown, both paths down → read-only |
 | `tests/worker` | The approval-timeout sweep escalates exactly once and never approves |
 | `tests/replay` | Folding the event stream rebuilds the incident at every point; the Postgres store agrees |
+| `tests/gitops` | YAML parser, configuration rules, recommendation and credential guardrails, attribution from real Git history equal to the fixtures for A–R, and the PR saga end to end on real local Git repositories |
 | `tests/chaos` | The model dies mid-run, the agent is killed, 20 submissions race across two pools, the worker is killed mid-delivery. No action is lost or applied twice. |
 
 ## Demo (10 minutes)
@@ -211,6 +224,19 @@ curl -b eng.jar localhost:3000/api/incidents/INC-001           # plan, gate deci
 curl -b eng.jar localhost:3000/api/settings                    # autonomy, kill switch, who may change them
 ```
 
+### GitOps (connect a repository, analyse it, fix through a PR)
+
+```bash
+npx tsx scripts/gitops/make-demo-repo.ts      # real bare Git repos for scenarios A F G I J K L P Q in .gitops-repos
+# .env: GITOPS_LOCAL_ROOT=.gitops-repos  (and GITOPS_ENCRYPTION_KEY for GitHub)
+```
+
+Sidebar → **GitOps**: Connect Repository (GitHub OAuth, fine-grained token, or local) → Configuration Analysis (scan
+with an incident run) → AI Recommendations (incident × repository history, validated) → accept → create the fix PR →
+an admin approves in Pull Requests → Approval center → run CI → merge → check sync (SIMULATED without Argo CD) →
+verify. Full guide, permissions and API: [`docs/gitops.md`](docs/gitops.md). Reports: `reports/gitops-*.md`,
+`reports/*-test.md`, `reports/security-audit.md`, `reports/known-limitations.md`. GitLab is not implemented.
+
 ### Known limitations
 
 Every requirement and scenario is mapped to code, tests and demo steps in [`docs/requirements-map.md`](docs/requirements-map.md), with the gaps listed honestly. In short: the HTTP command routes call the core lifecycle functions directly rather than through the `IncidentCommand` handler (the analysis does run through the core stage `Pipeline`); the R11 revert conflict needs the RC variant, which is not in the scenario picker; the R10 variants have no page; the Collector-outage and API-instance-kill drills are scripts, not automated tests; and the mesh, cluster and Git remote are simulated.
@@ -247,7 +273,8 @@ fixtures/         Scenarios A–H, advanced I–R, agentic faults (seed 42)
 infra/            OTel Collector, Prometheus, Loki, Tempo, Grafana, nginx
 scripts/          Fixture generators, check scripts, telemetry replay
 tests/            vitest suites
-docs/             Problem statement, architecture, ADRs, requirements map, demo script
+docs/             Problem statement, architecture, ADRs, requirements map, demo script, GitOps guide
+reports/          GitOps audit, architecture, implementation, test and security reports
 ```
 
 ## Team and credits

@@ -8,7 +8,8 @@ import { NextResponse, type NextRequest } from "next/server";
 
 const SESSION_COOKIE = "cbo_session"; // kept in step with server/auth/session.ts
 const PUBLIC_PAGES = new Set(["/login"]);
-const PUBLIC_API = new Set(["/api/auth/login", "/api/auth/logout", "/api/livez", "/api/readyz", "/api/metrics"]);
+// The GitHub webhook carries no session: its handler verifies the HMAC signature (X-Hub-Signature-256) instead.
+const PUBLIC_API = new Set(["/api/auth/login", "/api/auth/logout", "/api/livez", "/api/readyz", "/api/metrics", "/api/gitops/webhooks/github"]);
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 function crossSite(req: NextRequest): boolean {
