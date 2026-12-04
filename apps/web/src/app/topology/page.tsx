@@ -5,6 +5,7 @@ import { attempt, scenarioFrom } from "@/server/pages/data";
 import { loadTopology } from "@/server/pages/topology";
 import { ErrorState, PageFrame, PageHeader, Sk } from "@/components/pages/frame";
 import { TopologyMap } from "@/components/pages/topology";
+import { requirePageUser } from "@/server/auth/session";
 
 export const metadata = { title: "Topology · Cha-Bagan Ops" };
 
@@ -32,6 +33,7 @@ export default function TopologyPage({ searchParams }: { searchParams: SP }) {
 }
 
 async function TopologyBody({ searchParams }: { searchParams: SP }) {
+  await requirePageUser("/topology");
   const s = scenarioFrom(await searchParams);
   const res = await attempt(() => loadTopology(s));
   if (!res.ok) return <ErrorState error={res.error} hint={res.hint} />;

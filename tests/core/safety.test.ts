@@ -46,7 +46,9 @@ const livePatch = (r = revision()) => planFor(r).actions.find((a) => a.channel =
 
 function ctx(p: Partial<SafetyContext> = {}): SafetyContext {
   const action = p.action ?? livePatch();
-  return { action, argsDigest: actionDigest(action), autonomy: "L3", killSwitch: false, nowMs: NOW, policy, ...p };
+  // gitops null: "no controller owns the target" (a known answer). Omitting it means ownership is unknown, which fails closed.
+  // executedActionsLastHour 0: nothing executed yet this hour (omitted = unknown, which the budget guard refuses).
+  return { action, argsDigest: actionDigest(action), autonomy: "L3", killSwitch: false, nowMs: NOW, policy, gitops: null, executedActionsLastHour: 0, ...p };
 }
 
 const argocd = (p: Partial<GitOpsOwnership> = {}): GitOpsOwnership => ({
@@ -147,6 +149,68 @@ describe("guard: self-healing controller ownership (scenario G)", () => {
   });
   it("pass: the controller does not manage that path", () => {
     expect(selfHealGuard.check(ctx({ action: livePatch(), gitops: argocd({ managedPaths: ["envoyfilters/"] }) }), []).outcome).toBe("pass");
+  });
+});
+
+// P0 regression: missing ownership or managed-path data used to read as "not managed" and pass, so a live patch
+// could run against an object a self-healing controller owns. The guard now fails closed (block + escalate) for
+// out-of-band writes whenever it cannot establish ownership; Git PRs, mesh-runtime steps and escalation are unchanged.
+describe("guard: self-heal fails closed when ownership or managed-path data is missing (P0)", () => {
+  const blocks = (p: Partial<SafetyContext>) => {
+    const v = selfHealGuard.check(ctx(p), []);
+    expect(v.outcome).toBe("block");
+    expect(v.escalate).toBe(true);
+    return v;
+  };
+  const withPath = (path: string | undefined, repository: string | undefined = "infra/mesh") => {
+    const a = livePatch();
+    return { ...a, target: { ...a.target!, path, repository } };
+  };
+
+  it("ownership never supplied (gitops undefined): a live patch is blocked", () => {
+    expect(blocks({ action: withPath("destinationrules/ledger-service.yaml"), gitops: undefined }).reason).toMatch(/ownership/i);
+  });
+  it("controller known but its managed paths are empty: blocked", () => {
+    blocks({ action: withPath("destinationrules/ledger-service.yaml"), gitops: argocd({ managedPaths: [] }) });
+  });
+  it("controller known but managed paths are absent (malformed record): blocked, not a crash", () => {
+    blocks({ action: withPath("destinationrules/ledger-service.yaml"), gitops: argocd({ managedPaths: undefined as never }) });
+  });
+  it("controller known but the target has no path: blocked", () => {
+    expect(blocks({ action: withPath(undefined), gitops: argocd() }).reason).toMatch(/path/i);
+  });
+  it("controller known but the action has no target: blocked", () => {
+    blocks({ action: { ...livePatch(), target: undefined }, gitops: argocd() });
+  });
+  it("controller's repository missing while the target names one: blocked", () => {
+    blocks({ action: withPath("destinationrules/ledger-service.yaml"), gitops: argocd({ repository: "" }) });
+  });
+  it("controller's self-heal setting missing: blocked", () => {
+    blocks({ action: withPath("destinationrules/ledger-service.yaml"), gitops: argocd({ selfHeal: undefined as never }) });
+  });
+  it("through the chain: refused by self_heal, escalated", () => {
+    const d = runSafetyChain(ctx({ action: withPath(undefined), gitops: argocd(), autonomy: "L3" }));
+    expect(d.outcome).toBe("refused");
+    expect(d.blockedBy).toBe("self_heal");
+    expect(d.escalate).toBe(true);
+  });
+
+  // Unchanged behaviour
+  it("still passes: no controller known (gitops null)", () => {
+    expect(selfHealGuard.check(ctx({ action: withPath(undefined), gitops: null }), []).outcome).toBe("pass");
+  });
+  it("still passes: a Git pull request, even with ownership unknown", () => {
+    expect(selfHealGuard.check(ctx({ action: gitPr(), gitops: undefined }), []).outcome).toBe("pass");
+  });
+  it("still passes: a path the controller does not manage", () => {
+    expect(selfHealGuard.check(ctx({ action: withPath("envoyfilters/x.yaml"), gitops: argocd({ managedPaths: ["destinationrules/"] }) }), []).outcome).toBe("pass");
+  });
+  it("still passes: self-heal off, even without managed paths (nothing fights the change; scenario A's shape)", () => {
+    expect(selfHealGuard.check(ctx({ action: withPath(undefined), gitops: argocd({ selfHeal: false, managedPaths: [] }) }), []).outcome).toBe("pass");
+  });
+  it("still passes: escalation, whatever the data", () => {
+    const esc = planFor(revision()).actions.find((a) => a.level === "escalate")!;
+    expect(selfHealGuard.check(ctx({ action: esc, gitops: undefined }), []).outcome).toBe("pass");
   });
 });
 
@@ -276,10 +340,10 @@ describe("guard: human approval", () => {
 });
 
 describe("the chain (Chain of Responsibility)", () => {
-  it("runs the eight guards in the Section 19 order", () => {
-    expect(DEFAULT_GUARDS.map((g) => g.id)).toEqual(["human_recency", "emergency", "self_heal", "sync_window", "idempotency", "blast_radius", "autonomy", "approval"]);
+  it("runs the eight guards in the Section 19 order, then the Section 20 per-hour action budget", () => {
+    expect(DEFAULT_GUARDS.map((g) => g.id)).toEqual(["human_recency", "emergency", "self_heal", "sync_window", "idempotency", "blast_radius", "autonomy", "approval", "action_budget"]);
     const d = runSafetyChain(ctx({ action: action() }));
-    expect(d.trace.map((t) => t.order)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(d.trace.map((t) => t.order)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
     expect(d.trace.map((t) => t.guardId)).toEqual(DEFAULT_GUARDS.map((g) => g.id));
   });
 
@@ -327,10 +391,10 @@ describe("the chain (Chain of Responsibility)", () => {
       name: "Maintenance freeze",
       check: () => ({ outcome: "block", reason: "payments freeze until 06:00", escalate: false }),
     };
-    const guards = [...DEFAULT_GUARDS.slice(0, 7), freeze, DEFAULT_GUARDS[7]];
+    const guards = [...DEFAULT_GUARDS.slice(0, 7), freeze, ...DEFAULT_GUARDS.slice(7)];
     const d = runSafetyChain(ctx({ action: livePatch(bot()), targetRevision: bot() }), guards);
     expect(d.blockedBy).toBe("maintenance_freeze");
-    expect(d.trace).toHaveLength(9);
-    expect(DEFAULT_GUARDS).toHaveLength(8);
+    expect(d.trace).toHaveLength(10);
+    expect(DEFAULT_GUARDS).toHaveLength(9);
   });
 });

@@ -68,6 +68,8 @@ export interface Loaded {
   plans: RemediationPlan[];
   plan: RemediationPlan | null;
   settings: PlatformSettings;
+  /** Actions executed platform-wide in the last wall-clock hour (the Section 20 per-hour budget the gate enforces). */
+  executedActionsLastHour: number;
   nowMs: number;
   /** What the simulated cluster holds now for the attributed field (null: not seeded yet / no cause). */
   liveCauseValue?: string | null;
@@ -87,6 +89,9 @@ async function readLiveCause(ctx: IncidentCtx, runId: string, state: IncidentSta
   return new SimulatedCluster(ctx.sql, runId).get(`${cause.objectKind}/${cause.objectName}`, cause.field);
 }
 
+/** The per-hour budget's window: one wall-clock hour. */
+const ACTION_BUDGET_WINDOW_MS = 60 * 60_000;
+
 export async function loadIncident(ctx: IncidentCtx, id: string): Promise<Loaded> {
   const loaded = await ctx.incidents.load(id);
   if (!loaded) {
@@ -94,16 +99,17 @@ export async function loadIncident(ctx: IncidentCtx, id: string): Promise<Loaded
   }
   const run = await ctx.scenarios.getRun(loaded.row.runId);
   if (!run) throw notFound("RUN_NOT_FOUND", `Run "${loaded.row.runId}" of ${id} was not found`, "The incident's telemetry is missing");
-  const [analysis, plans, settings, liveCauseValue] = await Promise.all([
+  const [analysis, plans, settings, liveCauseValue, executedActionsLastHour] = await Promise.all([
     analyzeRun(ctx, run),
     ctx.incidents.plans(id),
     ctx.settings.get(),
     readLiveCause(ctx, loaded.row.runId, loaded.state),
+    ctx.incidents.executedActionsSince(Date.now() - ACTION_BUDGET_WINDOW_MS),
   ]);
   liveCauseOf.set(loaded.state, liveCauseValue);
   const planId = loaded.state.processing.planId;
   const plan = planId ? (plans.find((p) => p.id === planId) ?? null) : null;
-  return { ...loaded, analysis, plans, plan, settings, nowMs: incidentNow(loaded.row), liveCauseValue };
+  return { ...loaded, analysis, plans, plan, settings, executedActionsLastHour, nowMs: incidentNow(loaded.row), liveCauseValue };
 }
 
 /** Dispatch a command on a state; returns the events or the lifecycle error. */
@@ -276,7 +282,7 @@ export function approvalGrantFor(events: IncidentEvent[], actionId: string): App
 }
 
 export function gateFor(
-  l: Pick<Loaded, "analysis" | "settings" | "nowMs" | "events" | "state">,
+  l: Pick<Loaded, "analysis" | "settings" | "nowMs" | "events" | "state" | "executedActionsLastHour">,
   action: ProposedAction,
   /** withApproval=false: ignore any grant on record; approval: evaluate this candidate grant instead of the recorded one. */
   opts: { withApproval?: boolean; approval?: ApprovalGrant | null } = {},
@@ -296,6 +302,7 @@ export function gateFor(
         killSwitch: l.settings.killSwitch,
         approval: opts.approval !== undefined ? opts.approval : opts.withApproval === false ? null : approvalGrantFor(l.events, action.id),
         approvalRequestedAtMs: pending && pending.actionId === action.id ? pending.requestedAtMs : undefined,
+        executedActionsLastHour: l.executedActionsLastHour,
         nowMs: l.nowMs,
         policy: safetyPolicyFrom(a.config),
       },
@@ -326,7 +333,7 @@ function gitopsForGate(a: RunAnalysis): SafetyContext["gitops"] {
 }
 
 /** The action a human would most likely approve next: first non-escalation step the gate does not refuse. */
-export function recommendedAction(l: Pick<Loaded, "plan" | "analysis" | "settings" | "nowMs" | "events" | "state">): ProposedAction | null {
+export function recommendedAction(l: Pick<Loaded, "plan" | "analysis" | "settings" | "nowMs" | "events" | "state" | "executedActionsLastHour">): ProposedAction | null {
   if (!l.plan) return null;
   return (
     l.plan.actions.find((x) => x.level !== "escalate" && gateFor(l, x).outcome !== "refused") ??
@@ -346,18 +353,25 @@ export interface EnsureResult {
 
 const g = globalThis as unknown as { __opsEnsuring?: Map<string, Promise<EnsureResult>> };
 
+/**
+ * Who noticed the run: the worker's background detector (no one needs to open a page), or a request that found an
+ * untriaged run (the incident list, a page, a replay). Recorded on incident_detected with the telemetry mode, so a
+ * replay over fixture telemetry is never mistaken for live telemetry.
+ */
+export type DetectedBy = "worker" | "request";
+
 /** Idempotent: one incident per run, created only when the run burns budget or attribution finds a failure. */
-export function ensureIncidentForRun(ctx: IncidentCtx, runId: string): Promise<EnsureResult> {
+export function ensureIncidentForRun(ctx: IncidentCtx, runId: string, detectedBy: DetectedBy = "request"): Promise<EnsureResult> {
   g.__opsEnsuring ??= new Map();
   let p = g.__opsEnsuring.get(runId);
   if (!p) {
-    p = createFor(ctx, runId).finally(() => g.__opsEnsuring?.delete(runId));
+    p = createFor(ctx, runId, detectedBy).finally(() => g.__opsEnsuring?.delete(runId));
     g.__opsEnsuring.set(runId, p);
   }
   return p;
 }
 
-async function createFor(ctx: IncidentCtx, runId: string): Promise<EnsureResult> {
+async function createFor(ctx: IncidentCtx, runId: string, detectedBy: DetectedBy): Promise<EnsureResult> {
   const existing = await ctx.incidents.getByRun(runId);
   if (existing) return { incident: existing, created: false, decision: "incident", reason: "already open for this run" };
   const run = await ctx.scenarios.getRun(runId);
@@ -392,6 +406,7 @@ async function createFor(ctx: IncidentCtx, runId: string): Promise<EnsureResult>
     }),
     makeEvent(ectx, id, "indicator_computed", PLATFORM, { runId, scenarioId: run.scenarioId, ...a.indicator }),
   ];
+  Object.assign(events[0].payload, detectionOf(ctx, run.scenarioId, runId, detectedBy));
   let state = fold(id, events);
   const step = (cmd: LifecycleCommand, actor: Actor) => {
     const r = dispatch(state, cmd, actor, ectx);
@@ -462,12 +477,27 @@ async function createFor(ctx: IncidentCtx, runId: string): Promise<EnsureResult>
   return { incident: row, created, decision: "incident", reason: summary };
 }
 
-/** Triage the newest untriaged run of each scenario (lazy hook for the list route; older replays are superseded). */
-export async function triageRecentRuns(ctx: IncidentCtx, limit = 6): Promise<string[]> {
+/** What incident_detected records about the detection: who noticed, and whether the telemetry was a replay or live. */
+export function detectionOf(ctx: Pick<IncidentCtx, "telemetry">, scenarioId: string, runId: string, detectedBy: DetectedBy) {
+  const telemetryMode = ctx.telemetry.name === "live" ? "live" : "fixture";
+  return {
+    detectedBy,
+    telemetryMode,
+    runId,
+    scenarioId,
+    modeLabel: telemetryMode === "live" ? "Live telemetry (Prometheus, Loki, Tempo)" : `Replay of scenario ${scenarioId} (fixture telemetry)`,
+  };
+}
+
+/**
+ * Triage the newest untriaged run of each scenario (older replays are superseded). Called by the worker's background
+ * detector every DETECT_MS, and lazily by the list route and pages; one incident per run whoever gets there first.
+ */
+export async function triageRecentRuns(ctx: IncidentCtx, limit = 6, detectedBy: DetectedBy = "request"): Promise<string[]> {
   const ids = await ctx.incidents.latestUntriagedPerScenario(limit);
   const created: string[] = [];
   for (const runId of ids) {
-    const r = await ensureIncidentForRun(ctx, runId);
+    const r = await ensureIncidentForRun(ctx, runId, detectedBy);
     if (r.created && r.incident) created.push(r.incident.id);
   }
   return created;

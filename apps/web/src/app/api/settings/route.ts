@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { AUTONOMY_LABEL, type AutonomyLevel } from "@ops/core";
 import { assertKnownFields } from "@/server/http";
-import { holdersOf, parseActor, requireHuman } from "@/server/incidents/actors";
+import { parseActor, requireHuman } from "@/server/incidents/actors";
 import { getIncidentCtx } from "@/server/incidents/context";
 import { badRequest, respond, respondJson, unprocessable } from "@/server/incidents/errors";
 
@@ -10,13 +10,12 @@ const FIELDS = ["autonomy", "kill_switch", "git_ci_delay_ms", "actor", "role", "
 
 /**
  * Who may change the platform's controls (Section 20: "lower the autonomy level or press the kill switch" is a human
- * checkpoint; "no model output can raise the autonomy level"). The statement names no role for these, so:
- *  - making the platform SAFER (engage the kill switch, lower autonomy) — any human in the directory;
- *  - making it LESS safe (raise autonomy, release the kill switch) or changing the Git CI delay — the on-call SRE or
- *    the engineering manager.
- * Agents, system actors and ids outside the directory can do neither. Every change needs a reason.
+ * checkpoint; "no model output can raise the autonomy level"). Decided by the signed-in person's console role:
+ *  - making the platform SAFER (engage the kill switch, lower autonomy) — any signed-in person (engineer or admin);
+ *  - making it LESS safe (raise autonomy, release the kill switch) or changing the Git CI delay — an admin.
+ * Agents and system actors can do neither. Every change needs a reason and is recorded under the person's account.
  */
-const RAISE_ROLES = ["sre-on-call", "engineering-manager"];
+const RAISE_ROLES = ["admin"] as const;
 
 function view(s: Awaited<ReturnType<Awaited<ReturnType<typeof getIncidentCtx>>["settings"]["get"]>>) {
   return {
@@ -25,9 +24,8 @@ function view(s: Awaited<ReturnType<Awaited<ReturnType<typeof getIncidentCtx>>["
     levels: LEVELS.map((l) => ({ id: l, label: AUTONOMY_LABEL[l] })),
     note: s.killSwitch ? "Kill switch is ON: every incident is at L0 (observe only)" : `Autonomy ${s.autonomy}: ${AUTONOMY_LABEL[s.autonomy]}`,
     policy: {
-      engageKillSwitchOrLowerAutonomy: "any human in the directory",
-      raiseAutonomyReleaseKillSwitchOrCiDelay: RAISE_ROLES,
-      holders: Object.fromEntries(RAISE_ROLES.map((r) => [r, holdersOf(r)])),
+      engageKillSwitchOrLowerAutonomy: "any signed-in person (engineer or admin)",
+      raiseAutonomyReleaseKillSwitchOrCiDelay: [...RAISE_ROLES],
     },
   };
 }
@@ -42,7 +40,7 @@ export async function GET() {
 export async function PUT(req: Request) {
   return respondJson(req, async (body) => {
     if (!body || (body.autonomy === undefined && body.kill_switch === undefined && body.git_ci_delay_ms === undefined)) {
-      throw badRequest("EMPTY_BODY", "Nothing to change", 'Send "autonomy" (L0..L3), "kill_switch" (true/false) and/or "git_ci_delay_ms", with "actor" and "reason"');
+      throw badRequest("EMPTY_BODY", "Nothing to change", 'Send "autonomy" (L0..L3), "kill_switch" (true/false) and/or "git_ci_delay_ms", with "reason"');
     }
     assertKnownFields(body, FIELDS);
     const delay = body.git_ci_delay_ms;
@@ -61,7 +59,7 @@ export async function PUT(req: Request) {
     const reason = typeof r === "string" ? r.trim() : "";
     if (reason.length > 500) throw unprocessable("INVALID_FIELD", "reason is too long", "At most 500 characters", { field: "reason" });
 
-    // No model output can raise the autonomy level; only a named human in the directory changes these controls.
+    // No model output can raise the autonomy level; only the signed-in person changes these controls.
     const ctx = await getIncidentCtx();
     const cur = await ctx.settings.get();
     const autonomy = body.autonomy as AutonomyLevel | undefined;
@@ -70,7 +68,7 @@ export async function PUT(req: Request) {
     if (autonomy !== undefined && LEVELS.indexOf(autonomy) > LEVELS.indexOf(cur.autonomy)) raises.push(`raising autonomy ${cur.autonomy} → ${autonomy}`);
     if (kill === false && cur.killSwitch) raises.push("releasing the kill switch");
     if (delay !== undefined && delay !== cur.gitCiDelayMs) raises.push("changing the Git CI delay");
-    if (raises.length) requireHuman(actor, raises.join(" and ").replace(/^./, (c) => c.toUpperCase()), RAISE_ROLES);
+    if (raises.length) requireHuman(actor, raises.join(" and ").replace(/^./, (c) => c.toUpperCase()), [...RAISE_ROLES]);
     else requireHuman(actor, "Changing the autonomy level or the kill switch", undefined, { verified: true });
     if (!reason) {
       throw unprocessable("FIELD_REQUIRED", "reason is required: a change to the platform's controls is recorded with its rationale", 'Send "reason", e.g. "kill switch engaged: suspected bad plan"', { field: "reason" });

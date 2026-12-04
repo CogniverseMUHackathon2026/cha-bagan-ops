@@ -192,3 +192,40 @@ export function measureCalibration(outcomes: ScenarioOutcome[], truth: GroundTru
     ].join("\n"),
   };
 }
+
+/**
+ * Parse the judges' ground-truth file (Section 21: "calibration ground truth is withheld"). The platform derives no
+ * truth of its own: this is the only way truth enters calibration. Shape: `{ "truth": [GroundTruth, ...] }` (or the
+ * bare array). Throws on anything it cannot read exactly, so a bad file scores nothing instead of something guessed.
+ */
+export function parseGroundTruth(raw: unknown): GroundTruth[] {
+  const list = Array.isArray(raw) ? raw : raw && typeof raw === "object" ? (raw as { truth?: unknown }).truth : undefined;
+  if (!Array.isArray(list)) throw new Error('ground truth must be a list, or an object with a "truth" list');
+  const str = (v: unknown) => typeof v === "string" && v.trim() !== "";
+  const seen = new Set<string>();
+  return list.map((e, i) => {
+    const o = e as Record<string, unknown>;
+    const at = `truth[${i}]`;
+    if (!o || typeof o !== "object") throw new Error(`${at} is not an object`);
+    if (!str(o.scenarioId)) throw new Error(`${at}.scenarioId is missing`);
+    const scenarioId = String(o.scenarioId);
+    if (seen.has(scenarioId)) throw new Error(`${at}: scenario ${scenarioId} appears twice`);
+    seen.add(scenarioId);
+    const expected = o.expected;
+    if (expected !== "attribute" && expected !== "external" && expected !== "abstain" && expected !== "no_failure") {
+      throw new Error(`${at}.expected "${String(expected)}" is not one of attribute, external, abstain, no_failure`);
+    }
+    const t: GroundTruth = { scenarioId, expected };
+    if (expected === "attribute") {
+      const c = o.cause as Record<string, unknown> | undefined;
+      if (!c || !str(c.objectKind) || !str(c.objectName)) throw new Error(`${at}: "attribute" needs cause.objectKind and cause.objectName`);
+      if (c.field !== undefined && !str(c.field)) throw new Error(`${at}.cause.field must be a non-empty string when given`);
+      t.cause = { objectKind: String(c.objectKind), objectName: String(c.objectName), ...(c.field !== undefined ? { field: String(c.field) } : {}) };
+    }
+    if (expected === "external") {
+      if (!str(o.upstream)) throw new Error(`${at}: "external" needs upstream`);
+      t.upstream = String(o.upstream);
+    }
+    return t;
+  });
+}

@@ -23,6 +23,7 @@ import {
   Sun,
 } from "lucide-react";
 import { LogoMark } from "./brand";
+import { NotificationBell } from "./notification-bell";
 import { CONSOLE_HUMAN, LEVEL_SHORT, LEVELS, loadSettings, updateSettings, useSettings, useSettingsBroadcast } from "./settings-client";
 
 export interface CatalogItem {
@@ -302,7 +303,13 @@ function AutonomyCard({ path }: { path: string }) {
 }
 
 /* ---------------- top bar ---------------- */
-export function Topbar({ catalog }: { catalog: CatalogItem[] }) {
+export interface ShellUser {
+  id: string;
+  displayName: string;
+  role: "engineer" | "admin";
+}
+
+export function Topbar({ catalog, user }: { catalog: CatalogItem[]; user: ShellUser }) {
   const s = useScenario();
   const path = usePathname();
   const search = useSearchParams().toString();
@@ -412,12 +419,61 @@ export function Topbar({ catalog }: { catalog: CatalogItem[] }) {
       </div>
 
       <ThemeToggle />
-      <div className="grid h-8 w-8 place-items-center rounded-full bg-[conic-gradient(from_200deg,#13955f,#f3d27a,#e9744e,#13955f)] p-[2px]">
-        <div className="grid h-full w-full place-items-center rounded-full bg-surface text-[11px] font-bold text-ink">SR</div>
-      </div>
+      <NotificationBell />
+      <UserMenu user={user} />
 
       {palette && <CommandPalette catalog={catalog} scenario={s} onClose={() => setPalette(false)} />}
     </header>
+  );
+}
+
+/* ---------------- signed-in person ---------------- */
+function UserMenu({ user }: { user: ShellUser }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener("mousedown", onClick);
+    return () => window.removeEventListener("mousedown", onClick);
+  }, []);
+  const initials = user.displayName.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase() || user.id.slice(0, 2).toUpperCase();
+  const signOut = async () => {
+    setBusy(true);
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
+    window.location.assign("/login");
+  };
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`Signed in as ${user.displayName} (${user.role})`}
+        className="grid h-8 w-8 place-items-center rounded-full bg-[conic-gradient(from_200deg,#13955f,#f3d27a,#e9744e,#13955f)] p-[2px]"
+      >
+        <span className="grid h-full w-full place-items-center rounded-full bg-surface text-[11px] font-bold text-ink">{initials}</span>
+      </button>
+      {open && (
+        <div role="menu" className="rise absolute right-0 top-10 w-[240px] rounded-xl bg-surface p-1.5 shadow-pop">
+          <div className="px-2.5 py-2">
+            <div className="truncate text-[13px] font-semibold text-ink">{user.displayName}</div>
+            <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-ink-3">
+              <span className="mono truncate">{user.id}</span>
+              <span className={`pill ${user.role === "admin" ? "pill-info" : "pill-mute"} !h-[18px] !px-1.5 !text-[10.5px]`}>{user.role}</span>
+            </div>
+            <div className="mt-1.5 text-[11.5px] leading-snug text-ink-4">
+              {user.role === "admin" ? "You can approve or reject actions and raise autonomy." : "You can investigate, plan and execute approved actions; approvals need an admin."}
+            </div>
+          </div>
+          <button role="menuitem" onClick={signOut} disabled={busy} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-ink hover:bg-surface-3">
+            {busy ? <Loader2 size={14} className="animate-spin" /> : null} Sign out
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 

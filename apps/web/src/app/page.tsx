@@ -8,6 +8,7 @@ import { burn, dateLong, hhmm, hhmmss, int, minutes, pct, pctSmart, who } from "
 import { runView } from "@/server/pages/data";
 import { liveIncidentFor, statusOf, type LiveIncident } from "@/server/pages/incidents";
 import type { RunView } from "@/server/view";
+import { requirePageUser } from "@/server/auth/session";
 
 export default function OverviewPage({ searchParams }: { searchParams: Promise<{ s?: string }> }) {
   return (
@@ -18,6 +19,7 @@ export default function OverviewPage({ searchParams }: { searchParams: Promise<{
 }
 
 async function Overview({ searchParams }: { searchParams: Promise<{ s?: string }> }) {
+  await requirePageUser("/");
   const s = ((await searchParams).s ?? "A").toUpperCase();
   let view: RunView | null = null;
   let failure: string | null = null;

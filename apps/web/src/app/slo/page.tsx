@@ -5,6 +5,7 @@ import { loadSloPage } from "@/server/pages/slo";
 import { ErrorState, PageFrame, PageHeader, Sk } from "@/components/pages/frame";
 import { SloEditor } from "@/components/pages/slo";
 import { SloHistory } from "@/components/pages/slo-history";
+import { requirePageUser } from "@/server/auth/session";
 
 export const metadata = { title: "SLO policy · Cha-Bagan Ops" };
 
@@ -25,6 +26,7 @@ export default function SloPage({ searchParams }: { searchParams: SP }) {
 }
 
 async function SloBody({ searchParams }: { searchParams: SP }) {
+  await requirePageUser("/slo");
   const s = scenarioFrom(await searchParams);
   const res = await attempt(() => loadSloPage(s));
   if (!res.ok) return <ErrorState error={res.error} hint={res.hint} />;

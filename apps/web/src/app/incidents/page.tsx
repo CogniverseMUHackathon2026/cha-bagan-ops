@@ -1,10 +1,14 @@
 import { Suspense } from "react";
-import { Siren } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, Siren } from "lucide-react";
 import { burn } from "@/lib/format";
 import { attempt } from "@/server/pages/data";
 import { listIncidents } from "@/server/pages/incidents";
 import { ErrorState, PageFrame, PageHeader } from "@/components/pages/frame";
 import { IncidentTable, IncidentTableSkeleton } from "@/components/pages/incidents";
+import { requirePageUser } from "@/server/auth/session";
+import type { Principal } from "@/server/auth/principal";
+import type { IncidentRow } from "@/server/pages/incidents";
 
 export const metadata = { title: "Incidents · Cha-Bagan Ops" };
 
@@ -23,6 +27,7 @@ export default function IncidentsPage() {
 }
 
 async function IncidentsBody() {
+  const user = await requirePageUser("/incidents");
   const res = await attempt(listIncidents);
   if (!res.ok) return <ErrorState error={res.error} hint={res.hint} />;
   const { rows, quiet, failed } = res.data;
@@ -50,6 +55,8 @@ async function IncidentsBody() {
           foot={worst ? `INC-${worst.id} · ${worst.title}` : "no burn measured"}
         />
       </div>
+
+      <WaitingOnYou rows={rows} user={user} />
 
       <div className="mt-6">
         <IncidentTable rows={rows} />
@@ -98,5 +105,48 @@ function IncidentsSkeleton() {
         <IncidentTableSkeleton />
       </div>
     </>
+  );
+}
+
+/**
+ * The workflow's hand-offs for the signed-in person: incidents waiting on an admin's approval (admins only), approved
+ * actions ready to execute, and executed ones waiting for a recovery check. Each links to the incident record.
+ */
+function WaitingOnYou({ rows, user }: { rows: IncidentRow[]; user: Principal }) {
+  const admin = user.role === "admin";
+  const items = rows
+    .filter((r) => r.incidentId && (r.lifecycle === "EXECUTING" || r.lifecycle === "VERIFYING" || (admin && r.lifecycle === "AWAITING_APPROVAL")))
+    .map((r) => ({
+      r,
+      what: r.lifecycle === "AWAITING_APPROVAL" ? "Review the plan and approve or reject" : r.lifecycle === "EXECUTING" ? "Approved: review the preview and execute" : "Executed: check recovery, then close",
+    }));
+  const waitingAdmin = !admin ? rows.filter((r) => r.lifecycle === "AWAITING_APPROVAL").length : 0;
+  if (!items.length && !waitingAdmin) return null;
+  return (
+    <section className="card mt-6 p-5" aria-labelledby="waiting-on-you">
+      <div id="waiting-on-you" className="text-[13.5px] font-semibold text-ink">
+        Waiting on you <span className="ml-1 text-[12px] font-normal text-ink-3">signed in as {user.displayName} ({user.role})</span>
+      </div>
+      {items.length > 0 && (
+        <ul className="mt-3 flex flex-col divide-y divide-line">
+          {items.map(({ r, what }) => (
+            <li key={r.incidentId}>
+              <Link href={`/incidents/${r.id}`} className="flex items-center gap-3 py-2 text-[13px] hover:text-ink">
+                <span className="mono text-[12px] text-ink-3">{r.incidentId}</span>
+                <span className="min-w-0 flex-1 truncate text-ink-2">{r.title}</span>
+                <span className="text-ink">{what}</span>
+                <ArrowRight size={14} className="text-ink-3" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      {waitingAdmin > 0 && (
+        <p className="mt-2 text-[12.5px] text-ink-3">
+          {waitingAdmin} incident{waitingAdmin === 1 ? " is" : "s are"} waiting for an admin&apos;s approval. Engineers cannot approve; an admin will see
+          {waitingAdmin === 1 ? " it" : " them"} here.
+        </p>
+      )}
+    </section>
   );
 }

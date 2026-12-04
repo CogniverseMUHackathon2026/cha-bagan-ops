@@ -1,4 +1,5 @@
-// The eight guards, in the Section 19 order. Each one names itself and the facts behind its verdict.
+// The eight guards, in the Section 19 order, then the Section 20 per-hour executed-action budget. Each one names
+// itself and the facts behind its verdict.
 // To add a guard, write one more Guard and put it in the array: no existing guard changes.
 
 import type { Guard, SafetyVerdict, SafetyContext } from "./types";
@@ -118,12 +119,44 @@ export const emergencyGuard: Guard = exemptEscalation({
   },
 });
 
+/**
+ * What the self-heal guard needs and does not have, or null when it can decide. Ownership never looked up, or a
+ * controller whose self-heal setting is unknown, leaves the guard unable to decide. With self-heal on, a record
+ * without managed paths or repository, or a live-cluster patch without a target or manifest path, leaves "is this
+ * object managed?" unanswerable. With self-heal off nothing fights the change, so the paths cannot change the answer.
+ * Mesh-runtime steps carry no manifest path by design (they are not manifest writes).
+ */
+function missingOwnershipData(g: SafetyContext["gitops"], t: SafetyContext["action"]["target"], channel: string): string | null {
+  if (g === undefined) return "GitOps ownership data is missing";
+  if (!g) return null;
+  if (typeof g.selfHeal !== "boolean") return `${g.controller}'s self-heal setting is missing`;
+  if (!g.selfHeal) return null;
+  if (!Array.isArray(g.managedPaths) || g.managedPaths.length === 0) return `${g.controller}'s managed paths are missing`;
+  if (t?.repository && !g.repository) return `${g.controller}'s repository is missing`;
+  if (channel === "live_cluster" && !t) return "the action names no target object";
+  if (channel === "live_cluster" && !t!.path) return "the target's manifest path is missing";
+  return null;
+}
+
 export const selfHealGuard: Guard = exemptEscalation({
   id: "self_heal",
   name: "Self-healing controller ownership",
   check(ctx) {
     const g = ctx.gitops;
     const t = ctx.action.target;
+    // `null` is a known answer (no controller owns anything here); `undefined` means ownership was never looked up.
+    if (g === null) return pass("No GitOps controller owns the target");
+    const missing = missingOwnershipData(g, t, ctx.action.channel);
+    if (missing) {
+      // A Git pull request goes through the controller's own source of truth: it is synced, never fought.
+      if (ctx.action.channel === "git_pr") return pass(`Change goes through Git as a pull request; it is synced, not fought (${missing})`);
+      return block(
+        `Cannot establish whether a self-healing controller owns ${t ? `${t.kind}/${t.name}` : "the target"}: ${missing}. ` +
+          `Failing closed: an out-of-band change to a controller-owned object would be reverted and flap. Remediate through Git or have a human confirm ownership.`,
+        true,
+        { ownershipUnknown: true },
+      );
+    }
     if (!g || !t) return pass("No GitOps controller owns the target");
     const sameRepo = !t.repository || t.repository === g.repository;
     const managed = sameRepo && !!t.path && g.managedPaths.some((p) => t.path!.startsWith(p));
@@ -251,7 +284,34 @@ export const approvalGuard: Guard = exemptEscalation({
   },
 });
 
-/** Section 19 order: human-recency → emergency → self-heal → sync window → idempotency → blast radius → autonomy → approval. */
+/**
+ * Section 20 budget: "per hour: maximum executed actions … any breach stops the agent and escalates". Counts actions
+ * executed platform-wide in the last wall-clock hour (supplied by the caller) against safety.maxExecutedActionsPerHour.
+ * A human approval does not lift it. An unknown count or an unusable limit fails closed.
+ */
+export const actionBudgetGuard: Guard = exemptEscalation({
+  id: "action_budget",
+  name: "Executed-action budget (per hour)",
+  check(ctx) {
+    const limit = ctx.policy.maxExecutedActionsPerHour;
+    if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 0) {
+      return block(`Per-hour action budget "${String(limit)}" is not a usable limit; failing closed`, true, { limit: String(limit) });
+    }
+    const used = ctx.executedActionsLastHour;
+    if (typeof used !== "number" || !Number.isInteger(used) || used < 0) {
+      return block(`Actions executed in the last hour are unknown; failing closed (budget ${limit}/h)`, true, { limit });
+    }
+    if (used >= limit) {
+      return block(`${used} action(s) executed in the last hour; the budget is ${limit}/h. Automatic handling stops and a human takes over`, true, { used, limit });
+    }
+    return pass(`${used} of ${limit} action(s) executed in the last hour`, { used, limit });
+  },
+});
+
+/**
+ * Section 19 order: human-recency → emergency → self-heal → sync window → idempotency → blast radius → autonomy →
+ * approval; then the Section 20 per-hour action budget, which no approval lifts.
+ */
 export const DEFAULT_GUARDS: Guard[] = [
   humanRecencyGuard,
   emergencyGuard,
@@ -261,4 +321,5 @@ export const DEFAULT_GUARDS: Guard[] = [
   blastRadiusGuard,
   autonomyGuard,
   approvalGuard,
+  actionBudgetGuard,
 ];

@@ -10,6 +10,7 @@ import {
   PgConfigStore,
   PgObservationStore,
   PgScenarioStore,
+  seedDemoUsers,
   type Sql,
 } from "@ops/adapters";
 import type { ChangeEventSource, Clock, ScenarioRun } from "@ops/core";
@@ -56,6 +57,15 @@ async function init(): Promise<Ctx> {
       actor: "system",
       payload: { version: seeded, source: "config/platform.json" },
     });
+  }
+
+  // Local development only: the demo engineer and admin, when nobody can sign in yet (never in production).
+  const demo = await seedDemoUsers(sql, process.env);
+  if (demo.created.length) {
+    console.warn(
+      `[auth] created demo users ${demo.created.join(", ")}` +
+        (demo.usedDefaults.length ? ` (${demo.usedDefaults.join(", ")} with the README's local-development passwords; set DEMO_ENGINEER_PASSWORD / DEMO_ADMIN_PASSWORD to choose your own)` : ""),
+    );
   }
 
   const scenarios = new PgScenarioStore(sql);

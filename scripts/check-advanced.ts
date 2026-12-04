@@ -4,8 +4,9 @@
 // Expectations are derived from each fixture's own records (never hard-coded ids or outcomes), so a
 // regenerated fixture set with another seed must pass too.
 
-import { resolve } from "node:path";
-import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { evaluateSlo, sloPolicyFor, type ConfigRevision, type PlatformConfig } from "../packages/core/src/index";
 import { attribute, factsFromRawContext, normaliseServiceId, type AttributionResult } from "../packages/core/src/attribution/index";
 import { assessGrayFailure, assignSeverity, measureBlastRadius } from "../packages/core/src/impact/index";
@@ -20,6 +21,7 @@ import {
   generatePostIncidentReview,
   measureCalibration,
   outcomeFromAttribution,
+  parseGroundTruth,
   type GroundTruth,
   type ReviewEvent,
   type ScenarioOutcome,
@@ -310,8 +312,10 @@ const results = new Map<string, AttributionResult>();
 // ================= R14: learn =================
 console.log("\n=== R14: calibration, post-incident review, operator corrections");
 {
-  // Ground truth is data, derived here from each fixture's own records (never from the platform's output).
-  const truthFor = (id: string, s: ScenarioData): GroundTruth | null => {
+  // Stand-in for the judges: this harness writes the ground-truth file a judge would supply (derived from each
+  // fixture's own records, never from the platform's output). The platform holds no answer key: it only reads such a
+  // file (CALIBRATION_GROUND_TRUTH, parsed by the core's parseGroundTruth). Judges supply their own file instead.
+  const judgeTruthFor = (id: string, s: ScenarioData): GroundTruth | null => {
     const facts = factsFromRawContext(s.context);
     const rev = (pred: (r: ConfigRevision) => boolean) => s.revisions.find(pred);
     const attr = (r: ConfigRevision | undefined): GroundTruth | null => (r ? { scenarioId: id, expected: "attribute", cause: { objectKind: r.objectKind, objectName: r.objectName, field: r.field } } : null);
@@ -338,18 +342,23 @@ console.log("\n=== R14: calibration, post-incident review, operator corrections"
   };
   const ids = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "O", "P", "Q"];
   const outcomes: ScenarioOutcome[] = [];
-  const truth: GroundTruth[] = [];
+  const judged: GroundTruth[] = [];
   for (const id of ids) {
     const s = loaded.get(id)!;
     const a = results.get(id) ?? attributeOn(s);
     outcomes.push(outcomeFromAttribution(id, a, s));
-    const t = truthFor(id, s);
-    if (t) truth.push(t);
+    const t = judgeTruthFor(id, s);
+    if (t) judged.push(t);
   }
+  // Scored only through the judges' file format, as the platform reads it.
+  const truthFile = join(mkdtempSync(join(tmpdir(), "cha-bagan-truth-")), "ground-truth.json");
+  writeFileSync(truthFile, JSON.stringify({ truth: judged }, null, 2));
+  const truth = parseGroundTruth(JSON.parse(readFileSync(truthFile, "utf-8")));
+  check("judges' ground-truth file round-trips through the platform's parser", JSON.stringify(truth) === JSON.stringify(judged), truthFile);
   const cal = measureCalibration(outcomes, truth);
   console.log(cal.summary.split("\n").map((l) => `  ${l}`).join("\n"));
   for (const c of cal.cases.filter((x) => x.verdict !== "correct" && x.verdict !== "correct_abstention")) console.log(`  case ${c.scenarioId}: ${c.verdict} — ${c.explanation}`);
-  check(`ground truth derived for ${truth.length} of ${ids.length} scenarios`, truth.length === ids.length);
+  check(`judges' file holds ground truth for ${truth.length} of ${ids.length} scenarios`, truth.length === ids.length);
   check("attribution precision 100%", cal.attributionPrecision.value === 1, cal.attributionPrecision.explanation);
   check("correct-abstention rate 100%", cal.correctAbstentionRate.value === 1, cal.correctAbstentionRate.explanation);
   check("evidence-path validity 100%", cal.evidencePathValidity.value === 1, cal.evidencePathValidity.explanation);

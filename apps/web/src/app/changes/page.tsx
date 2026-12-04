@@ -7,6 +7,7 @@ import { Sha, ValueChange } from "@/components/pages/badges";
 import { ChangeFeed } from "@/components/pages/changes";
 import { WhyPanel } from "@/components/pages/changes-why";
 import { EmptyState, ErrorState, PageFrame, PageHeader, Sk } from "@/components/pages/frame";
+import { requirePageUser } from "@/server/auth/session";
 
 export const metadata = { title: "Changes · Cha-Bagan Ops" };
 
@@ -27,6 +28,7 @@ export default function ChangesPage({ searchParams }: { searchParams: SP }) {
 }
 
 async function ChangesBody({ searchParams }: { searchParams: SP }) {
+  await requirePageUser("/changes");
   const s = scenarioFrom(await searchParams);
   const res = await attempt(() => loadChanges(s));
   if (!res.ok) return <ErrorState error={res.error} hint={res.hint} />;

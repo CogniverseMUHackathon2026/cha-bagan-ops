@@ -45,6 +45,7 @@ function safetyFor(killSwitch: () => boolean) {
       gitops: analysis.gitops,
       autonomy: "L2",
       killSwitch: killSwitch(),
+      executedActionsLastHour: 0,
       nowMs: A.evaluationMs,
       policy: safetyPolicyFrom(config),
     };

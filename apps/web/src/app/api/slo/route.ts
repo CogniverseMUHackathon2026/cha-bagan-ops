@@ -16,17 +16,17 @@ export async function GET() {
 
 /**
  * PUT /api/slo { objective?, windowDays?, exclusions?, historyAssumption?, burnLadder?, actor, role?, reason? }
- * Changing the SLO policy changes what pages people: only a named human in the directory may do it (403 for agents,
- * system actors and unknown ids). An optional reason is stored in the config_changed history event.
+ * Changing the SLO policy changes what pages people: only a signed-in admin may do it (401 signed out; 403 for
+ * engineers, agents and anyone the body names). An optional reason is stored in the config_changed history event.
  */
 export async function PUT(req: Request) {
   return respondJson(req, async (body) => {
     if (body === null) {
-      return apiError(400, "EMPTY_BODY", "No changes were sent", "Send at least one of: objective, windowDays, exclusions, historyAssumption, burnLadder, with \"actor\"");
+      return apiError(400, "EMPTY_BODY", "No changes were sent", "Send at least one of: objective, windowDays, exclusions, historyAssumption, burnLadder");
     }
     const { reason, role: _role, actor_kind: _kind, ...patch } = body;
     const actor = parseActor(body);
-    requireHuman(actor, "Changing the SLO policy", undefined, { verified: true });
+    requireHuman(actor, "Changing the SLO policy", ["admin"]);
     const ctx = await getCtx();
     const result = await updateSlo(ctx, { ...patch, actor: actor.id }, { reason });
     if (!result.ok) {

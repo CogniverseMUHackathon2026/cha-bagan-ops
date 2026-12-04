@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 import { loadScenarioFile } from "../packages/adapters/src/fixtures/loadScenario";
 import { createDb } from "../packages/adapters/src/db/client";
 import { digestOf } from "../packages/core/src/remediation/types";
+import { sessionClient } from "./lib/session";
 
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
 const root = resolve(import.meta.dirname, "..");
@@ -27,21 +28,11 @@ const check = (name: string, cond: boolean, detail = "") => {
 const section = (t: string) => console.log(`\n== ${t} ==`);
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-async function call(method: string, path: string, body?: unknown): Promise<{ status: number; json: any; text: string }> {
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers: body === undefined ? {} : { "content-type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await res.text();
-  let json: any = null;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    /* text body (metrics) */
-  }
-  return { status: res.status, json, text };
-}
+// Signed in: the engineer by default, the admin for approvals (scripts/lib/session.ts translates the legacy actors).
+const client = sessionClient(BASE);
+const call = client.call;
+const ENGINEER_ID = process.env.DEMO_ENGINEER_USER ?? "engineer";
+const ADMIN_ID = process.env.DEMO_ADMIN_USER ?? "admin";
 const stable = (v: unknown): string =>
   v === null || typeof v !== "object" ? JSON.stringify(v) : Array.isArray(v) ? `[${v.map(stable).join(",")}]` : `{${Object.keys(v as object).sort().map((k) => `${JSON.stringify(k)}:${stable((v as any)[k])}`).join(",")}}`;
 const brief = (r: { status: number; json: any; text: string }) =>
@@ -53,6 +44,14 @@ async function main() {
   check("GET /api/livez → 200", live.status === 200, brief(live));
   const ready = await call("GET", "/api/readyz");
   check("GET /api/readyz → 200 with the DB reachable", ready.status === 200 && ready.json?.checks?.database?.ok === true, `${ready.json?.status}; degraded: ${(ready.json?.degraded ?? []).join("; ")}`);
+
+  section("Sign-in: every API route needs a session");
+  for (const [m, pth] of [["GET", "/api/incidents"], ["GET", "/api/settings"], ["POST", "/api/scenarios/A/play"], ["GET", "/api/health"]] as const) {
+    const anon = await call(m, pth, m === "POST" ? {} : undefined, { as: "anon" });
+    check(`${m} ${pth} signed out → 401 UNAUTHENTICATED`, anon.status === 401 && anon.json?.error === "UNAUTHENTICATED", brief(anon));
+  }
+  const me = await call("GET", "/api/auth/me");
+  check("GET /api/auth/me → the signed-in engineer", me.status === 200 && me.json?.user?.id === ENGINEER_ID && me.json?.user?.role === "engineer", brief(me));
 
   // Known starting point: L2, kill switch off (restored at the end).
   const before = await call("GET", "/api/settings");
@@ -88,8 +87,8 @@ async function main() {
   const liveAction = plan?.actions?.find((a: any) => a.channel === "live_cluster");
   check("GET /api/incidents/{id}: plan with a Git revert first, never a restart of payments-api", !!gitAction && plan.actions[0].id === gitAction.id && !plan.actions.some((a: any) => /restart/i.test(a.title)), plan?.actions?.map((a: any) => `${a.id}:${a.level}/${a.channel}`).join(", "));
   const gitGate = plan?.gates?.find((g: any) => g.actionId === gitAction?.id);
-  check("Gate trace per action at L2: Git revert held for a platform-engineer (8 guards + silent-regression prediction)",
-    gitGate?.decision?.outcome === "requires_approval" && gitGate.approverRole === "platform-engineer" && gitGate.decision.trace.length === 9 && gitGate.decision.trace.some((t: any) => t.guardId === "silent_regression"),
+  check("Gate trace per action at L2: Git revert held for a platform-engineer (8 guards + per-hour action budget + silent-regression prediction)",
+    gitGate?.decision?.outcome === "requires_approval" && gitGate.approverRole === "platform-engineer" && gitGate.decision.trace.length === 10 && gitGate.decision.trace.some((t: any) => t.guardId === "silent_regression"),
     gitGate?.decision?.trace?.map((t: any) => `${t.guardId}:${t.outcome}`).join(" → "));
   check("Evidence: at least one metric series and one trace span",
     d0.json?.evidence?.metrics?.length > 0 && d0.json?.evidence?.spans?.length > 0,
@@ -154,17 +153,18 @@ async function main() {
     actor: "sre-demo",
     ruled_out: ["ledger-service pod failure: all replicas Ready, no restarts in window"],
   });
-  check("Human confirms the attribution (decision state, separate from processing)", confirm.status === 200 && confirm.json?.incident?.attributionConfirmedBy?.id === "sre-demo", brief(confirm));
+  check("Human confirms the attribution (decision state, separate from processing)", confirm.status === 200 && confirm.json?.incident?.attributionConfirmedBy?.id === ENGINEER_ID, brief(confirm));
   const badObj = await call("POST", `/api/incidents/${id}/attribution`, { object_kind: "DestinationRule", object_name: "ledger-svc", field: cause.field, previous_value: "200", current_value: "20", actor: "sre-demo" });
   check("Unknown mesh object → 404, not substituted", badObj.status === 404 && badObj.json?.error === "MESH_OBJECT_NOT_FOUND", brief(badObj));
 
   const agentApprove = await call("POST", `/api/incidents/${id}/approvals`, { decision: "approve", action_id: gitAction.id, actor: "auto-agent" });
   check("Agent cannot approve (403)", agentApprove.status === 403, brief(agentApprove));
   const wrongRole = await call("POST", `/api/incidents/${id}/approvals`, { decision: "approve", action_id: gitAction.id, actor: "sre-demo" });
-  check("Approver with the wrong role → 403 naming platform-engineer", wrongRole.status === 403 && /platform-engineer/.test(wrongRole.json?.message ?? ""), brief(wrongRole));
+  check("An engineer cannot approve → 403 ADMIN_REQUIRED", wrongRole.status === 403 && wrongRole.json?.error === "ADMIN_REQUIRED", brief(wrongRole));
   const approve = await call("POST", `/api/incidents/${id}/approvals`, { decision: "approve", action_id: gitAction.id, actor: "rakib.hasan@kolapata.example", role: "platform-engineer", note: "revert the hotfix through Git" });
-  check("platform-engineer approves the exact action → EXECUTING, approval bound to the args digest",
-    approve.status === 200 && approve.json?.incident?.status === "EXECUTING" && approve.json?.approval?.argsDigest === gitGate.argsDigest && approve.json?.gate?.outcome === "execute",
+  check("The admin approves the exact action (in the platform-engineer role) → EXECUTING, recorded under the admin's account, bound to the args digest",
+    approve.status === 200 && approve.json?.incident?.status === "EXECUTING" && approve.json?.approval?.argsDigest === gitGate.argsDigest && approve.json?.gate?.outcome === "execute" &&
+      approve.json?.approval?.approvedBy === ADMIN_ID && approve.json?.approval?.role === "platform-engineer",
     brief(approve) + ` gate=${approve.json?.gate?.outcome}/${approve.json?.gate?.mode}`);
 
   section("Execute once, replay, close");
@@ -324,10 +324,8 @@ async function lifecycleReturnPaths() {
     check("decision=request raises the approval → AWAITING_APPROVAL naming platform-engineer",
       req.status === 200 && req.json?.incident?.status === "AWAITING_APPROVAL" && req.json?.approverRole === "platform-engineer" && req.json?.incident?.pendingApproval?.actionId === gitActionId, brief(req));
     const wrongRole = await call("POST", `/api/incidents/${id}/approvals`, { decision: "approve", action_id: gitActionId, actor: "sre-demo" });
-    check("Wrong-role grant (sre-on-call) refused by the core approval guard → 403 ROLE_REQUIRED, role_mismatch",
-      wrongRole.status === 403 && wrongRole.json?.error === "ROLE_REQUIRED" && wrongRole.json?.refusedBy === "approval_guard" &&
-        wrongRole.json?.guard?.facts?.refusal === "role_mismatch" && wrongRole.json?.requiredRole === "platform-engineer",
-      `${brief(wrongRole)} guard=${wrongRole.json?.guard?.facts?.refusal}`);
+    check("An engineer's approval is refused → 403 ADMIN_REQUIRED, still AWAITING_APPROVAL",
+      wrongRole.status === 403 && wrongRole.json?.error === "ADMIN_REQUIRED" && wrongRole.json?.requiredRole === "admin", brief(wrongRole));
     const agentEsc = await call("POST", `/api/incidents/${id}/approvals`, { decision: "escalate", action_id: gitActionId, actor: "auto-agent", reason: "give up" });
     check("Agent cannot escalate a pending approval → 403 HUMAN_REQUIRED, still AWAITING_APPROVAL",
       agentEsc.status === 403 && agentEsc.json?.error === "HUMAN_REQUIRED" && agentEsc.json?.currentStatus === "AWAITING_APPROVAL", brief(agentEsc));
@@ -408,7 +406,7 @@ async function correctionsAndLeaseRecovery() {
     const d0 = await call("GET", `/api/incidents/${Z.id}`);
     const gate = d0.json?.plan?.gates?.find((g: any) => g.actionId === Z.gitActionId);
     const approve = await call("POST", `/api/incidents/${Z.id}/approvals`, { decision: "approve", action_id: Z.gitActionId, actor: "rakib.hasan@kolapata.example", role: "platform-engineer", note: "lease check" });
-    check("platform-engineer approves → EXECUTING", approve.status === 200 && approve.json?.incident?.status === "EXECUTING", brief(approve));
+    check("The admin approves → EXECUTING", approve.status === 200 && approve.json?.incident?.status === "EXECUTING", brief(approve));
     const key = `lease-${Z.id}`;
     const scoped = `${Z.id}:${key}`;
     const argsDigest = digestOf({ incidentId: Z.id, actionId: Z.gitActionId, args: gate?.argsDigest });

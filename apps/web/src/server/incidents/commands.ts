@@ -6,6 +6,7 @@ import {
   actionDigest,
   afterExecutionFailure,
   allowedCommands,
+  controlGate,
   digestOf,
   executeOnce,
   fold,
@@ -36,7 +37,7 @@ import { SimulatedCluster, SimulatedClusterRemediation } from "@ops/adapters/src
 import { GitPullRequestRemediation, GitPullRequestStore, gitRevertDryRun } from "@ops/adapters/src/remediation/gitPullRequest";
 import { recordSelfHealRevert } from "../telemetry";
 import { assertKnownFields } from "../http";
-import { HUMAN_ROLES, parseActor, requireHuman, holdersOf } from "./actors";
+import { HUMAN_ROLES, parseActor, requireHuman, requirePrincipal, sessionActor, holdersOf } from "./actors";
 import type { IncidentCtx } from "./context";
 import { HttpError, badRequest, conflict, forbidden, notFound, unprocessable } from "./errors";
 import {
@@ -566,6 +567,20 @@ export async function createPlan(ctx: IncidentCtx, id: string, body: Body) {
     });
     requireHuman(actor, "Editing a plan", undefined, { verified: true });
   }
+  // Section 20: a plan proposal by the planner or the agent is L1 work (the agent's propose_plan tool needs L1).
+  // The controls are read now, so a call queued or delayed before the kill switch was pressed (or the level
+  // lowered to L0) is refused and recorded. A named human keeps the checkpoint: nothing executes from a plan.
+  if (actor.kind !== "human") {
+    const control = controlGate(l.settings, "L1", "proposing a plan");
+    if (!control.allowed) {
+      await refuseTransition(ctx, l, actor, "plan", conflict(
+        control.code === "KILL_SWITCH" ? "KILL_SWITCH" : "AUTONOMY_LEVEL",
+        `${actor.id} cannot propose a plan: ${control.reason}`,
+        "A human can still create or edit the plan; the agent and planner resume when the controls allow L1",
+        { effectiveAutonomy: control.effective, currentStatus: l.state.status },
+      ));
+    }
+  }
   await guardStatus(ctx, l, actor, ["ATTRIBUTED", "PLANNING"], "create a plan", "plan");
 
   const seq = l.plans.length + 1;
@@ -680,24 +695,26 @@ export async function decideApproval(ctx: IncidentCtx, id: string, body: Body) {
     return { ...summaryOf(await commit(ctx, l, r.value), r.value), actionId: target.id, decision, approverRole: role, holders: holdersOf(role), gate };
   }
 
+  // Approve / reject is an admin's decision, made as the signed-in admin: engineers, agents and platform components
+  // are refused (403), whatever the request body says. An admin holds every approver role of the safety policy, so
+  // the grant carries the role this action needs and the admin's own account id (the real approver).
+  const me = requireHuman(actor, `${decision === "approve" ? "Approving" : "Rejecting"} ${target.id}`, ["admin"]);
+  const approver: Actor = { id: me.id, role, kind: "human" };
   if (decision === "approve") {
-    // The core approval guard decides whether this person's grant would count (human, required role, exact
-    // action and arguments). A role mismatch is refused here with the guard's own verdict; the route's
-    // requireHuman role check below stays as defence in depth.
-    const candidate: ApprovalGrant = { actionId: target.id, argsDigest: actionDigest(target), approvedBy: actor.id, role: actor.role, approverKind: actor.kind, atMs: l.nowMs };
+    // The core approval guard still decides whether the grant would count (human, required role, exact action and
+    // arguments): defence in depth behind the admin check.
+    const candidate: ApprovalGrant = { actionId: target.id, argsDigest: actionDigest(target), approvedBy: approver.id, role: approver.role, approverKind: approver.kind, atMs: l.nowMs };
     const verdict = gateFor(l, target, { approval: candidate }).trace.find((t) => t.guardId === "approval");
     if (verdict?.facts?.refusal === "role_mismatch") {
-      throw forbidden("ROLE_REQUIRED", `Approving ${target.id} requires the ${role} role; ${actor.id} is ${actor.role}. ${verdict.reason}`, `Ask a ${role} (${holdersOf(role).join(", ") || "none in the directory"}) to approve it`, {
+      throw forbidden("ROLE_REQUIRED", `Approving ${target.id} requires the ${role} role. ${verdict.reason}`, "Ask an admin to approve it", {
         requiredRole: role,
-        actorRole: actor.role,
-        holders: holdersOf(role),
+        actorRole: approver.role,
         refusedBy: "approval_guard",
         guard: verdict,
         currentStatus: l.state.status,
       });
     }
   }
-  requireHuman(actor, `${decision === "approve" ? "Approving" : "Rejecting"} ${target.id}`, [role]);
   // Checked once the caller is known to hold the role: a caller who may not approve is told the permission first.
   if (decision === "approve" && !reason) throw reasonRequired("an approval");
 
@@ -721,12 +738,12 @@ export async function decideApproval(ctx: IncidentCtx, id: string, body: Body) {
   }
   steps.push([
     decision === "approve" ? { kind: "approve", actionId: target.id, note: reason } : { kind: "reject", actionId: target.id, reason: reason! },
-    actor,
+    approver,
   ]);
   const { events } = await dispatchAll(ctx, l, steps);
   const argsDigest = actionDigest(target);
   const decided = events.find((e) => e.type === "approval_decided");
-  if (decided) Object.assign(decided.payload, { argsDigest, args: target.args, planId: l.plan?.id, approverRole: role });
+  if (decided) Object.assign(decided.payload, { argsDigest, args: target.args, planId: l.plan?.id, approverRole: role, approverAccount: me.id, approverAppRole: me.role });
   const row = await commit(ctx, l, events);
   const after = await loadIncident(ctx, id);
   return {
@@ -1198,7 +1215,7 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
 
 export async function recordVerification(ctx: IncidentCtx, id: string, body: Body) {
   assertKnownFields(body, FIELDS.verification);
-  const actor = parseActor(body, { required: false, fallback: "verifier" });
+  let actor = parseActor(body, { required: false, fallback: "verifier" });
   const rawSnaps = body?.snapshots;
   let snapshots: IndicatorSnapshot[] | null = null;
   const num = (v: unknown) => (typeof v === "number" ? v : NaN);
@@ -1223,8 +1240,10 @@ export async function recordVerification(ctx: IncidentCtx, id: string, body: Bod
     nowIn = num(body.now_ms);
     if (!Number.isFinite(nowIn)) throw unprocessable("INVALID_FIELD", "now_ms must be a finite number (epoch ms)", `Got ${JSON.stringify(body.now_ms)}`, { field: "now_ms" });
   }
-  // Reported measurements are a human's (or the platform's own) statement: the agent may only ask the platform to measure.
-  if (snapshots && actor.kind !== "system") requireHuman(actor, "Reporting measured snapshots for a verification", undefined, { verified: true });
+  // Reported measurements are a human's statement, recorded under the signed-in person (a request cannot report them
+  // as the platform's verifier); the agent may only ask the platform to measure.
+  if (snapshots && actor.kind === "system") actor = sessionActor(requirePrincipal());
+  if (snapshots) requireHuman(actor, "Reporting measured snapshots for a verification", undefined, { verified: true });
 
   const l = await loadIncident(ctx, id);
   await guardStatus(ctx, l, actor, ["VERIFYING"], "record a verification", "record_verification");

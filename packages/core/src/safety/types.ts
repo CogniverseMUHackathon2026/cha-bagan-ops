@@ -51,6 +51,8 @@ export interface SafetyPolicy {
   approvalTimeoutMinutes: number;
   approverRoleByObjectKind: Record<string, string>;
   defaultApproverRole: string;
+  /** Section 20 budget: most actions executed platform-wide in the last hour (config safety.maxExecutedActionsPerHour). */
+  maxExecutedActionsPerHour: number;
 }
 
 export interface SafetyContext {
@@ -64,6 +66,8 @@ export interface SafetyContext {
   killSwitch: boolean;
   approval?: ApprovalGrant | null;
   approvalRequestedAtMs?: number;
+  /** Actions executed platform-wide in the last wall-clock hour. Omitted = unknown, which the budget guard refuses. */
+  executedActionsLastHour?: number;
   nowMs: number;
   policy: SafetyPolicy;
 }
@@ -116,6 +120,8 @@ export const DEFAULT_SAFETY_POLICY: Omit<SafetyPolicy, "humanRecencyMinutes" | "
     FeatureFlag: "service-owner",
   },
   defaultApproverRole: "sre-on-call",
+  // Used only when a stored config predates safety.maxExecutedActionsPerHour; config/platform.json sets it.
+  maxExecutedActionsPerHour: 10,
 };
 
 export function safetyPolicyFrom(config: PlatformConfig, overrides: Partial<SafetyPolicy> = {}): SafetyPolicy {
@@ -123,6 +129,8 @@ export function safetyPolicyFrom(config: PlatformConfig, overrides: Partial<Safe
     ...DEFAULT_SAFETY_POLICY,
     humanRecencyMinutes: config.safety.humanRecencyMinutes,
     emergencyPattern: config.safety.emergencyPattern,
+    // An absent key falls back to the default; a present but unusable value is kept so the budget guard fails closed.
+    ...(config.safety.maxExecutedActionsPerHour !== undefined ? { maxExecutedActionsPerHour: config.safety.maxExecutedActionsPerHour } : {}),
     ...overrides,
   };
 }

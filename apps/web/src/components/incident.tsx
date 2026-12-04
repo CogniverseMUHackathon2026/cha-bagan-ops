@@ -13,6 +13,7 @@ import {
   FileText,
   GitBranch,
   Hand,
+  Lock,
   Loader2,
   Network,
   RotateCcw,
@@ -24,7 +25,8 @@ import {
 import type { GateDecision, LogLine, MetricSample, ProposedAction, TraceSpan } from "@ops/core";
 import { hhmmss, int } from "@/lib/format";
 import { CONSOLE_HUMAN, LEVELS, updateSettings, useSettingsBroadcast, type Level } from "./settings-client";
-import { ActorField, apiError, PlanActionCheckpoints, ReasonField, type LiveAction, type LiveIncident } from "./incident-checkpoints";
+import { apiError, PlanActionCheckpoints, ReasonField, SignedInAs, useNeedsAdmin, type LiveAction, type LiveIncident } from "./incident-checkpoints";
+import { sessionEnded } from "./session-client";
 
 /* ================================================================ */
 /* Evidence tabs                                                     */
@@ -417,11 +419,11 @@ function InFlightCard({ status, incidentId }: { status: "EXECUTING" | "VERIFYING
     <div className="mt-2 rounded-xl bg-info-soft px-3.5 py-3 text-info-ink ring-1 ring-info/30" role="status">
       <div className="flex items-center gap-2 text-[13px] font-semibold">
         <span className="dot dot-live" />
-        {executing ? "Executing: an approved action started and has not finished" : "Verifying: the fix was applied; recovery is not confirmed yet"}
+        {executing ? "Approved: ready to execute (or a started execution has not finished)" : "Verifying: the fix was applied; recovery is not confirmed yet"}
       </div>
       <div className="mt-1 text-[12px] leading-snug opacity-90 [overflow-wrap:anywhere]">
         {executing
-          ? "Approving again would not help: the approval is already on record. If it is stuck, hand it to a human; nothing else runs meanwhile."
+          ? "The approval is on record. Review the dry-run preview and execute it as yourself; the server re-checks every guard first. If a started execution is stuck, hand it to a human."
           : "Check recovery now (cause removed and symptom resolved), or hand the incident to a human."}
       </div>
       {d && (
@@ -467,6 +469,8 @@ export function PlanPanel({
   const [sel, setSel] = useState(actions[0]?.id ?? null);
   const [confirm, setConfirm] = useState<null | FlowMode>(null);
   const [showArgs, setShowArgs] = useState(false);
+  // Approving is an admin's decision (the server checks the session; this only explains the disabled button).
+  const notAdmin = useNeedsAdmin(true);
   const resolved = liveStatus === "RESOLVED" || liveStatus === "CLOSED";
   const escalated = liveStatus === "ESCALATED";
   const inFlight = liveStatus === "EXECUTING" || liveStatus === "VERIFYING" ? liveStatus : null;
@@ -617,14 +621,23 @@ export function PlanPanel({
               <div className="flex h-8 flex-1 items-center justify-center rounded-lg bg-surface-3 text-[12.5px] font-medium text-ink-3">
                 Read-only: a human owns this incident
               </div>
+            ) : !incidentId ? (
+              <div role="status" className="flex h-8 flex-1 items-center justify-center rounded-lg bg-surface-3 text-[12.5px] font-medium text-ink-3">
+                Actions unavailable: no incident record (store unreachable)
+              </div>
             ) : resolved ? (
               <button className="btn btn-outline flex-1" onClick={() => setConfirm("run")}>
                 <RotateCcw size={15} /> Replay as a fresh incident
               </button>
             ) : inFlight === "EXECUTING" ? (
-              <button className="btn btn-outline flex-1" onClick={() => setConfirm("escalate")}>
-                <ShieldX size={15} /> Escalate to a human
-              </button>
+              <>
+                <button className="btn btn-primary flex-1" onClick={() => setConfirm("execute")}>
+                  <ShieldCheck size={15} /> Review and execute
+                </button>
+                <button className="btn btn-outline" onClick={() => setConfirm("escalate")}>
+                  <ShieldX size={15} /> Escalate
+                </button>
+              </>
             ) : inFlight === "VERIFYING" ? (
               <>
                 <button className="btn btn-primary flex-1" onClick={() => setConfirm("verify")}>
@@ -635,12 +648,18 @@ export function PlanPanel({
                 </button>
               </>
             ) : gate.outcome === "execute" ? (
-              <button className="btn btn-primary flex-1" onClick={() => setConfirm("run")}>
-                <ShieldCheck size={15} /> Run within guardrails
+              <button className="btn btn-primary flex-1" onClick={() => setConfirm("execute")}>
+                <ShieldCheck size={15} /> Review and run within guardrails
               </button>
             ) : gate.outcome === "requires_approval" ? (
-              <button className="btn btn-primary flex-1" onClick={() => setConfirm("run")}>
-                <Hand size={15} /> Approve as {gate.approverRole}
+              <button
+                className="btn btn-primary flex-1"
+                onClick={() => setConfirm("approve")}
+                disabled={notAdmin}
+                title={notAdmin ? "Approving requires an admin. You can escalate, or ask an admin." : undefined}
+              >
+                {notAdmin ? <Lock size={15} /> : <Hand size={15} />} Approve as {gate.approverRole}
+                {notAdmin ? " (admin only)" : ""}
               </button>
             ) : (
               <button className="btn btn-outline flex-1" onClick={() => setConfirm("escalate")}>
@@ -651,6 +670,11 @@ export function PlanPanel({
               {showArgs ? "Hide arguments" : "Arguments"}
             </button>
           </div>
+          {notAdmin && gate.outcome === "requires_approval" && !escalated && !resolved && !inFlight && (
+            <div className="mt-2 text-[11.5px] leading-snug text-ink-3">
+              You are signed in as an engineer: an admin approves this action (in the {gate.approverRole} role). Once approved, you can review and execute it here.
+            </div>
+          )}
           {!escalated && !resolved && <PlanActionCheckpoints incidentId={incidentId} status={liveStatus} action={liveAction} />}
           {edited.length > 0 && !resolved && (
             <div className="mt-2 text-[11.5px] leading-snug text-ink-3">
@@ -720,13 +744,6 @@ function Verdict({ gate }: { gate: GateDecision }) {
 /* ---------------------------------------------------------------- */
 /* Live run against the incident API: approve → execute → verify → close */
 /* ---------------------------------------------------------------- */
-const DEMO_HUMAN: Record<string, string> = {
-  "platform-engineer": "platform-demo",
-  "service-owner": "owner-demo",
-  "sre-on-call": "sre-demo",
-  "engineering-manager": "manager-demo",
-};
-
 type StepState = "idle" | "run" | "ok" | "fail" | "skip";
 interface FlowStep {
   key: string;
@@ -738,6 +755,7 @@ interface FlowStep {
 async function post(path: string, body: Record<string, unknown>) {
   const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const json = await r.json().catch(() => null);
+  if (r.status === 401) sessionEnded();
   return { status: r.status, ok: r.ok, json };
 }
 
@@ -763,8 +781,36 @@ const alreadyResolved = (incidentId: string | null) => ({
   canReplay: true,
 });
 
-/** run: approve (when the gate holds) → execute → verify; escalate: hand to a human; verify: re-check recovery (VERIFYING). */
-type FlowMode = "run" | "escalate" | "verify";
+/**
+ * One checkpoint per dialog, each a separate server call the person confirms (approval never runs anything):
+ *  approve  — an admin records the approval for these exact arguments; nothing runs;
+ *  execute  — the signed-in person runs the approved (or, at L3, autonomously allowed) action once, after a dry-run
+ *             preview of what will change and an explicit confirmation; the server re-runs every guard first;
+ *  verify   — the platform measures recovery (cause removed, symptom resolved); a human then closes;
+ *  escalate — a human takes ownership;
+ *  run      — a resolved incident only: open a fresh replay.
+ */
+type FlowMode = "run" | "approve" | "execute" | "escalate" | "verify";
+
+const STEP_LABEL: Record<Exclude<FlowMode, "run">, string> = {
+  approve: "Record the approval for these exact arguments (nothing runs yet)",
+  execute: "Execute once, as you (idempotency key)",
+  verify: "Verify: cause removed and symptom resolved",
+  escalate: "Hand the incident to a human",
+};
+
+interface ExecPreview {
+  loading: boolean;
+  error: string | null;
+  /** The dry run's description of the change (live cluster / mesh) or the Git PR it would open. */
+  note: string | null;
+  before: unknown;
+  after: unknown;
+  gate: { outcome: string; summary: string } | null;
+  approval: { by: string; role: string; atMs: number } | null;
+  alreadyExecuted: boolean;
+  status: string | null;
+}
 
 function useIncidentFlow(
   incidentId: string | null,
@@ -775,49 +821,85 @@ function useIncidentFlow(
   knownStatus: string | null = null,
 ) {
   const router = useRouter();
-  const [steps, setSteps] = useState<FlowStep[]>(() =>
-    mode === "escalate"
-      ? [{ key: "escalate", label: "Hand the incident to a human", state: "idle" }]
-      : mode === "verify"
-        ? [{ key: "verify", label: "Verify: cause removed and symptom resolved", state: "idle" }]
-        : [
-          { key: "approve", label: "Record approval for these exact arguments", state: "idle" },
-          { key: "execute", label: "Execute once (idempotency key)", state: "idle" },
-          { key: "verify", label: "Verify: cause removed and symptom resolved", state: "idle" },
-        ],
-  );
+  const [steps, setSteps] = useState<FlowStep[]>(() => (mode === "run" ? [] : [{ key: mode, label: STEP_LABEL[mode], state: "idle" }]));
   const [busy, setBusy] = useState(false);
   // The page already knows a resolved status: start from it rather than offering to run the plan again.
   const [done, setDone] = useState<null | { ok: boolean; message: string; canClose: boolean; canReplay?: boolean }>(() =>
     knownStatus === "RESOLVED" || knownStatus === "CLOSED" ? alreadyResolved(incidentId) : null,
   );
   const [status, setStatus] = useState<string | null>(knownStatus);
-
-  // Read the incident's lifecycle status as the dialog opens: a resolved incident cannot run actions again.
-  useEffect(() => {
-    if (!incidentId) return;
-    let live = true;
-    fetch(`/api/incidents/${incidentId}`)
-      .then((r) => r.json())
-      .then((d) => {
-        if (!live) return;
-        const st: string | null = d?.incident?.status ?? null;
-        if (st) setStatus(st);
-        if (st === "RESOLVED" || st === "CLOSED") setDone(alreadyResolved(incidentId));
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [incidentId]);
+  const [preview, setPreview] = useState<ExecPreview | null>(mode === "execute" ? { loading: true, error: null, note: null, before: undefined, after: undefined, gate: null, approval: null, alreadyExecuted: false, status: null } : null);
 
   const errLine = (r: { status: number; json: unknown }) => {
     const e = apiError({ ...r, ok: false });
     return `${e.head} · ${e.message}${e.detail ? ` — ${e.detail}` : ""}`;
   };
+
+  /** The incident detail and the API action matching the one on the page. */
+  const resolveTarget = async () => {
+    const dr = await fetch(`/api/incidents/${incidentId}`, { cache: "no-store" });
+    if (dr.status === 401) sessionEnded();
+    const det = await dr.json().catch(() => null);
+    if (!dr.ok) return { error: errLine({ status: dr.status, json: det }) } as const;
+    const st: string | null = det?.incident?.status ?? null;
+    const apiActions: ApiAction[] = det?.plan?.actions ?? [];
+    // In EXECUTING the action to run (or escalate) is the one a human approved, when it is in this plan.
+    const approved = ((det?.decisions?.approvals ?? []) as { actionId: string; decision: string }[])
+      .filter((a) => a.decision === "approved" && apiActions.some((x) => x.id === a.actionId))
+      .at(-1)?.actionId;
+    const target = st === "EXECUTING" && approved ? apiActions.find((x) => x.id === approved) : matchAction(apiActions, action, all);
+    if (!target) return { error: `${incidentId} has no matching action in its current plan (status ${st ?? "unknown"}).` } as const;
+    return { det, st, target } as const;
+  };
+
+  // Read the incident as the dialog opens: a resolved incident cannot run actions again; an execution shows its preview.
+  useEffect(() => {
+    if (!incidentId) return;
+    let live = true;
+    (async () => {
+      const t = await resolveTarget().catch((e: Error) => ({ error: `Network error: ${e.message}` }) as const);
+      if (!live) return;
+      if ("error" in t) {
+        if (mode === "execute") setPreview((p) => p && { ...p, loading: false, error: t.error ?? "unavailable" });
+        return;
+      }
+      if (t.st) setStatus(t.st);
+      if (t.st === "RESOLVED" || t.st === "CLOSED") setDone(alreadyResolved(incidentId));
+      if (mode !== "execute") return;
+      const grant = ((t.det?.decisions?.approvals ?? []) as { actionId: string; decision: string; by: { id: string; role: string }; atMs: number }[])
+        .filter((a) => a.actionId === t.target.id && a.decision === "approved")
+        .at(-1);
+      const alreadyExecuted = t.det?.processing?.lastExecution?.actionId === t.target.id;
+      // Dry run: the server describes the change without making it (no state change, nothing recorded).
+      const dry = await post(`/api/incidents/${incidentId}/actions`, {
+        plan_id: t.det.plan.id,
+        action_id: t.target.id,
+        idempotency_key: `console-${incidentId}-${t.target.id}`,
+        dry_run: true,
+      });
+      if (!live) return;
+      const pv = dry.json?.preview as { note?: string; before?: unknown; after?: unknown; prTitle?: string; diff?: string } | null | undefined;
+      setPreview({
+        loading: false,
+        error: dry.ok ? null : errLine(dry),
+        note: pv?.note ?? pv?.prTitle ?? (t.target.channel === "none" ? "Hands the incident to a human; no system changes." : null),
+        before: pv?.before,
+        after: pv?.after,
+        gate: dry.json?.gate ? { outcome: dry.json.gate.outcome, summary: dry.json.gate.summary } : null,
+        approval: grant ? { by: grant.by.id, role: grant.by.role, atMs: grant.atMs } : null,
+        alreadyExecuted,
+        status: t.st,
+      });
+    })();
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incidentId, mode]);
+
   const replay = async () => {
     setBusy(true);
-    const r = await post("/api/incidents", { scenario_id: scenario, actor: "sre-demo" });
+    const r = await post("/api/incidents", { scenario_id: scenario });
     setBusy(false);
     if (!r.ok) return setDone({ ok: false, message: errLine(r), canClose: false });
     setDone({ ok: true, message: `Opened ${r.json?.incident?.id ?? "a new incident"} from a fresh replay. Reloading the page with its evidence…`, canClose: false });
@@ -830,24 +912,16 @@ function useIncidentFlow(
     setDone({ ok: false, message: msg, canClose: false });
   };
 
-  /** The human (directory id, role from the directory) and their reason travel with every call of the flow. */
-  const start = async ({ actor, reason }: { actor: string; reason: string }) => {
-    if (!incidentId) return;
+  /** One step, as the signed-in person (the server reads the session); a reason travels with human checkpoints. */
+  const start = async ({ reason }: { reason: string }) => {
+    if (!incidentId || mode === "run") return;
     setBusy(true);
     setDone(null);
     try {
-      const dr = await fetch(`/api/incidents/${incidentId}`, { cache: "no-store" });
-      const det = await dr.json().catch(() => null);
-      if (!dr.ok) {
-        setDone({ ok: false, message: errLine({ status: dr.status, json: det }), canClose: false });
-        return;
-      }
-      const st: string | null = det?.incident?.status ?? null;
-      if (st) setStatus(st);
-
       if (mode === "verify") {
         set("verify", "run");
-        const v = await post(`/api/incidents/${incidentId}/verification`, { actor: "auto-agent" });
+        // No actor: the platform's verifier measures recovery, on the signed-in person's request.
+        const v = await post(`/api/incidents/${incidentId}/verification`, {});
         if (!v.ok) return fail("verify", v);
         setStatus(v.json?.incident?.status ?? null);
         const vr = v.json?.verification;
@@ -855,71 +929,63 @@ function useIncidentFlow(
         set("verify", recovered ? "ok" : "fail", `cause removed: ${vr?.causeRemoved ? "yes" : "no"} · symptom resolved: ${vr?.symptomResolved ? "yes" : "no"}`);
         setDone({
           ok: recovered,
-          message: recovered ? "Recovery verified. A human can now close the incident." : vr?.reason ?? "Not recovered yet: the incident goes back to planning.",
+          message: recovered ? "Recovery verified. Close the incident with a recovery note, or leave it open." : vr?.reason ?? "Not recovered yet: the incident goes back to planning.",
           canClose: recovered,
         });
         return;
       }
 
-      const apiActions: ApiAction[] = det?.plan?.actions ?? [];
-      // A stuck EXECUTING incident is escalated against the action a human already approved, when it is in this plan.
-      const approved = ((det?.decisions?.approvals ?? []) as { actionId: string; decision: string }[])
-        .filter((a) => a.decision === "approved" && apiActions.some((x) => x.id === a.actionId))
-        .at(-1)?.actionId;
-      const target =
-        mode === "escalate" && st === "EXECUTING" && approved ? apiActions.find((x) => x.id === approved) : matchAction(apiActions, action, all);
-      if (!target) {
-        setDone({ ok: false, message: `${incidentId} has no matching action in its current plan (status ${st ?? "unknown"}).`, canClose: false });
+      const t = await resolveTarget();
+      if ("error" in t) {
+        setDone({ ok: false, message: t.error ?? "unavailable", canClose: false });
         return;
       }
-      const g: ApiGate | undefined = ((det.plan?.gates ?? []) as ApiGate[]).find((x) => x.actionId === target.id);
+      if (t.st) setStatus(t.st);
+      const { det, target } = t;
 
       if (mode === "escalate") {
         set("escalate", "run");
-        const r = await post(`/api/incidents/${incidentId}/approvals`, { decision: "escalate", action_id: target.id, actor, reason });
+        const r = await post(`/api/incidents/${incidentId}/approvals`, { decision: "escalate", action_id: target.id, reason });
         if (!r.ok) return fail("escalate", r);
         setStatus(r.json?.incident?.status ?? null);
-        set("escalate", "ok", `status ${r.json?.incident?.status ?? "ESCALATED"} · owner ${actor}`);
+        set("escalate", "ok", `status ${r.json?.incident?.status ?? "ESCALATED"}`);
         setDone({ ok: true, message: "A human now owns this incident. The agent stays read-only.", canClose: false });
         return;
       }
 
-      if (g?.decision.outcome === "requires_approval") {
+      if (mode === "approve") {
         set("approve", "run");
-        // No "role": the server takes it from the directory and the approval guard checks it against the gate.
-        const r = await post(`/api/incidents/${incidentId}/approvals`, { decision: "approve", action_id: target.id, actor, reason });
+        // No identity in the body: the server takes the signed-in admin from the session and the approval guard checks the grant.
+        const r = await post(`/api/incidents/${incidentId}/approvals`, { decision: "approve", action_id: target.id, reason });
         if (!r.ok) return fail("approve", r);
         setStatus(r.json?.incident?.status ?? null);
-        set("approve", "ok", `${actor} (${r.json?.approval?.role ?? g.approverRole}) · digest ${String(r.json?.approval?.argsDigest ?? "").slice(0, 12)}`);
-      } else set("approve", "skip", g?.decision.outcome === "execute" ? "not needed at this autonomy level" : undefined);
+        const g = r.json?.approval;
+        set("approve", "ok", `${g?.approvedBy ?? "you"} (${g?.role ?? "approver"}) · digest ${String(g?.argsDigest ?? "").slice(0, 12)}`);
+        setDone({ ok: true, message: `Approved by ${g?.approvedBy ?? "you"} in the ${g?.role ?? "approver"} role. Nothing has run yet: executing it is a separate step on the plan.`, canClose: false });
+        return;
+      }
 
+      // execute
       set("execute", "run");
       const ex = await post(`/api/incidents/${incidentId}/actions`, {
         plan_id: det.plan.id,
         action_id: target.id,
-        actor: "auto-agent",
         idempotency_key: `console-${incidentId}-${target.id}`,
       });
       if (!ex.ok) return fail("execute", ex);
-      setStatus(ex.json?.incident?.status ?? null);
+      const st = ex.json?.incident?.status ?? null;
+      setStatus(st);
       const saga = (ex.json?.saga?.log ?? []) as { step: string; ok: boolean }[];
-      set(
-        "execute",
-        "ok",
-        `${ex.json?.replayed ? "replayed original outcome" : ex.json?.outcome?.status ?? "applied"}${saga.length ? " · " + saga.map((s) => s.step.replace(/_/g, " ")).join(" → ") : ""}`,
-      );
-
-      set("verify", "run");
-      const v = await post(`/api/incidents/${incidentId}/verification`, { actor: "auto-agent" });
-      if (!v.ok) return fail("verify", v);
-      setStatus(v.json?.incident?.status ?? null);
-      const vr = v.json?.verification;
-      const recovered = !!vr?.recovered;
-      set("verify", recovered ? "ok" : "fail", `cause removed: ${vr?.causeRemoved ? "yes" : "no"} · symptom resolved: ${vr?.symptomResolved ? "yes" : "no"}`);
+      set("execute", "ok", `${ex.json?.replayed ? "replayed original outcome" : ex.json?.outcome?.status ?? "applied"}${saga.length ? " · " + saga.map((x) => x.step.replace(/_/g, " ")).join(" → ") : ""}`);
       setDone({
-        ok: recovered,
-        message: recovered ? "Recovery verified. A human can now close the incident." : vr?.reason ?? "Not recovered yet: the incident goes back to planning.",
-        canClose: recovered,
+        ok: true,
+        message:
+          st === "VERIFYING"
+            ? "Executed. Next: verify recovery (cause removed, symptom resolved) from the plan."
+            : st === "EXECUTING"
+              ? "Executed; the Git saga continues in the worker (CI, merge, sync). Verify recovery once the incident reaches verifying."
+              : `Executed. The incident is now ${String(st ?? "updated").toLowerCase().replace(/_/g, " ")}.`,
+        canClose: false,
       });
     } catch (e) {
       setDone({ ok: false, message: `Network error: ${(e as Error).message}`, canClose: false });
@@ -930,17 +996,17 @@ function useIncidentFlow(
   };
 
   /** Closure takes the human's note as `recovery` (the endpoint has no separate reason field). */
-  const close = async ({ actor, reason }: { actor: string; reason: string }) => {
+  const close = async ({ reason }: { reason: string }) => {
     if (!incidentId) return;
     setBusy(true);
-    const r = await post(`/api/incidents/${incidentId}/closure`, { actor, recovery: reason });
+    const r = await post(`/api/incidents/${incidentId}/closure`, { recovery: reason });
     setBusy(false);
     if (r.ok) setStatus("RESOLVED");
-    setDone(r.ok ? { ok: true, message: `${incidentId} resolved by ${actor}. Budget consumed is recorded in the audit log.`, canClose: false } : { ok: false, message: errLine(r), canClose: true });
+    setDone(r.ok ? { ok: true, message: `${incidentId} resolved under your account. Budget consumed is recorded in the audit log.`, canClose: false } : { ok: false, message: errLine(r), canClose: true });
     router.refresh();
   };
 
-  return { steps, busy, done, start, close, replay, status };
+  return { steps, busy, done, start, close, replay, status, preview };
 }
 
 function StepIcon({ s }: { s: StepState }) {
@@ -952,12 +1018,62 @@ function StepIcon({ s }: { s: StepState }) {
 }
 
 /** Default reason per step: the human may edit it, never send it empty. */
-const DEFAULT_REASON: Record<FlowMode | "approve", string> = {
-  approve: "Approved from the console after reviewing the safety chain",
-  run: "Run from the console after reviewing the safety chain",
+const DEFAULT_REASON: Record<"approve" | "escalate", string> = {
+  approve: "Approved from the console after reviewing the safety chain and the arguments",
   escalate: "Escalated from the console: a human takes ownership",
-  verify: "Recovery check requested from the console",
 };
+
+function show(v: unknown): string {
+  return v === undefined || v === null ? "(unset)" : typeof v === "object" ? JSON.stringify(v) : String(v);
+}
+
+/** What an execution will do, from the server's dry run: shown before anything changes. */
+function ExecutionPreview({ action, args, p }: { action: ProposedAction; args: Record<string, unknown>; p: ExecPreview }) {
+  const target = action.target ? `${action.target.kind}/${action.target.name}${action.target.field ? ` · ${action.target.field}` : ""}` : "no system object";
+  return (
+    <div className="mt-4 rounded-xl bg-surface-2 p-3.5 text-[12px] leading-relaxed text-ink-2 ring-1 ring-line">
+      <div className="label">What will happen</div>
+      {p.loading ? (
+        <div className="mt-2 flex items-center gap-2 text-ink-3">
+          <Loader2 size={13} className="animate-spin" /> Asking the server for a dry run…
+        </div>
+      ) : p.error ? (
+        <div className="mt-2 text-crit-ink [overflow-wrap:anywhere]" role="alert">
+          Dry run failed: {p.error}
+        </div>
+      ) : (
+        <dl className="mt-2 grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5 [overflow-wrap:anywhere]">
+          <dt className="text-ink-4">Action</dt>
+          <dd>
+            {action.level.replace(/_/g, " ")} via {action.channel.replace(/_/g, " ")} · {action.reversible ? "reversible" : "not reversible"}
+          </dd>
+          <dt className="text-ink-4">Target</dt>
+          <dd className="mono">{target}</dd>
+          <dt className="text-ink-4">Arguments</dt>
+          <dd className="mono">{Object.entries(args).map(([k, v]) => `${k}=${String(v)}`).join(", ") || "none"}</dd>
+          {(p.before !== undefined || p.after !== undefined) && (
+            <>
+              <dt className="text-ink-4">Change</dt>
+              <dd className="mono">
+                {show(p.before)} → {show(p.after)}
+              </dd>
+            </>
+          )}
+          {p.note && (
+            <>
+              <dt className="text-ink-4">Dry run</dt>
+              <dd>{p.note}</dd>
+            </>
+          )}
+          <dt className="text-ink-4">Approval</dt>
+          <dd>{p.approval ? `${p.approval.by} (${p.approval.role}) at ${hhmmss(p.approval.atMs)}` : "none needed at this autonomy level"}</dd>
+          <dt className="text-ink-4">Safety chain</dt>
+          <dd className={p.gate?.outcome === "refused" ? "text-crit-ink" : undefined}>{p.gate ? `${p.gate.outcome}: ${p.gate.summary}` : "unknown"}</dd>
+        </dl>
+      )}
+    </div>
+  );
+}
 
 function ConfirmDialog({
   action,
@@ -978,26 +1094,30 @@ function ConfirmDialog({
   all: ProposedAction[];
   scenario: string;
   liveStatus?: string | null;
-  /** The arguments that will be approved: the API plan's (a human may have edited them). */
+  /** The arguments that will be approved or run: the API plan's (a human may have edited them). */
   args?: Record<string, unknown>;
 }) {
-  // A refused gate can only be escalated, whatever button opened the dialog.
-  const mode: FlowMode = asked === "run" && gate.outcome === "refused" ? "escalate" : asked;
+  // A refused gate can only be escalated, whatever button opened the dialog (approve / execute before approval).
+  const mode: FlowMode = (asked === "approve" || (asked === "execute" && liveStatus !== "EXECUTING")) && gate.outcome === "refused" ? "escalate" : asked;
   const flow = useIncidentFlow(incidentId, action, all, mode, scenario, liveStatus);
-  const approving = mode === "run" && gate.outcome === "requires_approval";
-  const eyebrow = mode === "escalate" ? "Escalation" : mode === "verify" ? "Verification" : approving ? "Approval" : "Run action";
-  const primary = mode === "escalate" ? "Escalate" : mode === "verify" ? "Check recovery" : approving ? "Approve and run" : "Run";
-  // Who signs: the approver role the gate names (approve), the on-call SRE otherwise. Directory ids only.
-  const needs = approving ? (gate.approverRole ?? "sre-on-call") : null;
-  const [actor, setActor] = useState(DEMO_HUMAN[needs ?? "sre-on-call"] ?? "sre-demo");
+  const approving = mode === "approve";
+  const eyebrow = { escalate: "Escalation", verify: "Verification", approve: "Approval", execute: "Execution", run: "Resolved" }[mode];
+  const primary = { escalate: "Escalate", verify: "Check recovery", approve: "Approve (does not run)", execute: "Execute now", run: "Replay" }[mode];
+  // Who signs: the signed-in person. Approving needs an admin (who acts in the approver role the gate names).
+  const notAdmin = useNeedsAdmin(approving);
   const [reason, setReason] = useState(
     mode === "escalate" && liveStatus === "EXECUTING"
       ? `Escalated from the console: ${action.title} was approved but its execution did not finish`
-      : DEFAULT_REASON[approving ? "approve" : mode],
+      : mode === "approve" || mode === "escalate"
+        ? DEFAULT_REASON[mode]
+        : "",
   );
+  const [confirmed, setConfirmed] = useState(false);
   const [closeReason, setCloseReason] = useState(`${action.title}: applied and verified from the console; cause removed and the user-visible symptom cleared`);
-  // A human signs approvals and escalations; verification and an autonomous run are the platform's own steps.
+  // A human signs approvals and escalations with a reason; execution needs an explicit confirmation of the preview.
   const humanStep = approving || mode === "escalate";
+  const p = flow.preview;
+  const execBlocked = mode === "execute" && (!p || p.loading || !!p.error || p.gate?.outcome === "refused" || p.alreadyExecuted);
   const [touched, setTouched] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const { busy } = flow;
@@ -1028,18 +1148,20 @@ function ConfirmDialog({
   const go = () => {
     setTouched(true);
     if (humanStep && !reason.trim()) return;
-    void flow.start({ actor, reason: reason.trim() });
+    if (mode === "execute" && (!confirmed || execBlocked)) return;
+    void flow.start({ reason: reason.trim() });
   };
   const doClose = () => {
     setTouched(true);
     if (!closeReason.trim()) return;
-    void flow.close({ actor, reason: closeReason.trim() });
+    void flow.close({ reason: closeReason.trim() });
   };
+  const target = action.target ? `${action.target.kind}/${action.target.name}` : "the incident";
   return createPortal(
     <div className="fixed inset-0 z-50 grid place-items-center bg-[rgb(6_20_14/0.4)] backdrop-blur-[3px]" onMouseDown={() => !flow.busy && onClose()}>
       <div
         ref={box}
-        className="rise max-h-[calc(100vh-48px)] w-[520px] overflow-y-auto rounded-2xl bg-surface shadow-float"
+        className="rise max-h-[calc(100vh-48px)] w-[540px] overflow-y-auto rounded-2xl bg-surface shadow-float"
         onMouseDown={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -1051,13 +1173,16 @@ function ConfirmDialog({
             {action.title}
           </h3>
           <p className="mt-2 text-[13px] leading-relaxed text-ink-2">{action.description}</p>
-          <div className="mono mt-4 overflow-hidden rounded-xl bg-surface-2 p-3.5 text-[11.5px] leading-relaxed text-ink-2 ring-1 ring-line">
-            {Object.entries(shownArgs).map(([k, v]) => (
-              <div key={k}>
-                <span className="text-ink-3">{k}:</span> <span className="font-semibold text-ink">{String(v)}</span>
-              </div>
-            ))}
-          </div>
+          {mode !== "execute" && (
+            <div className="mono mt-4 overflow-hidden rounded-xl bg-surface-2 p-3.5 text-[11.5px] leading-relaxed text-ink-2 ring-1 ring-line">
+              {Object.entries(shownArgs).map(([k, v]) => (
+                <div key={k}>
+                  <span className="text-ink-3">{k}:</span> <span className="font-semibold text-ink">{String(v)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {mode === "execute" && p && !flow.done && <ExecutionPreview action={action} args={shownArgs} p={p} />}
           {!started ? (
             <>
               <p className="mt-3 text-[12px] leading-relaxed text-ink-3">
@@ -1065,32 +1190,56 @@ function ConfirmDialog({
                   ? `A named human takes ownership${liveStatus ? ` of this ${liveStatus.toLowerCase().replace(/_/g, " ")} incident` : ""}; the agent goes read-only and nothing more runs automatically. The hand-over is written to the audit log.`
                   : mode === "verify"
                     ? "Re-reads the live config and the user-visible error rate: was the cause removed, and did the symptom clear? Nothing is changed."
-                    : "Your approval covers exactly these arguments. If anything changes, the safety chain asks again. The server re-runs every guard before acting, and every decision is written to the audit log with your name."}
+                    : mode === "approve"
+                      ? `Your approval covers exactly these arguments, recorded under your account in the ${gate.approverRole ?? "approver"} role. It does not run anything: executing is a separate, confirmed step. If anything changes, the safety chain asks again.`
+                      : mode === "execute"
+                        ? "This changes a real system. The server re-runs every guard (kill switch, autonomy, budget, approval binding) before acting and records the execution under your account; a repeat with the same key replays the stored outcome."
+                        : ""}
               </p>
-              {incidentId && humanStep && (
+              {mode === "execute" && p?.alreadyExecuted && (
+                <div className="mt-3 rounded-xl bg-info-soft px-3.5 py-2.5 text-[12.5px] leading-snug text-info-ink ring-1 ring-info/25">
+                  This action has already run. Wait for the saga to finish, then verify recovery; or escalate.
+                </div>
+              )}
+              {mode === "execute" && p?.gate?.outcome === "refused" && (
+                <div className="mt-3 rounded-xl bg-crit-soft px-3.5 py-2.5 text-[12.5px] leading-snug text-crit-ink ring-1 ring-crit/30" role="alert">
+                  The safety chain refuses this now (an approval does not override it). Escalate instead, or change the autonomy settings.
+                </div>
+              )}
+              {incidentId && mode === "execute" && !execBlocked && (
+                <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-xl bg-surface-2 px-3.5 py-2.5 text-[12.5px] leading-snug text-ink-2 ring-1 ring-line">
+                  <input type="checkbox" className="mt-[2px]" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} disabled={busy} data-autofocus="" />
+                  <span>
+                    I have reviewed the preview. Execute <b className="font-semibold text-ink">{action.level.replace(/_/g, " ")}</b> on <span className="mono">{target}</span> now, as me.
+                  </span>
+                </label>
+              )}
+              {incidentId && (humanStep || mode === "execute" || mode === "verify") && (
                 <div className="mt-4 flex flex-col gap-3.5">
-                  <ReasonField
-                    value={reason}
-                    onChange={setReason}
-                    autoFocus
-                    disabled={busy}
-                    invalid={touched && !reason.trim()}
-                    hint={touched && !reason.trim() ? <span className="text-crit-ink">A reason is required for every human checkpoint.</span> : undefined}
-                  />
-                  <ActorField value={actor} onChange={setActor} needs={needs} disabled={busy} />
+                  {humanStep && (
+                    <ReasonField
+                      value={reason}
+                      onChange={setReason}
+                      autoFocus
+                      disabled={busy}
+                      invalid={touched && !reason.trim()}
+                      hint={touched && !reason.trim() ? <span className="text-crit-ink">A reason is required for every human checkpoint.</span> : undefined}
+                    />
+                  )}
+                  <SignedInAs needsAdmin={approving} approverRole={approving ? gate.approverRole : null} />
                 </div>
               )}
             </>
           ) : (
             <ol className="mt-4 flex flex-col gap-2.5" aria-live="polite">
-              {flow.steps.map((s) => (
-                <li key={s.key} className="flex gap-2.5">
+              {flow.steps.map((st) => (
+                <li key={st.key} className="flex gap-2.5">
                   <span className="mt-[2px] grid w-4 flex-none place-items-center">
-                    <StepIcon s={s.state} />
+                    <StepIcon s={st.state} />
                   </span>
                   <div className="min-w-0">
-                    <div className={`text-[12.5px] font-medium ${s.state === "skip" ? "text-ink-4" : "text-ink"}`}>{s.label}</div>
-                    {s.detail && <div className="mono mt-0.5 text-[11px] leading-snug text-ink-3 [overflow-wrap:anywhere]">{s.detail}</div>}
+                    <div className={`text-[12.5px] font-medium ${st.state === "skip" ? "text-ink-4" : "text-ink"}`}>{st.label}</div>
+                    {st.detail && <div className="mono mt-0.5 text-[11px] leading-snug text-ink-3 [overflow-wrap:anywhere]">{st.detail}</div>}
                   </div>
                 </li>
               ))}
@@ -1116,7 +1265,7 @@ function ConfirmDialog({
                 invalid={touched && !closeReason.trim()}
                 hint={touched && !closeReason.trim() ? <span className="text-crit-ink">A reason is required to close.</span> : undefined}
               />
-              <ActorField value={actor} onChange={setActor} disabled={busy} />
+              <SignedInAs />
             </div>
           )}
           {!incidentId && (
@@ -1144,8 +1293,14 @@ function ConfirmDialog({
               {flow.busy ? <Loader2 size={14} className="animate-spin" /> : <CircleCheck size={15} />} Close incident
             </button>
           ) : (
-            !flow.done && (
-              <button className="btn btn-primary" onClick={go} disabled={flow.busy || !incidentId}>
+            !flow.done &&
+            mode !== "run" && (
+              <button
+                className="btn btn-primary"
+                onClick={go}
+                disabled={flow.busy || !incidentId || notAdmin || (mode === "execute" && (!confirmed || execBlocked))}
+                title={notAdmin ? "Approving requires an admin" : mode === "execute" && !confirmed ? "Confirm the preview first" : undefined}
+              >
                 {flow.busy && <Loader2 size={14} className="animate-spin" />}
                 {primary}
               </button>

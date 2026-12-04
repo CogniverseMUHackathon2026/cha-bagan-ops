@@ -227,7 +227,7 @@ const runRc = async () => {
   let n = 0;
   const action: ProposedAction = revertResolutionAction(an, () => `ACT-RC-${++n}`, a.mechanism?.upstream ?? undefined);
   const gitops: GitOpsOwnership = { controller: "argocd-mesh", repository: "infra/mesh", selfHeal: false, managedPaths: ["destinationrules/"] };
-  const base = { action, argsDigest: actionDigest(action), targetRevision: cause, gitops, killSwitch: false, nowMs: NOW_RC + 45 * 60_000, policy };
+  const base = { action, argsDigest: actionDigest(action), targetRevision: cause, gitops, killSwitch: false, executedActionsLastHour: 0, nowMs: NOW_RC + 45 * 60_000, policy };
   const l3 = runSafetyChain({ ...base, autonomy: "L3" });
   console.log(`  gate @L3: ${l3.outcome} — ${l3.summary}`);
   check("forward-fix PR at L3 without approval: requires approval (never autonomous)", action.channel === "git_pr" && !action.allowlisted && l3.outcome === "requires_approval");
@@ -305,7 +305,7 @@ const runSr = () => {
     blastRadius: { scope: "single_object", objects: [`${cause!.objectKind}/${cause!.objectName}`], services: ["ledger-service"], description: "one field" }, rationale: "fast path",
   };
   const ownership = { controller: g.controller, repository: g.repository, selfHeal: g.self_heal === true, managedPaths: g.managed_paths, reconcileIntervalSeconds: g.reconcile_interval_seconds, kind: facts.gitops?.kind, lastReconcileAtMs: facts.gitops?.lastReconcileAtMs };
-  const ctx = { action, argsDigest: actionDigest(action), targetRevision: cause, gitops: ownership, autonomy: "L3" as const, killSwitch: false, nowMs: s.evaluationMs + 60 * 60_000, policy };
+  const ctx = { action, argsDigest: actionDigest(action), targetRevision: cause, gitops: ownership, autonomy: "L3" as const, killSwitch: false, executedActionsLastHour: 0, nowMs: s.evaluationMs + 60 * 60_000, policy };
   const plain = runSafetyChain(ctx, DEFAULT_GUARDS);
   const withPrediction = runSafetyChain(ctx, guardsWithRegressionPrediction());
   const sh = plain.trace.find((t) => t.guardId === "self_heal");

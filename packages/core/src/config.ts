@@ -33,6 +33,8 @@ export interface PlatformConfig {
   safety: {
     humanRecencyMinutes: number;
     emergencyPattern: string;
+    /** Section 20 budget: most actions the platform may execute in any wall-clock hour (escalation excluded). */
+    maxExecutedActionsPerHour?: number;
   };
 }
 

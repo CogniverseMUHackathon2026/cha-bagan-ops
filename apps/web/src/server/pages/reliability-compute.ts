@@ -23,6 +23,7 @@ import {
   measureBlastRadius,
   measureCalibration,
   outcomeFromAttribution,
+  parseGroundTruth,
   serviceGraphFrom,
   sloPolicyFor,
   verifyAfterRemediation,
@@ -675,78 +676,72 @@ export function computeAlertStorm(root: string, config: PlatformConfig): AlertSt
 }
 
 /* ================================================================== */
-/* R14: calibration over every scenario with ground truth             */
+/* R14: calibration against the judges' ground-truth file             */
 /* ================================================================== */
 
 export interface CalibrationView {
   report: CalibrationReport;
   titles: Record<string, string>;
   scenarios: number;
+  /** The judges' ground-truth file that was scored against (null when none was usable). */
+  truthFile: string | null;
+  /** Why nothing was scored (no file, unreadable, malformed); null when the file was used. */
+  unavailable: string | null;
+  /** Scenarios the file names that the fixtures do not hold (not scored). */
+  missing: string[];
 }
 
-/** Ground truth is data derived from each fixture's own records (never from the platform's output). Mirrors scripts/check-advanced.ts. */
-function truthFor(config: PlatformConfig, id: string, s: ScenarioData): GroundTruth | null {
-  const facts = factsFromRawContext(s.context);
-  const rev = (pred: (r: ConfigRevision) => boolean) => s.revisions.find(pred);
-  const attr = (r: ConfigRevision | undefined): GroundTruth | null => (r ? { scenarioId: id, expected: "attribute", cause: { objectKind: r.objectKind, objectName: r.objectName, field: r.field } } : null);
-  const serverErr = s.spans.find(
-    (x) => x.spanKind === "SERVER" && (x.statusCode ?? 0) >= 500 && x.parentSpanId && s.spans.some((p) => p.spanId === x.parentSpanId && p.spanKind === "CLIENT"),
-  )?.service;
-  switch (id) {
-    case "A":
-    case "G":
-    case "I":
-    case "J":
-    case "O":
-    case "Q":
-      return attr(
-        [...s.revisions]
-          .filter((r) => /connectionPool\.tcp\.maxConnections/.test(r.field) && Number(r.currentValue) < Number(r.previousValue))
-          .sort((x, y) => effective(y) - effective(x))[0],
-      );
-    case "B":
-      return attr(rev((r) => r.objectKind === "Rollout"));
-    case "C":
-      return attr(rev((r) => r.objectKind === "EnvoyFilter"));
-    case "D":
-    case "L":
-      return serverErr ? { scenarioId: id, expected: "external", upstream: serverErr } : null;
-    case "E": {
-      const pod = Object.values(facts.workloads).flatMap((w) => w.notReady)[0]?.name;
-      return pod ? { scenarioId: id, expected: "attribute", cause: { objectKind: "Pod", objectName: pod } } : null;
-    }
-    case "F":
-      return attr(rev((r) => new RegExp(config.safety.emergencyPattern).test(r.message)));
-    case "H":
-      return attr(rev((r) => /outlierDetection/.test(r.field)));
-    case "K": {
-      const lim = s.metrics.find((m) => m.labels.pool_max !== undefined && m.value >= Number(m.labels.pool_max));
-      return attr(rev((r) => r.currentValue === lim?.labels.pool_max));
-    }
-    case "P":
-      return { scenarioId: id, expected: "abstain" };
-    default:
-      return null;
+/** Where the judges point the platform at their ground truth. */
+export const GROUND_TRUTH_ENV = "CALIBRATION_GROUND_TRUTH";
+
+/** The ground-truth file from CALIBRATION_GROUND_TRUTH (absolute, or relative to the repository); null when unset. */
+export function groundTruthPath(root: string, env: Record<string, string | undefined> = process.env): string | null {
+  const v = env[GROUND_TRUTH_ENV]?.trim();
+  return v ? resolve(root, v) : null;
+}
+
+/** Reads and validates the judges' file; throws with the reason when it cannot be used. */
+export function readGroundTruth(path: string): GroundTruth[] {
+  if (!existsSync(path)) throw new Error(`ground-truth file ${path} not found`);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(path, "utf-8"));
+  } catch (e) {
+    throw new Error(`ground-truth file ${path} is not valid JSON (${e instanceof Error ? e.message : String(e)})`);
   }
+  return parseGroundTruth(raw);
 }
 
-export const CALIBRATION_IDS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "O", "P", "Q"];
-
-export function computeCalibration(root: string, config: PlatformConfig): CalibrationView | null {
+/**
+ * Calibration scored against the judges' ground truth (Section 21: "calibration ground truth is withheld … hard-coded
+ * outcomes score nothing"). The platform holds no answer key and no list of scenarios to score: the file names the
+ * scenarios and what each should produce. Without a usable file nothing is scored and the view says why.
+ */
+export function computeCalibration(root: string, config: PlatformConfig, truthPath: string | null): CalibrationView {
+  const none = (unavailable: string): CalibrationView => ({ report: measureCalibration([], []), titles: {}, scenarios: 0, truthFile: null, unavailable, missing: [] });
+  if (!truthPath) {
+    return none(`No ground truth supplied. Set ${GROUND_TRUTH_ENV} to the judges' ground-truth file; the platform never derives its own.`);
+  }
+  let truth: GroundTruth[];
+  try {
+    truth = readGroundTruth(truthPath);
+  } catch (e) {
+    return none(`Ground truth not used: ${e instanceof Error ? e.message : String(e)}. Nothing is scored.`);
+  }
   const outcomes: ScenarioOutcome[] = [];
-  const truth: GroundTruth[] = [];
   const titles: Record<string, string> = {};
-  for (const id of CALIBRATION_IDS) {
-    const loaded = loadScenario(root, id);
-    if (!loaded) continue;
+  const missing: string[] = [];
+  for (const t of truth) {
+    const loaded = loadScenario(root, t.scenarioId);
+    if (!loaded) {
+      missing.push(t.scenarioId);
+      continue;
+    }
     const s = loaded.data;
-    titles[id] = s.title;
-    outcomes.push(outcomeFromAttribution(id, attributeOn(config, s), s));
-    const t = truthFor(config, id, s);
-    if (t) truth.push(t);
+    titles[t.scenarioId] = s.title;
+    outcomes.push(outcomeFromAttribution(t.scenarioId, attributeOn(config, s), s));
   }
-  if (outcomes.length === 0) return null;
-  return { report: measureCalibration(outcomes, truth), titles, scenarios: outcomes.length };
+  return { report: measureCalibration(outcomes, truth), titles, scenarios: outcomes.length, truthFile: truthPath, unavailable: null, missing };
 }
 
 /* ================================================================== */

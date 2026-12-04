@@ -32,6 +32,8 @@ pnpm dev                      # web UI + API on http://localhost:3000
 pnpm worker                   # in a second terminal: outbox worker + heartbeat
 ```
 
+Then open http://localhost:3000 and sign in (see [Sign-in and roles](#sign-in-and-roles)). On a local machine the first start creates two demo accounts: `engineer` / `engineer-dev-pass` and `admin` / `admin-dev-pass`.
+
 Optional extras:
 
 ```bash
@@ -91,6 +93,11 @@ All variables live in one `.env` at the repo root. The web app and the worker bo
 | `WORKER_POLL_MS`, `WORKER_BATCH`, `WORKER_ID` | `1000`, `25`, host-pid | Worker tuning |
 | `APPROVAL_TIMEOUT_MS` | unset (15 min from the safety policy) | The worker escalates an approval left undecided this long. It never auto-approves. |
 | `APPROVAL_SWEEP_MS` | `15000` | How often the worker looks for timed-out approvals; `0` turns the sweep off |
+| `DETECT_MS` | `10000` | How often the worker detects incidents in the background (new runs are triaged with the API's SLO and attribution logic); `0` turns background detection off |
+| `DEMO_ENGINEER_PASSWORD`, `DEMO_ADMIN_PASSWORD` | unset (`engineer-dev-pass`, `admin-dev-pass`) | Passwords of the local demo accounts, used when they are created (first start, or `pnpm users:seed --reset`). Local development only. |
+| `AUTH_DEMO_USERS` | unset | `off` stops the app from creating the demo accounts on an empty user table. They are never created when `NODE_ENV=production`. |
+| `DEMO_ENGINEER_USER`, `DEMO_ADMIN_USER` | `engineer`, `admin` | Accounts the API check scripts sign in as |
+| `CALIBRATION_GROUND_TRUTH` | unset | Path (absolute, or relative to the repository) of the judge-supplied R14 calibration ground truth. Unset: nothing is scored, and the review tab says why. |
 
 To swap an adapter live, change `REASONING_ADAPTER` (for example `gemini` → `deepseek` or `rules`) or `TELEMETRY_ADAPTER`, restart, and run the same incident again. Nothing else changes.
 
@@ -106,11 +113,11 @@ pnpm slo:report               # print the SLI / burn report for each scenario
 
 # These three need `pnpm dev` (and `pnpm worker`) running. They write to the demo database.
 pnpm check:api                # HTTP end-to-end: whole lifecycle, idempotency, roles, corrections, leases
-pnpm check:api-security       # 95 checks: body parsing, directory roles, validated claims, field allow-lists, limits
+pnpm check:api-security       # body parsing, session identity and roles, validated claims, field allow-lists, limits
 pnpm check:replay             # replays scenarios I–R through the API and compares each attribution with the core's
 ```
 
-`BASE_URL=http://localhost:8088` points the three API checks at nginx instead of :3000.
+`BASE_URL=http://localhost:8088` points the three API checks at nginx instead of :3000. The API checks sign in as the demo `engineer` and `admin` (`scripts/lib/session.ts`; override with `DEMO_*_USER` / `DEMO_*_PASSWORD`).
 
 The API checks open many incidents, replay scenarios and change settings (they should leave autonomy at L2 with the kill switch off). Run them before the demo reset in [`docs/demo-script.md`](docs/demo-script.md), never during the demo, and check `curl -s localhost:3000/api/settings` afterwards.
 
@@ -136,31 +143,58 @@ The timed script, with who says what, exact clicks, expected numbers, backup pla
 1. **Overview** http://localhost:3000/?s=A: 14.2% of payments failing (4,260 of 30,000), burn 142× against 99.9%, tier 1 pages on both windows, 1.64% of the 30-day budget used. Every exclusion rule is listed with its count.
 2. **Incident** http://localhost:3000/incidents/A: DestinationRule `ledger-service`, `maxConnections` 200 → 20 (and `http1MaxPendingRequests` 1024 → 10) in commit `a41f9c2`, flag UO, with metric, log and span evidence. The Git revert is held: a human changed it 8 minutes ago.
 3. **AI agent card** on the same page: run the agent, compare its cause with the platform's, and adopt it as a named human with a reason.
-4. **Approve as platform-engineer** → the approval, one execution (revert PR → CI → sync → verify) and "cause removed: yes · symptom resolved: yes" → **Close incident**. Replaying the same idempotency key returns the stored outcome.
+4. **Approve as the admin** (sign in as `admin`; the approval is recorded in the platform-engineer role under the admin's account) → the approval, one execution (revert PR → CI → sync → verify) and "cause removed: yes · symptom resolved: yes" → **Close incident**. Replaying the same idempotency key returns the stored outcome.
 5. **Safety:** `/incidents/E` at L2 needs approval; set the server's autonomy to L3 and the same action "can run"; `/incidents/F` is still held at L3; set it back to L2. `/incidents/G` refuses a live patch the GitOps controller would undo. `/incidents/H` removes the cause, the symptom stays, and it escalates.
 6. **Part II:** `/slo` (objective and exclusions recomputed live), `/changes`, `/topology`, `/agent` (trajectory, prompt injection Q, faulty model R, kill switch), `/reliability` (R8, M, N, O, R14), `/audit`, Grafana and Prometheus alerts.
 
-### Demo roles
+### Detection and in-app notifications
 
-Identity is demo-grade: the caller names itself in `actor`, and the server takes the role from a small directory of fictional people (a role sent in the request must match it, or the call gets `403 ROLE_MISMATCH`). Ids outside the directory are unverified: they cannot close incidents, edit plans or change policy.
+The worker detects incidents in the background (`apps/worker/src/detection.ts`). Every `DETECT_MS` it triages the newest untriaged run of each scenario with the same SLO and attribution logic as the API. So a replay played from the command line, or a run recorded by any other path, becomes an incident without anyone opening a page. Each run gets exactly one incident, whichever detector reaches it first: the worker, the incident list or a page (`UNIQUE run_id` under an advisory lock).
 
-| Actor | Role | Used in the demo for |
+The incident's `incident_detected` event goes to the outbox in the same transaction. The worker relays it into `notifications`, once per event (`UNIQUE outbox_id`). The bell in the top bar polls `GET /api/notifications` every 15 seconds. It shows the signed-in person's unread count and the newest notifications. Each notification links to its incident and says whether it was "detected in the background" or "on request". `POST /api/notifications/read {"ids": [..]}` or `{"all": true}` marks notifications read, for that person only.
+
+Replay and live telemetry are kept apart. `incident_detected` records `telemetryMode` (`fixture` for a replay of the recorded scenario data, `live` for Prometheus/Loki/Tempo with `TELEMETRY_ADAPTER=live`) and `detectedBy`. The bell and the incident header show the mode ("replay · fixture telemetry" or "live telemetry"). The worker and the API read the same `.env`, so they always use the same mode. Both `pnpm dev` and `pnpm worker` must run for background detection and notifications.
+
+### Sign-in and roles
+
+Every page and every API route needs a signed-in person. Without one, pages redirect to `/login` and the API answers `401 UNAUTHENTICATED`. The only open endpoints are `POST /api/auth/login`, `POST /api/auth/logout`, `/api/livez`, `/api/readyz` and `/api/metrics` (aggregate counters for Prometheus).
+
+Who acts is always the signed-in person. The server reads it from the session cookie, never from the request body. A body `actor` naming anyone else gets `403 ACTOR_MISMATCH`, and a `role` the session does not give gets `403 ROLE_MISMATCH`. A body may still name an agent (`"actor": "auto-agent"`); the call then runs with an agent's lesser rights.
+
+| Role | Can |
+|---|---|
+| **engineer** | Investigate, confirm or decline a cause, plan and edit plans, request an approval, escalate, execute an action an admin approved, verify recovery, close. Engage the kill switch or lower autonomy. |
+| **admin** | Everything an engineer can, plus: approve or reject an action, raise autonomy, release the kill switch, change the Git CI delay, change the SLO policy. |
+
+The safety policy (`core/safety/types.ts`) still names the approver role for each action: platform-engineer for mesh objects, service-owner for Rollouts, Deployments and flags, sre-on-call otherwise. An admin holds all of these. The approval is recorded under the admin's own account (`approval_decided.actor.id`), in the approver role the action needs. An engineer's approve or reject gets `403 ADMIN_REQUIRED`. An approval never overrides the safety chain: the kill switch, the autonomy level and the per-hour action budget still refuse (`409 GUARD_REFUSED`). Agents and platform components can never approve, confirm a cause, change controls or close.
+
+**Demo accounts (local development only).** When the user table is empty and `NODE_ENV` is not `production`, the first start creates:
+
+| Username | Password | Role |
 |---|---|---|
-| `sre-demo` | sre-on-call | approving pod and default actions (scenario E), adopting a cause, closing incidents, raising autonomy, releasing the kill switch |
-| `platform-demo` | platform-engineer | approving mesh changes such as the DestinationRule revert in A, F, G and H |
-| `owner-demo` | service-owner | approving Rollout, Deployment and feature-flag actions; the wrong-role example in the demo |
-| `manager-demo` | engineering-manager | no default approvals; may raise autonomy and release the kill switch |
+| `engineer` | `engineer-dev-pass` | engineer |
+| `admin` | `admin-dev-pass` | admin |
 
-Which role must approve an action comes from the safety policy (`core/safety/types.ts`), not from the UI. A human with the wrong role gets `403 ROLE_REQUIRED`, and the console shows the server's message as it is. The server requires a reason to approve, reject, escalate, decline a cause, change severity or status, and change settings; the console asks for one at every checkpoint. Any directory human may lower autonomy or engage the kill switch; raising autonomy or releasing the switch needs sre-on-call or engineering-manager. An agent id (`auto-agent`, `agent-*`, `*[bot]`) can never approve, confirm a cause, change autonomy or close: those calls return `403`. An approval left undecided escalates after `APPROVAL_TIMEOUT_MS` (15 minutes by default).
+Set `DEMO_ENGINEER_PASSWORD` / `DEMO_ADMIN_PASSWORD` to use your own passwords, and run `pnpm users:seed --reset` to apply them to existing accounts. These passwords are public. Never use them on a reachable host.
+
+**Security notes.**
+- Passwords are stored as salted scrypt hashes.
+- Sessions are random 32-byte tokens in an `httpOnly`, `SameSite=Lax` cookie (`Secure` in production). They expire after 8 hours or at sign-out. Only the token's SHA-256 is stored.
+- Ten failed sign-ins for one username in 15 minutes lock that username for the rest of the window (in-process memory).
+- State-changing API calls from another site are refused (`403 CROSS_SITE_REQUEST`).
+- There is no self-service sign-up, password change or account admin UI yet. Accounts are rows in `app_users`.
 
 ### Reset and seed
 
 ```bash
 pnpm fixtures [--seed 42]     # regenerate scenarios A–H (pnpm fixtures:advanced for I–R)
-curl -s -X POST localhost:3000/api/incidents -H 'content-type: application/json' \
-  -d '{"scenario_id":"A","actor":"sre-demo"}'          # a fresh scenario A incident (I–R work the same way)
-curl -s -X PUT localhost:3000/api/settings -H 'content-type: application/json' \
-  -d '{"autonomy":"L2","kill_switch":false,"actor":"sre-demo","reason":"demo reset"}'
+pnpm users:seed [--reset]     # create the demo accounts (or reset their passwords)
+curl -s -c admin.jar -X POST localhost:3000/api/auth/login -H 'content-type: application/json' \
+  -d '{"username":"admin","password":"admin-dev-pass"}'   # sign in; the cookie goes to admin.jar
+curl -s -b admin.jar -X POST localhost:3000/api/incidents -H 'content-type: application/json' \
+  -d '{"scenario_id":"A"}'                                # a fresh scenario A incident (I–R work the same way)
+curl -s -b admin.jar -X PUT localhost:3000/api/settings -H 'content-type: application/json' \
+  -d '{"autonomy":"L2","kill_switch":false,"reason":"demo reset"}'
 ```
 
 On the incident page, a resolved incident offers **Replay as a fresh incident**. Incident history is append-only; replaying opens a new incident and never edits an old one. `R8-72H` (the 72-hour counters) is evaluated on `/reliability`, not replayed: replaying it answers `422 NOT_REPLAYABLE`. The full reset is in [`docs/demo-script.md`](docs/demo-script.md#2-reset-before-the-demo).
@@ -170,10 +204,11 @@ After a `git pull`, restart `pnpm dev`: the dev server keeps its adapters in mem
 The same flow works from the command line:
 
 ```bash
-curl -X POST localhost:3000/api/scenarios/A/play -H 'content-type: application/json' -d '{"actor":"sre-demo"}'
-curl 'localhost:3000/api/incidents'                 # find the incident id
-curl localhost:3000/api/incidents/INC-001           # plan, gate decisions, timeline
-curl localhost:3000/api/settings                    # autonomy, kill switch, who may change them
+curl -c eng.jar -X POST localhost:3000/api/auth/login -H 'content-type: application/json' -d '{"username":"engineer","password":"engineer-dev-pass"}'
+curl -b eng.jar -X POST localhost:3000/api/scenarios/A/play -H 'content-type: application/json' -d '{}'
+curl -b eng.jar 'localhost:3000/api/incidents'                 # find the incident id
+curl -b eng.jar localhost:3000/api/incidents/INC-001           # plan, gate decisions, timeline
+curl -b eng.jar localhost:3000/api/settings                    # autonomy, kill switch, who may change them
 ```
 
 ### Known limitations

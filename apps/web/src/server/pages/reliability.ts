@@ -1,5 +1,5 @@
 // Reliability workspace loaders. Heavy, file-only computations (R8 over 72 h, scenarios M/N/O, calibration over
-// 15 replays) run inside "use cache" scopes keyed by the platform policy and the fixture files' mtimes, so a
+// the replays the judges' ground-truth file names) run inside "use cache" scopes keyed by the platform policy and the fixture files' mtimes, so a
 // regenerated fixture or a saved policy recomputes and nothing else does. The post-incident review reads the
 // event-sourced incident store (read only) and is never cached.
 
@@ -11,13 +11,13 @@ import { getIncidentCtx } from "../incidents/context";
 import { loadIncident } from "../incidents/service";
 import { repoPath, repoRoot } from "../paths";
 import {
-  CALIBRATION_IDS,
   computeAlertStorm,
   computeCalibration,
   computeFixtureReview,
   computeGray,
   computeR8,
   computeStorm,
+  groundTruthPath,
 } from "./reliability-compute";
 
 export interface PolicySource {
@@ -85,11 +85,29 @@ async function alertStormCached(config: PlatformConfig, key: string) {
   return computeAlertStorm(repoRoot(), config);
 }
 
-async function calibrationCached(config: PlatformConfig, key: string) {
+async function calibrationCached(config: PlatformConfig, truthPath: string | null, key: string) {
   "use cache";
   cacheLife("max");
   void key;
-  return computeCalibration(repoRoot(), config);
+  return computeCalibration(repoRoot(), config, truthPath);
+}
+
+/**
+ * Cache stamp for calibration: the judges' ground-truth file and the fixtures it names (a new or edited file, or a
+ * regenerated fixture, recomputes). Unreadable files stamp as such; computeCalibration reports why.
+ */
+function calibrationStamp(truthPath: string | null): string {
+  if (!truthPath) return "no-truth";
+  if (!existsSync(truthPath)) return `${truthPath}:missing`;
+  let ids: string[] = [];
+  try {
+    const raw = JSON.parse(readFileSync(truthPath, "utf-8")) as { truth?: { scenarioId?: unknown }[] } | { scenarioId?: unknown }[];
+    const list = Array.isArray(raw) ? raw : (raw.truth ?? []);
+    ids = Array.isArray(list) ? list.map((t) => String(t?.scenarioId ?? "")) : [];
+  } catch {
+    // malformed: the file's own mtime below still changes the key when it is fixed
+  }
+  return `${truthPath}:${Math.round(statSync(truthPath).mtimeMs)}:${stamp(...scenarioFiles(ids))}`;
 }
 
 async function fixtureReviewCached(config: PlatformConfig, key: string) {
@@ -172,7 +190,8 @@ async function reviewOfResolvedIncident(): Promise<{ review: PostIncidentReview;
 
 export async function loadReviewTab() {
   const p = await policy();
-  const [calibration, live] = await Promise.all([calibrationCached(p.config, stamp(...scenarioFiles(CALIBRATION_IDS))), reviewOfResolvedIncident()]);
+  const truthPath = groundTruthPath(repoRoot());
+  const [calibration, live] = await Promise.all([calibrationCached(p.config, truthPath, calibrationStamp(truthPath)), reviewOfResolvedIncident()]);
   if (live.review) return { calibration, review: live.review, source: live.source, policy: p.label };
   const review = await fixtureReviewCached(p.config, stamp(...scenarioFiles(["A"])));
   const source: ReviewSource = { kind: "replay", incidentId: review?.incidentId ?? "REPLAY-A", scenarioId: "A", status: "replay", resolvedCount: 0, note: live.note };

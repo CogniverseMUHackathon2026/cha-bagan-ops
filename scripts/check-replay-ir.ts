@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import type { PlatformConfig } from "../packages/core/src/index";
 import { attribute, factsFromRawContext, type AttributionResult } from "../packages/core/src/attribution/index";
 import { loadScenarioFile, type ScenarioData } from "../packages/adapters/src/fixtures/loadScenario";
+import { sessionClient } from "./lib/session";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -23,21 +24,11 @@ const check = (name: string, cond: boolean, detail = "") => {
   if (!cond) failures++;
 };
 
+// Signed in as the demo engineer (scripts/lib/session.ts).
+const client = sessionClient(BASE);
 async function call(method: string, path: string, body?: unknown): Promise<{ status: number; json: any; ms: number }> {
-  const t0 = performance.now();
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers: body === undefined ? {} : { "content-type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await res.text();
-  let json: any = null;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    json = { raw: text.slice(0, 300) };
-  }
-  return { status: res.status, json, ms: performance.now() - t0 };
+  const r = await client.call(method, path, body);
+  return { status: r.status, json: r.json ?? { raw: r.text.slice(0, 300) }, ms: r.ms };
 }
 
 const coreAttribution = (s: ScenarioData): AttributionResult =>

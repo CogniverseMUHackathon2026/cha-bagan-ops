@@ -55,6 +55,11 @@ export interface IncidentPipelineInput extends AnalysisInput {
     nowMs?: number;
     approvalFor?: (action: ProposedAction) => ApprovalGrant | null;
     approvalRequestedAtMs?: (action: ProposedAction) => number | undefined;
+    /**
+     * Actions executed platform-wide in the last hour (the Section 20 budget). Omitted: 0, since a replay or
+     * preview executes nothing. Callers that execute pass the real count (server/incidents/service.ts gateFor).
+     */
+    executedActionsLastHour?: number;
   };
   /** The value the cluster holds now for the cause's field (planner precondition); omitted = not observed. */
   liveValue?: string | null;
@@ -363,6 +368,7 @@ export function gateStage(target: TargetRevisionStrategy = causeRevisionTarget, 
             killSwitch: s.gate.killSwitch,
             ...(s.gate.approvalFor ? { approval: s.gate.approvalFor(action) } : {}),
             ...(s.gate.approvalRequestedAtMs ? { approvalRequestedAtMs: s.gate.approvalRequestedAtMs(action) } : {}),
+            executedActionsLastHour: s.gate.executedActionsLastHour ?? 0,
             nowMs: s.gate.nowMs ?? s.evaluationMs,
             policy,
           }, guards),
