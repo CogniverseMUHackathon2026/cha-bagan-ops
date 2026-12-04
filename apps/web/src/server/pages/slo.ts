@@ -13,6 +13,7 @@ import {
   type ScenarioRun,
   type SloEvaluation,
 } from "@ops/core";
+import { cacheLife } from "next/cache";
 import { getCtx } from "../context";
 import { sloView } from "../slo";
 import { requestsOf, runView } from "./data";
@@ -117,6 +118,29 @@ function diffPolicy(before: Record<string, unknown> | undefined, after: Record<s
   return out;
 }
 
+const draftOf = (slo: ReturnType<typeof sloView>): DraftPolicy => ({
+  objective: slo.objective,
+  windowDays: slo.windowDays,
+  exclusions: slo.exclusions,
+  historyAssumption: slo.historyAssumption,
+});
+
+/**
+ * The preview of a stored run under the stored policy: a pure function of (run id, config version), since a run's
+ * request rows never change. Cached across requests; a new config version is a new key.
+ */
+async function storedPreview(runId: string, configVersion: number): Promise<{ version: number; preview: SloPreview } | null> {
+  "use cache";
+  const ctx = await getCtx();
+  const [run, rows, { version, config }] = await Promise.all([ctx.scenarios.getRun(runId), requestsOf(runId), ctx.config.current()]);
+  if (!run || version !== configVersion) {
+    cacheLife("seconds");
+    return null;
+  }
+  cacheLife("max");
+  return { version, preview: computePreview(run, rows, config, draftOf(sloView(version, config))) };
+}
+
 export async function loadSloPage(scenarioId: string) {
   const ctx = await getCtx();
   const [{ version, config }, view, events] = await Promise.all([
@@ -127,13 +151,9 @@ export async function loadSloPage(scenarioId: string) {
   const slo = sloView(version, config);
   let preview: SloPreview | null = null;
   if (view) {
-    const rows = await requestsOf(view.run.id);
-    preview = computePreview(view.run, rows, config, {
-      objective: slo.objective,
-      windowDays: slo.windowDays,
-      exclusions: slo.exclusions,
-      historyAssumption: slo.historyAssumption,
-    });
+    const stored = await storedPreview(view.run.id, version);
+    // A policy save landed between the two config reads: compute against the config this page shows.
+    preview = stored?.version === version ? stored.preview : computePreview(view.run, await requestsOf(view.run.id), config, draftOf(slo));
   }
   const history: ConfigVersionChange[] = events
     .filter((e) => e.eventType === "config_changed" || e.eventType === "config_seeded")

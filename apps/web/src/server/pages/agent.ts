@@ -1,7 +1,7 @@
 // Agent page: runs the bounded agent loop server-side over a fixture (no network: rules or fault adapter)
 // and returns the full trajectory plus the configured adapter, tool contracts and guardrail outcomes.
 
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import {
   createFixtureTools,
   describeReasoningEnv,
@@ -53,18 +53,39 @@ function symptomServiceOf(data: ScenarioData): string {
   return edge?.labels.service ?? "payments-api";
 }
 
+/**
+ * Parsed fixtures, keyed by path + mtime + size: a 4 MB fixture takes ~200 ms to parse, and the agent page parses
+ * one on every load. Regenerating a fixture changes its mtime, so it is re-read. The agent only reads the data
+ * (the injection fallback builds a new object), so sharing one parse is safe. A few entries: each is ~30k rows.
+ */
+const parsed = new Map<string, { stamp: string; data: ScenarioData }>();
+function loadFixture(p: string): ScenarioData {
+  const st = statSync(p);
+  const stamp = `${st.mtimeMs}:${st.size}`;
+  const hit = parsed.get(p);
+  if (hit && hit.stamp === stamp) {
+    parsed.delete(p); // keep most-recently-used last
+    parsed.set(p, hit);
+    return hit.data;
+  }
+  const data = loadScenarioFile(p);
+  parsed.set(p, { stamp, data });
+  while (parsed.size > 4) parsed.delete(parsed.keys().next().value!);
+  return data;
+}
+
 function loadMain(scenarioId: string): ScenarioData | null {
   const entry = readFixtureIndex().scenarios.find((s) => s.id === scenarioId);
   if (!entry) return null;
   const p = repoPath("fixtures", entry.file);
-  return existsSync(p) ? loadScenarioFile(p) : null;
+  return existsSync(p) ? loadFixture(p) : null;
 }
 
 function loadAdvanced(id: string): ScenarioData | null {
   const entry = readAdvancedIndex().find((s) => s.id === id);
   const p = entry ? repoPath("fixtures", entry.file) : repoPath("fixtures/advanced", `scenario-${id}.compact.json`);
   try {
-    return existsSync(p) ? loadScenarioFile(p) : null;
+    return existsSync(p) ? loadFixture(p) : null;
   } catch {
     return null;
   }
@@ -103,8 +124,9 @@ export async function runAgentPage(opts: { scenarioId: string; mode: AgentMode; 
       }
     }
   } else {
-    data = loadAdvanced("R") ?? loadMain("A");
-    source = loadAdvanced("R") ? "fixtures/advanced" : "fallback";
+    const R = loadAdvanced("R");
+    data = R ?? loadMain("A");
+    source = R ? "fixtures/advanced" : "fallback";
     if (source === "fallback") fallbackNote = "fixtures/advanced/scenario-R is missing; the scripted faulty outputs run over replay A instead.";
   }
   if (!data) return null;

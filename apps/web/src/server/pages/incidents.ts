@@ -20,12 +20,13 @@ export interface IncidentStatus {
 }
 
 const STAGES = ["Detected", "Attributed", "Planned", "Awaiting approval", "Executing", "Verifying", "Resolved"] as const;
-/** Lifecycle status → stage, as on the incident page (PLANNING keeps the analysis-derived stage). */
+/** Lifecycle status → stage, as on the incident page. */
 const STATUS_STAGE: Record<string, number> = {
   DETECTED: 0,
   ATTRIBUTING: 0,
   ATTRIBUTED: 1,
   NEEDS_REVIEW: 1,
+  PLANNING: 2,
   AWAITING_APPROVAL: 3,
   EXECUTING: 4,
   VERIFYING: 5,
@@ -33,7 +34,7 @@ const STATUS_STAGE: Record<string, number> = {
   ESCALATED: 3,
 };
 
-/** Status pill for a run: the API lifecycle first, the analysis only where the API says nothing more specific. */
+/** Status pill for a run: the API lifecycle whenever there is a live incident; the analysis only when there is none. */
 export function statusOf(v: RunView, live: LiveIncident): IncidentStatus {
   const att = v.attribution;
   if (live?.status === "RESOLVED") return { label: "Resolved", tone: "ok", key: "resolved" };
@@ -41,8 +42,10 @@ export function statusOf(v: RunView, live: LiveIncident): IncidentStatus {
   if (live?.status === "NEEDS_REVIEW" || att.status === "NEEDS_REVIEW") return { label: "Needs human review", tone: "warn", key: "human" };
   const firstGate = v.gates[0]?.decision;
   const derived = !v.plan ? 1 : firstGate?.outcome === "requires_approval" ? 3 : firstGate?.outcome === "execute" ? 4 : 2;
-  const stage = live && live.status !== "PLANNING" && live.status in STATUS_STAGE ? STATUS_STAGE[live.status] : derived;
-  return { label: STAGES[stage], tone: "info", key: att.kind === "external" ? "human" : "active" };
+  const stage = live && live.status in STATUS_STAGE ? STATUS_STAGE[live.status] : derived;
+  // A live PLANNING incident has a plan up for review (the detail page says "planning"), not yet a gate decision.
+  const label = live?.status === "PLANNING" ? "Planning" : STAGES[stage];
+  return { label, tone: "info", key: att.kind === "external" ? "human" : "active" };
 }
 
 /** Open (or reuse) the API incident for a run; null when the run opened none or the store is unavailable. */
