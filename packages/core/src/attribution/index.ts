@@ -6,3 +6,4 @@ export * from "./evidence";
 export * from "./attribute";
 export * from "./signals";
 export * from "./variants";
+export * from "./inference";

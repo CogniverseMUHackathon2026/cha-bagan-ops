@@ -13,6 +13,7 @@ import type {
   RequestObservation,
   TraceSpan,
 } from "@ops/core";
+import { classifyPrincipal } from "@ops/core";
 
 export interface ScenarioData {
   id: string;
@@ -83,6 +84,7 @@ export function parseScenario(doc: any): ScenarioData {
       pod: get(row, "pod") as string | undefined,
     };
   });
+  if (col.request_id === undefined) chainRetryAttempts(requests);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const metrics: MetricSample[] = (doc.metric_series ?? []).map((m: any) => ({
@@ -129,7 +131,8 @@ export function parseScenario(doc: any): ScenarioData {
     currentValue: String(c.current_value),
     commitSha: c.commit_sha,
     author: c.author,
-    authorKind: (c.author_kind ?? "human") as PrincipalKind,
+    // author_kind is not a Section 10 field: when absent, classify the author name (unknown stays "human", the old default).
+    authorKind: (c.author_kind ?? declaredOrInferredKind(c.author)) as PrincipalKind,
     mergedBy: c.merged_by,
     committedAtMs: parseTime(c.committed_at, `${c.id}.committed_at`),
     mergedAtMs: optTime(c.merged_at, `${c.id}.merged_at`),
@@ -153,6 +156,34 @@ export function parseScenario(doc: any): ScenarioData {
     revisions,
     context: doc.context ?? {},
   };
+}
+
+/**
+ * Tolerance for the eight-column Appendix A form, which has no request_id. Retries are linked the way the
+ * shipped rows are written: attempt n (n > 1) continues the most recent open request on the same service and
+ * route whose attempt n-1 failed. Each chain is keyed by its first attempt's derived id (REQ-…), the same key
+ * the SLI uses for an unlinked first attempt. An attempt with no such predecessor is left unlinked.
+ */
+export function chainRetryAttempts(requests: RequestObservation[]): void {
+  const open = new Map<string, { key: string; attempt: number }[]>();
+  for (const r of requests) {
+    const lane = `${r.service}\u0000${r.route}`;
+    const chains = open.get(lane) ?? [];
+    if (r.attemptNumber <= 1) {
+      r.requestId = r.id;
+      if (r.outcome === "error") chains.push({ key: r.id, attempt: r.attemptNumber });
+    } else {
+      let i = chains.length - 1;
+      while (i >= 0 && chains[i].attempt !== r.attemptNumber - 1) i--;
+      if (i >= 0) {
+        const c = chains[i];
+        r.requestId = c.key;
+        if (r.outcome === "error") c.attempt = r.attemptNumber;
+        else chains.splice(i, 1);
+      }
+    }
+    open.set(lane, chains);
+  }
 }
 
 // ---------- R8: 72 h of 1-minute counters (fixtures/advanced/slo-72h.json) ----------
@@ -213,4 +244,9 @@ export function parseSloCounters(doc: any): SloCounterData {
   }));
 
   return { startMs, endMs, stepMs, minutes, edge, latency, merchants };
+}
+
+function declaredOrInferredKind(author: unknown): PrincipalKind {
+  const k = classifyPrincipal(typeof author === "string" ? author : undefined);
+  return k === "unknown" ? "human" : k;
 }

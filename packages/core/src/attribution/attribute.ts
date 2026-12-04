@@ -10,6 +10,7 @@ import { lookupService, normaliseServiceId, classifyPrincipal } from "./identity
 import { reporterSplit, saturationSignals, type Discriminator, type ReporterSplit, type SaturationSignal } from "./signals";
 import { FAILURE_MODES } from "./modes";
 import { analyseVariant, type MechanismVariant } from "./variants";
+import { inferFailingPod, inferFailureSignals, type ModeInference, type PodInference } from "./inference";
 
 /** One change source searched for candidates, with what it returned (K: "every source searched is listed"). */
 export interface SourceSearch {
@@ -129,6 +130,10 @@ export interface AttributionResult {
   evidenceAssessment: EvidenceAssessment;
   /** R10 variants: data plane (sidecar / ambient waypoint), upstream protocol, binding breaker, ejection scope. */
   variant?: MechanismVariant | null;
+  /** Appendix A rows carry no status / flag: how the mode was inferred from metrics, logs and spans (null when rows carry flags). */
+  modeInference?: ModeInference | null;
+  /** Appendix A rows carry no pod: how the failing pod was inferred (null when not needed or not found). */
+  podInference?: PodInference | null;
 }
 
 export interface AttributionInput {
@@ -273,7 +278,11 @@ export function attribute(input: AttributionInput): AttributionResult {
     };
   }
 
-  const classification: ModeClassification = classifyFailureModes(input.requests, input.spans, input.metrics);
+  // Appendix A rows carry no status / response flag: infer them from metrics, logs and spans (no-op otherwise).
+  const inferred = inferFailureSignals({ requests: input.requests, metrics: input.metrics, logs: input.logs, spans: input.spans });
+  const rows = inferred.requests;
+  const modeInference = inferred.inference.rowsLackFlags ? inferred.inference : null;
+  const classification: ModeClassification = classifyFailureModes(rows, input.spans, input.metrics);
   let primary = classification.primary!;
   // Blind spot: when the access log records no response flags, a bare 503 cannot be told apart from UO/UH/UT,
   // so "application error" would be a guess. Report it as unclassified instead.
@@ -303,8 +312,17 @@ export function attribute(input: AttributionInput): AttributionResult {
   const canaryShare = primary.attempts > 0 ? primary.canaryAttempts / primary.attempts : 0;
   const failingPods = failing.filter((r) => r.pod).map((r) => r.pod as string);
   const podDom = dominant(failingPods);
-  const notReady = caller ? input.facts.workloads[caller]?.notReady ?? [] : [];
-  const crashedPod = podDom.value && podDom.share >= 0.9 && notReady.some((p) => p.name === podDom.value) ? podDom.value : null;
+  const notReady = caller ? [...(input.facts.workloads[caller]?.notReady ?? [])] : [];
+  let crashedPod = podDom.value && podDom.share >= 0.9 && notReady.some((p) => p.name === podDom.value) ? podDom.value : null;
+  // Appendix A rows carry no pod: join readiness, spans and logs to the one not-ready replica (transport-level modes only).
+  const podInference =
+    !crashedPod && failingPods.length === 0 && !FAILURE_MODES[primary.mode].configuredLimit && primary.mode !== "upstream_error"
+      ? inferFailingPod({ caller, requests: rows, metrics: input.metrics, logs: input.logs, spans: input.spans, facts: input.facts })
+      : null;
+  if (podInference) {
+    crashedPod = podInference.pod;
+    if (!notReady.some((p) => p.name === crashedPod)) notReady.push(podInference.notReady);
+  }
   const segment: Mechanism["segment"] = crashedPod ? "pod" : canaryShare >= 0.9 ? "canary" : "all";
 
   const mechanism: Mechanism = { ...primary, caller, upstream, segment, pod: crashedPod };
@@ -339,12 +357,13 @@ export function attribute(input: AttributionInput): AttributionResult {
   const ruledOut = ruleOutAlternatives({
     primary: primary.mode,
     classification,
-    rows: input.requests,
+    rows,
     caller,
     upstream,
     facts: input.facts,
     metrics: input.metrics,
     calleeErrors,
+    orphanSpanIds: evidence.orphanClientSpans,
   });
 
   const missingEvidence: string[] = [];
@@ -406,7 +425,12 @@ export function attribute(input: AttributionInput): AttributionResult {
   const sourcesSearched = listSourcesSearched(input.revisions, candidates, input.facts);
   const causeCandidate = causeRev ? candidates.find((c) => c.revision.id === causeRev.id) ?? null : null;
   ruledOut.push(...ruleOutCandidates(candidates, causeCandidate, input.evaluationMs, split));
-  const mechanismNotes = [...(causeCandidate ? explainBinding(causeCandidate, input.metrics, onsetMs) : []), ...variant.notes];
+  const mechanismNotes = [
+    ...(modeInference?.note ? [modeInference.note] : []),
+    ...(podInference ? [podInference.note] : []),
+    ...(causeCandidate ? explainBinding(causeCandidate, input.metrics, onsetMs) : []),
+    ...variant.notes,
+  ];
   const { blindSpots, leads } = findBlindSpots(input, primary.mode, onsetMs, flagsUnavailable, failing.length);
   if (kind === "declined" && blindSpots.length > 0) {
     // Specific blind spots replace the generic lines they explain.
@@ -476,6 +500,8 @@ export function attribute(input: AttributionInput): AttributionResult {
     leads,
     evidenceAssessment,
     variant,
+    modeInference,
+    podInference,
   };
 }
 

@@ -140,6 +140,8 @@ export function ruleOutAlternatives(args: {
   facts: PlatformFacts;
   metrics: MetricSample[];
   calleeErrors: Set<string>;
+  /** Orphan CLIENT span ids (only quoted when readiness facts are absent). */
+  orphanSpanIds?: string[];
 }): RuledOut[] {
   const { primary, classification, rows, caller, upstream, facts, metrics } = args;
   const out: RuledOut[] = [];
@@ -150,8 +152,13 @@ export function ruleOutAlternatives(args: {
     const w = facts.workloads[upstream];
     const ejections = metrics.filter((m) => m.name === "outlier_detection_ejections_active" && normaliseServiceId(m.labels.cluster) === upstream);
     const ejected = ejections.reduce((s, m) => s + m.value, 0);
+    // No readiness facts (the Appendix A fixture has no context block): read kube-state-metrics instead.
+    const ready = w ? null : metrics.find((m) => m.name === "kube_deployment_status_replicas_ready" && normaliseServiceId(m.labels.deployment) === upstream);
+    const desired = ready ? Number(ready.labels.desired) : NaN;
     if (w && w.ready === w.desired && ejected === 0) {
       out.push({ alternative: `${upstream} is down`, reason: `${w.ready}/${w.desired} replicas ready, ${w.restarts} restarts, ${ejections.length ? "0 hosts ejected" : "no ejections recorded"}` });
+    } else if (ready && Number.isFinite(desired) && ready.value === desired && ejected === 0) {
+      out.push({ alternative: `${upstream} is down`, reason: `${ready.value}/${desired} replicas ready (${ready.id}), ${ejections.length ? `0 hosts ejected (${ejections.map((m) => m.id).join(", ")})` : "no ejections recorded"}` });
     } else if (!w) {
       out.push({ alternative: `${upstream} is down`, reason: `cannot rule out: no readiness data for ${upstream}` });
     }
@@ -160,6 +167,13 @@ export function ruleOutAlternatives(args: {
     const w = facts.workloads[caller];
     if (w && w.notReady.length === 0 && w.ready === w.desired) {
       out.push({ alternative: `${caller} itself is broken`, reason: `${w.ready}/${w.desired} pods ready, ${w.restarts} restarts; restarting or scaling it would not change a limit set elsewhere` });
+    } else if (!w && upstream && (primary === "pool_overflow" || primary === "host_ejection")) {
+      // No readiness facts: the mechanism itself exonerates the caller — its own sidecar refused the calls by a configured limit.
+      const orphans = args.orphanSpanIds ?? [];
+      out.push({
+        alternative: `${caller} itself is broken`,
+        reason: `no readiness data for ${caller}, but its failing calls to ${upstream} were refused in its own sidecar by a configured limit (${primary === "pool_overflow" ? "UO" : "UH"})${orphans.length ? `; ${orphans.join(", ")} shows the call never reached ${upstream}` : ""}; restarting or scaling ${caller} would not change a limit set elsewhere`,
+      });
     }
   }
   if (primary !== "deadline_exceeded" && !has("deadline_exceeded")) {
