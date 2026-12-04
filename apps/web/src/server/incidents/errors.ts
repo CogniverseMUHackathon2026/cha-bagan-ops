@@ -2,7 +2,7 @@
 // Section 12 body { error, message, detail, ...extra }. Anything else falls through to handle().
 
 import { ConcurrencyError } from "@ops/adapters/src/db/incidentStore";
-import { apiError, handle } from "../http";
+import { apiError, handle, readJson } from "../http";
 
 export class HttpError extends Error {
   constructor(
@@ -27,7 +27,10 @@ export const forbidden = (code: string, message: string, detail: string, extra: 
 export const conflict = (code: string, message: string, detail: string, extra: Record<string, unknown> = {}) =>
   new HttpError(409, code, message, detail, extra);
 
-/** handle() + HttpError mapping + one retry on an optimistic-concurrency conflict. */
+/**
+ * handle() + HttpError mapping + retries on an optimistic-concurrency conflict. `fn` is re-run from the start on a
+ * conflict, so it must not read the request body (a body can be read only once): routes with a body use respondJson.
+ */
 export function respond(fn: () => Promise<Response>): Promise<Response> {
   return handle(async () => {
     for (let attempt = 0; ; attempt++) {
@@ -37,10 +40,22 @@ export function respond(fn: () => Promise<Response>): Promise<Response> {
         if (e instanceof HttpError) return apiError(e.status, e.code, e.message, e.detail, e.extra);
         if (e instanceof ConcurrencyError) {
           if (attempt < 2) continue;
-          return apiError(409, "CONCURRENT_UPDATE", e.message, "Another request changed this incident first; reload it and retry");
+          return apiError(409, "CONCURRENT_UPDATE", e.message, "Another request changed this incident first; reload it and retry", { retryable: true });
         }
         throw e;
       }
     }
+  });
+}
+
+/**
+ * Parses the JSON body once (413 / 400 / 422 on bad input), then runs `fn` under respond(): a command retried after a
+ * concurrent write sees the same parsed body instead of failing with "Body is unusable".
+ */
+export function respondJson(req: Request, fn: (body: Record<string, unknown> | null) => Promise<Response>): Promise<Response> {
+  return handle(async () => {
+    const body = await readJson(req);
+    if (body instanceof Response) return body;
+    return respond(() => fn(body));
   });
 }

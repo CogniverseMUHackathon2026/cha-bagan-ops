@@ -32,7 +32,8 @@ import { ConcurrencyError, PgIdempotencyStore, type AppendOptions, type Incident
 import { SimulatedCluster, SimulatedClusterRemediation } from "@ops/adapters/src/remediation/simulatedCluster";
 import { GitPullRequestRemediation, GitPullRequestStore } from "@ops/adapters/src/remediation/gitPullRequest";
 import { recordSelfHealRevert } from "../telemetry";
-import { parseActor, requireHuman, holdersOf } from "./actors";
+import { assertKnownFields } from "../http";
+import { HUMAN_ROLES, parseActor, requireHuman, holdersOf } from "./actors";
 import type { IncidentCtx } from "./context";
 import { HttpError, badRequest, conflict, forbidden, notFound, unprocessable } from "./errors";
 import {
@@ -84,6 +85,62 @@ function oneOf<T extends string>(body: Body, field: string, values: readonly T[]
   return v as T;
 }
 
+/** A body value that is a scalar the caller may send as a string or a number/boolean (normalised to a string). */
+function scalar(body: Body, field: string): string | undefined {
+  const v = body?.[field];
+  if (v === undefined || v === null || v === "") return undefined;
+  if (typeof v === "number" && Number.isFinite(v)) return String(v);
+  if (typeof v === "boolean") return String(v);
+  if (typeof v !== "string" || !v.trim()) throw unprocessable("INVALID_FIELD", `${field} must be a string or a number`, `Got ${JSON.stringify(v)}`);
+  if (v.length > 500) throw unprocessable("INVALID_FIELD", `${field} is too long`, "At most 500 characters");
+  return v.trim();
+}
+
+/** "200" = "200.0" = 200; otherwise exact (trimmed) string equality. */
+function sameValue(a: string, b: string): boolean {
+  if (a.trim() === b.trim()) return true;
+  const num = /^-?\d+(\.\d+)?$/;
+  return num.test(a.trim()) && num.test(b.trim()) && Number(a) === Number(b);
+}
+
+const ACTOR_FIELDS = ["actor", "role", "actor_kind"] as const;
+/** The body contract per command (Section 12: "explain which field needs correction" — an unknown field is never ignored). */
+const FIELDS = {
+  attribution: [...ACTOR_FIELDS, "decision", "object_kind", "object_name", "field", "previous_value", "current_value", "change_event", "ruled_out", "evidence", "reason", "note", "missing"],
+  patch: [...ACTOR_FIELDS, "severity", "status", "reason", "missing", "evidence"],
+  plans: [...ACTOR_FIELDS, "edits", "reason"],
+  approvals: [...ACTOR_FIELDS, "decision", "action_id", "plan_id", "reason", "note", "evidence"],
+  actions: [...ACTOR_FIELDS, "action_id", "idempotency_key", "plan_id", "action", "target", "dry_run"],
+  verification: [...ACTOR_FIELDS, "snapshots", "hold_ms", "now_ms"],
+  closure: [...ACTOR_FIELDS, "recovery", "budget_consumed"],
+} as const;
+
+/**
+ * Records a refused transition (who, which command, the code and the status it was refused in) and rethrows the
+ * HTTP error: every 409 a caller gets for a wrong-state or superseded-plan request leaves a trace in the history.
+ */
+async function refuseTransition(ctx: IncidentCtx, l: Loaded, actor: Actor, command: string, err: HttpError): Promise<never> {
+  const ev = makeEvent(eventCtx(l.nowMs), l.row.id, "transition_refused", actor, {
+    command,
+    code: err.code,
+    status: l.state.status,
+    reason: err.message,
+    ...(err.extra.currentPlanId ? { currentPlanId: err.extra.currentPlanId } : {}),
+  });
+  await ctx.incidents.append(l.row.id, [ev]);
+  throw err;
+}
+
+/** assertStatus() + the refusal recorded. */
+async function guardStatus(ctx: IncidentCtx, l: Loaded, actor: Actor, allowed: string[], what: string, command: string): Promise<void> {
+  try {
+    assertStatus(l.state, allowed, what);
+  } catch (e) {
+    if (e instanceof HttpError) return refuseTransition(ctx, l, actor, command, e);
+    throw e;
+  }
+}
+
 const LIFECYCLE_HTTP: Record<LifecycleError["code"], number> = {
   INVALID_TRANSITION: 409,
   VERIFICATION_REQUIRED: 409,
@@ -93,9 +150,13 @@ const LIFECYCLE_HTTP: Record<LifecycleError["code"], number> = {
   EVIDENCE_REQUIRED: 422,
 };
 
-/** Records the refusal events the core asked for, then throws the matching HTTP error. */
-async function lifecycleFail(ctx: IncidentCtx, l: Loaded, err: LifecycleError): Promise<never> {
-  if (err.recorded.length) await ctx.incidents.append(l.row.id, err.recorded);
+/** Records the refusal events the core asked for (or a transition_refused for a wrong-state command), then throws the matching HTTP error. */
+async function lifecycleFail(ctx: IncidentCtx, l: Loaded, err: LifecycleError, actor?: Actor): Promise<never> {
+  const recorded =
+    err.recorded.length || err.code !== "INVALID_TRANSITION" || !actor
+      ? err.recorded
+      : [makeEvent(eventCtx(l.nowMs), l.row.id, "transition_refused", actor, { command: err.command, code: err.code, status: err.currentStatus, reason: err.message })];
+  if (recorded.length) await ctx.incidents.append(l.row.id, recorded);
   const detail =
     err.code === "INVALID_TRANSITION"
       ? `Current status is ${err.currentStatus}; allowed now: ${allowedCommands(err.currentStatus).join(", ") || "none"}. The incident was left unchanged.`
@@ -111,7 +172,7 @@ async function dispatchAll(ctx: IncidentCtx, l: Loaded, steps: [LifecycleCommand
   let s = l.state;
   for (const [cmd, actor] of steps) {
     const r = run(s, cmd, actor, l.nowMs);
-    if (!r.ok) return lifecycleFail(ctx, l, r.error);
+    if (!r.ok) return lifecycleFail(ctx, l, r.error, actor);
     events.push(...r.value);
     s = fold(s.id, [...s.events, ...r.value]);
   }
@@ -153,6 +214,7 @@ function findAction(l: Loaded, actionId: string, planId?: string): { plan: Remed
 // ---------- attribution ----------
 
 export async function decideAttribution(ctx: IncidentCtx, id: string, body: Body) {
+  assertKnownFields(body, FIELDS.attribution);
   const decision = oneOf(body, "decision", ["confirm", "decline", "request_review"] as const, "confirm");
   const actor = parseActor(body);
   const causeFields = ["object_kind", "object_name", "field", "previous_value", "current_value"] as const;
@@ -161,7 +223,16 @@ export async function decideAttribution(ctx: IncidentCtx, id: string, body: Body
     const missing = causeFields.filter((f) => body?.[f] === undefined);
     throw unprocessable("FIELD_REQUIRED", `A cause needs all of ${causeFields.join(", ")}`, `Missing: ${missing.join(", ")}`);
   }
-  const cause = given.length ? Object.fromEntries(causeFields.map((f) => [f, str(body, f, { required: true })])) : null;
+  // Values may be sent as numbers ("previous_value": 200); they are compared with the recorded revision as strings.
+  const cause: Record<string, string> | null = given.length
+    ? Object.fromEntries(
+        causeFields.map((f) => {
+          const v = f === "previous_value" || f === "current_value" ? scalar(body, f) : str(body, f, { max: 300 });
+          if (v === undefined) throw unprocessable("FIELD_REQUIRED", `${f} is required`, `Send "${f}" as a non-empty value`);
+          return [f, v];
+        }),
+      )
+    : null;
   const changeEvent = str(body, "change_event");
   const ruledOut = strList(body, "ruled_out");
   const evidence = strList(body, "evidence");
@@ -172,9 +243,43 @@ export async function decideAttribution(ctx: IncidentCtx, id: string, body: Body
   const a = l.analysis;
   // Identifier resolution: never substitute an unknown object, revision or evidence id.
   if (cause) {
-    const objectKnown = a.revisions.some((r) => r.objectKind === cause.object_kind && r.objectName === cause.object_name);
-    if (!objectKnown) {
+    // The claim must match a recorded change exactly: object, then field, then the values (old → new). The
+    // platform's own claimed cause is also a recorded fact and may be confirmed as is.
+    const claim = l.state.processing.attribution?.cause;
+    const isClaim =
+      !!claim &&
+      claim.objectKind === cause.object_kind &&
+      claim.objectName === cause.object_name &&
+      claim.field === cause.field &&
+      sameValue(String(claim.previousValue), cause.previous_value) &&
+      sameValue(String(claim.currentValue), cause.current_value);
+    const onObject = a.revisions.filter((r) => r.objectKind === cause.object_kind && r.objectName === cause.object_name);
+    if (!onObject.length && !isClaim) {
       throw notFound("MESH_OBJECT_NOT_FOUND", `${cause.object_kind}/${cause.object_name} is not a known mesh object for this incident`, `Known changed objects: ${[...new Set(a.revisions.map((r) => `${r.objectKind}/${r.objectName}`))].join(", ") || "none"}`);
+    }
+    const onField = onObject.filter((r) => r.field === cause.field);
+    if (!onField.length && !isClaim) {
+      throw notFound("FIELD_NOT_FOUND", `${cause.object_kind}/${cause.object_name} has no recorded change to ${cause.field}`, `Fields changed on that object: ${[...new Set(onObject.map((r) => r.field))].join(", ")}`, {
+        knownFields: [...new Set(onObject.map((r) => r.field))],
+      });
+    }
+    if (!isClaim) {
+      // One revision, or the net change across several revisions of the same field (first old value → last new value).
+      const from = onField.find((r) => sameValue(String(r.previousValue), cause.previous_value));
+      const to = onField.find((r) => sameValue(String(r.currentValue), cause.current_value));
+      if (!from || !to) {
+        throw unprocessable(
+          "VALUE_MISMATCH",
+          `${cause.object_kind}/${cause.object_name} ${cause.field} did not change ${cause.previous_value} → ${cause.current_value}`,
+          `Recorded change${onField.length > 1 ? "s" : ""}: ${onField.map((r) => `${r.previousValue} → ${r.currentValue} (${r.commitSha})`).join(", ")}`,
+          { recorded: onField.map((r) => ({ previousValue: r.previousValue, currentValue: r.currentValue, changeEvent: r.commitSha })) },
+        );
+      }
+      cause.previous_value = String(from.previousValue);
+      cause.current_value = String(to.currentValue);
+    } else {
+      cause.previous_value = String(claim!.previousValue);
+      cause.current_value = String(claim!.currentValue);
     }
   }
   if (changeEvent && !a.revisions.some((r) => r.commitSha === changeEvent || r.id === changeEvent)) {
@@ -226,17 +331,23 @@ export async function decideAttribution(ctx: IncidentCtx, id: string, body: Body
       steps.push([{ kind: "attribute", cause: ref, evidence: ev, ruledOut: ruledOut ?? [] }, actor]);
       steps.push([{ kind: "confirm_attribution" }, actor]);
     } else {
-      assertStatus(s, ["ATTRIBUTED", "PLANNING", "AWAITING_APPROVAL", "NEEDS_REVIEW", "ATTRIBUTING"], "confirm the attribution");
+      await guardStatus(ctx, l, actor, ["ATTRIBUTED", "PLANNING", "AWAITING_APPROVAL", "NEEDS_REVIEW", "ATTRIBUTING"], "confirm the attribution", "confirm_attribution");
     }
   } else if (s.status === "ATTRIBUTING") {
     // No cause claimed yet: the human declines to attribute (same as the engine's decline).
     steps.push([{ kind: "decline", reason: reason!, missing: strList(body, "missing") ?? [] }, actor]);
   } else if (s.status === "NEEDS_REVIEW") {
-    throw conflict(
-      "INVALID_TRANSITION",
-      `Cannot ${decision.replace("_", " ")} while the incident is ${s.status}`,
-      "The incident is already waiting for review; supply a cause with decision=confirm",
-      { currentStatus: s.status, allowedCommands: allowedCommands(s.status) },
+    await refuseTransition(
+      ctx,
+      l,
+      actor,
+      decision,
+      conflict(
+        "INVALID_TRANSITION",
+        `Cannot ${decision.replace("_", " ")} while the incident is ${s.status}`,
+        "The incident is already waiting for review; supply a cause with decision=confirm",
+        { currentStatus: s.status, allowedCommands: allowedCommands(s.status) },
+      ),
     );
   } else {
     // A cause is claimed (ATTRIBUTED / PLANNING / AWAITING_APPROVAL): the human declines it or asks for review.
@@ -259,6 +370,7 @@ export async function patchIncident(ctx: IncidentCtx, id: string, body: Body) {
   if (!body || (body.severity === undefined && body.status === undefined)) {
     throw badRequest("EMPTY_BODY", "Nothing to change", 'Send "severity" (with "reason") and/or "status": NEEDS_REVIEW | ESCALATED | PLANNING (resume) | ATTRIBUTING (reopen)');
   }
+  assertKnownFields(body, FIELDS.patch);
   const actor = parseActor(body);
   const severity = body.severity !== undefined ? oneOf(body, "severity", SEVERITIES) : undefined;
   const status = body.status !== undefined ? oneOf(body, "status", ["NEEDS_REVIEW", "ESCALATED", "PLANNING", "ATTRIBUTING"] as const) : undefined;
@@ -280,7 +392,7 @@ export async function patchIncident(ctx: IncidentCtx, id: string, body: Body) {
   );
   const events: IncidentEvent[] = [];
   if (severity) {
-    assertStatus(l.state, ["DETECTED", "ATTRIBUTING", "ATTRIBUTED", "NEEDS_REVIEW", "PLANNING", "AWAITING_APPROVAL", "EXECUTING", "VERIFYING", "ESCALATED"], "change severity");
+    await guardStatus(ctx, l, actor, ["DETECTED", "ATTRIBUTING", "ATTRIBUTED", "NEEDS_REVIEW", "PLANNING", "AWAITING_APPROVAL", "EXECUTING", "VERIFYING", "ESCALATED"], "change severity", "change_severity");
     const ectx = eventCtx(l.nowMs);
     events.push(makeEvent(ectx, id, "severity_changed", actor, { from: l.state.severity ?? null, to: severity, reason }));
     events.push(makeEvent(ectx, id, "correction_recorded", actor, { field: "severity", before: l.state.severity ?? null, after: severity, note: reason }));
@@ -292,28 +404,34 @@ export async function patchIncident(ctx: IncidentCtx, id: string, body: Body) {
     else if (s.status === "AWAITING_APPROVAL" && s.processing.pendingApproval) cmd = { kind: "reject", actionId: s.processing.pendingApproval.actionId, reason };
     else if (s.status === "ATTRIBUTED" || s.status === "PLANNING") cmd = { kind: "request_review", reason, decision: "review_requested" };
     else {
-      throw conflict(
-        "INVALID_TRANSITION",
-        `Cannot move the incident back to review while it is ${s.status}`,
-        `Back to review is possible from ATTRIBUTING (decline), ATTRIBUTED or PLANNING (request review) and AWAITING_APPROVAL (reject); allowed now: ${allowedCommands(s.status).join(", ")}. The incident was left unchanged.`,
-        { currentStatus: s.status, allowedCommands: allowedCommands(s.status) },
+      return refuseTransition(
+        ctx,
+        l,
+        actor,
+        "request_review",
+        conflict(
+          "INVALID_TRANSITION",
+          `Cannot move the incident back to review while it is ${s.status}`,
+          `Back to review is possible from ATTRIBUTING (decline), ATTRIBUTED or PLANNING (request review) and AWAITING_APPROVAL (reject); allowed now: ${allowedCommands(s.status).join(", ")}. The incident was left unchanged.`,
+          { currentStatus: s.status, allowedCommands: allowedCommands(s.status) },
+        ),
       );
     }
     const r = run(s, cmd, actor, l.nowMs);
-    if (!r.ok) return lifecycleFail(ctx, l, r.error);
+    if (!r.ok) return lifecycleFail(ctx, l, r.error, actor);
     events.push(...r.value);
   } else if (status === "ESCALATED") {
     // A human takes ownership (PLANNING, AWAITING_APPROVAL, EXECUTING or VERIFYING); anything else is refused by the core.
     const s = fold(id, [...l.state.events, ...events]);
     const r = run(s, { kind: "escalate", reason, evidence: strList(body, "evidence") }, actor, l.nowMs);
-    if (!r.ok) return lifecycleFail(ctx, l, r.error);
+    if (!r.ok) return lifecycleFail(ctx, l, r.error, actor);
     events.push(...r.value);
   } else if (status) {
     // PLANNING = a human resumes an escalated incident; ATTRIBUTING = a human reopens a resolved one.
     const s = fold(id, [...l.state.events, ...events]);
     const cmd: LifecycleCommand = status === "PLANNING" ? { kind: "resume", note: reason } : { kind: "reopen", reason };
     const r = run(s, cmd, actor, l.nowMs);
-    if (!r.ok) return lifecycleFail(ctx, l, r.error);
+    if (!r.ok) return lifecycleFail(ctx, l, r.error, actor);
     events.push(...r.value);
   }
   return summaryOf(await commit(ctx, l, events), events);
@@ -321,33 +439,102 @@ export async function patchIncident(ctx: IncidentCtx, id: string, body: Body) {
 
 // ---------- plans ----------
 
+/** How one editable argument is validated: an integer range, a boolean, or one of a fixed set of values. */
+type ArgRule = { kind: "int"; min: number; max: number } | { kind: "bool" } | { kind: "enum"; values: readonly string[] } | { kind: "token" };
+
+/** The rule for the new value of a configuration field, from its last path segment (e.g. ...tcp.maxConnections). */
+function ruleForField(field: string | undefined): ArgRule {
+  const leaf = (field ?? "").split(".").pop()!.replace(/\[\d+\]$/, "");
+  if (/^(setWeight|weight)$/.test(leaf)) return { kind: "int", min: 0, max: 100 };
+  if (/^(maxConnections|http1MaxPendingRequests|http2MaxRequests|maxRequestsPerConnection|maxPendingRequests|maxRetries|max_tokens|tokens_per_fill)$/.test(leaf)) {
+    return { kind: "int", min: 1, max: 1_000_000 };
+  }
+  if (/^consecutive(5xx|Gateway)?Errors$/.test(leaf)) return { kind: "int", min: 1, max: 1000 };
+  if (/^(attempts|retries)$/.test(leaf)) return { kind: "int", min: 0, max: 10 };
+  return { kind: "token" };
+}
+
+/** Which arguments a human may edit, per ladder level. Everything else (target, field, revert_of, pod…) is fixed by the plan. */
+function editableArgs(action: ProposedAction): Record<string, ArgRule> {
+  switch (action.level) {
+    case "roll_back":
+      return { to: ruleForField(action.target?.field) };
+    case "fallback":
+      return { weight: { kind: "int", min: 0, max: 100 } };
+    case "circuit_break":
+      return { retries: { kind: "int", min: 0, max: 10 }, shed: { kind: "bool" } };
+    case "escalate":
+      return { to: { kind: "enum", values: HUMAN_ROLES } };
+    default:
+      return {};
+  }
+}
+
+const describeRule = (r: ArgRule) =>
+  r.kind === "int" ? `a whole number ${r.min}..${r.max}` : r.kind === "bool" ? "true or false" : r.kind === "enum" ? `one of ${r.values.join(", ")}` : "a plain value (letters, digits, . _ - / :), at most 128 characters";
+
+/** Validates one edit against the action's allow-list; returns the args with values in the plan's own types. */
+function validateEdit(action: ProposedAction, args: Record<string, unknown>, i: number): Record<string, string | number | boolean> {
+  const allowed = editableArgs(action);
+  const out: Record<string, string | number | boolean> = {};
+  const keys = Object.keys(args);
+  if (!keys.length) throw unprocessable("INVALID_ARGUMENT", `edits[${i}].args is empty`, `Editable on ${action.id} (${action.level}): ${Object.keys(allowed).join(", ") || "nothing"}`);
+  for (const k of keys) {
+    const rule = allowed[k];
+    const field = `edits[${i}].args.${k}`;
+    if (!rule) {
+      throw unprocessable("INVALID_ARGUMENT", `${field} cannot be edited on ${action.id} (${action.level})`, Object.keys(allowed).length ? `Editable: ${Object.keys(allowed).map((x) => `${x} (${describeRule(allowed[x])})`).join(", ")}` : `A ${action.level} action has no editable arguments`, { field, allowed: Object.keys(allowed) });
+    }
+    const v = args[k];
+    const bad = () => unprocessable("INVALID_ARGUMENT", `${field} must be ${describeRule(rule)}`, `Got ${JSON.stringify(v)}`, { field, allowedRange: describeRule(rule) });
+    const asString = typeof action.args[k] === "string";
+    if (rule.kind === "int") {
+      const n = typeof v === "number" ? v : typeof v === "string" && /^\s*-?\d+\s*$/.test(v) ? Number(v) : NaN;
+      if (!Number.isInteger(n) || n < rule.min || n > rule.max) throw bad();
+      out[k] = asString ? String(n) : n;
+    } else if (rule.kind === "bool") {
+      if (typeof v !== "boolean") throw bad();
+      out[k] = v;
+    } else if (rule.kind === "enum") {
+      if (typeof v !== "string" || !rule.values.includes(v)) throw bad();
+      out[k] = v;
+    } else {
+      const sv = typeof v === "number" && Number.isFinite(v) ? String(v) : v;
+      if (typeof sv !== "string" || !/^[A-Za-z0-9._:/-]{1,128}$/.test(sv)) throw bad();
+      out[k] = sv;
+    }
+  }
+  return out;
+}
+
 export async function createPlan(ctx: IncidentCtx, id: string, body: Body) {
+  assertKnownFields(body, FIELDS.plans);
   const actor = parseActor(body, { required: false, fallback: "planner" });
   const rawEdits = body?.edits;
-  let edits: { actionId: string; args: Record<string, string | number | boolean> }[] = [];
+  let edits: { actionId: string; args: Record<string, unknown> }[] = [];
   if (rawEdits !== undefined) {
     if (!Array.isArray(rawEdits)) throw unprocessable("INVALID_FIELD", "edits must be an array", '[{"action_id": "ACT-1-2", "args": {"to": "150"}}]');
+    if (rawEdits.length > 20) throw unprocessable("INVALID_FIELD", "edits has too many entries", "At most 20 edits per plan version");
     edits = rawEdits.map((e, i) => {
       const o = e as Record<string, unknown>;
-      if (!o || typeof o.action_id !== "string" || !o.args || typeof o.args !== "object" || Array.isArray(o.args)) {
+      if (!o || typeof o !== "object" || typeof o.action_id !== "string" || !o.action_id.trim() || !o.args || typeof o.args !== "object" || Array.isArray(o.args)) {
         throw unprocessable("INVALID_FIELD", `edits[${i}] needs action_id and an args object`, '{"action_id": "ACT-1-2", "args": {"to": "150"}}');
       }
-      const args = o.args as Record<string, unknown>;
-      for (const [k, v] of Object.entries(args)) {
-        if (!["string", "number", "boolean"].includes(typeof v)) throw unprocessable("INVALID_FIELD", `edits[${i}].args.${k} must be a string, number or boolean`, `Got ${JSON.stringify(v)}`);
-      }
-      return { actionId: o.action_id, args: args as Record<string, string | number | boolean> };
+      const extra = Object.keys(o).filter((k) => k !== "action_id" && k !== "args");
+      if (extra.length) throw unprocessable("UNKNOWN_FIELD", `edits[${i}] has unknown field(s): ${extra.join(", ")}`, "Each edit is {action_id, args}");
+      return { actionId: o.action_id, args: o.args as Record<string, unknown> };
     });
   }
   const reason = str(body, "reason");
 
   const l = await loadIncident(ctx, id);
+  let validEdits: { actionId: string; args: Record<string, string | number | boolean> }[] = [];
   if (edits.length) {
     if (!l.plan) throw notFound("PLAN_NOT_FOUND", `${id} has no plan to edit`, "Create one first with POST /plans (no edits)");
-    for (const e of edits) findAction(l, e.actionId, l.plan.id);
-    requireHuman(actor, "Editing a plan");
+    validEdits = edits.map((e, i) => ({ actionId: e.actionId, args: validateEdit(findAction(l, e.actionId, l.plan!.id).action, e.args, i) }));
+    requireHuman(actor, "Editing a plan", undefined, { verified: true });
   }
-  assertStatus(l.state, ["ATTRIBUTED", "PLANNING"], "create a plan");
+  await guardStatus(ctx, l, actor, ["ATTRIBUTED", "PLANNING"], "create a plan", "plan");
 
   const seq = l.plans.length + 1;
   const lastV = l.state.processing.verification;
@@ -360,12 +547,12 @@ export async function createPlan(ctx: IncidentCtx, id: string, body: Body) {
     const renamed = l.plan.actions.map((x, i) => ({ ...x, id: `ACT-${seq}-${i + 1}` }));
     const idMap = new Map(l.plan.actions.map((x, i) => [x.id, renamed[i].id]));
     const actions = renamed.map((x) => {
-      const e = edits.find((ed) => idMap.get(ed.actionId) === x.id);
+      const e = validEdits.find((ed) => idMap.get(ed.actionId) === x.id);
       if (!e) return x;
       corrections.push(makeEvent(ectx, id, "correction_recorded", actor, { field: `plan.${x.id}.args`, before: x.args, after: { ...x.args, ...e.args }, note: reason ?? "plan edited before execution" }));
       return { ...x, args: { ...x.args, ...e.args } };
     });
-    plan = { ...l.plan, id: `PLAN-${String(l.row.number).padStart(3, "0")}-${seq}`, actions, digest: digestOf(actions.map(actionDigest)), notes: [...l.plan.notes, `Edited by ${actor.id}: ${edits.map((e) => e.actionId).join(", ")}`] };
+    plan = { ...l.plan, id: `PLAN-${String(l.row.number).padStart(3, "0")}-${seq}`, actions, digest: digestOf(actions.map(actionDigest)), notes: [...l.plan.notes, `Edited by ${actor.id}: ${validEdits.map((e) => e.actionId).join(", ")}`] };
   } else {
     plan = buildPlan(l.analysis, l.state, l.row.number, seq, mechanism);
   }
@@ -377,14 +564,14 @@ export async function createPlan(ctx: IncidentCtx, id: string, body: Body) {
     const verdict = nextAttempt(attemptHistory(l.state.events), plan.digest);
     if (verdict.decision === "escalate") {
       const r = run(l.state, { kind: "escalate", reason: verdict.reason }, actor, l.nowMs);
-      if (!r.ok) return lifecycleFail(ctx, l, r.error);
+      if (!r.ok) return lifecycleFail(ctx, l, r.error, actor);
       const row = await commit(ctx, l, r.value);
       throw conflict("PLAN_LOOP", `Not re-planning: ${verdict.reason}`, `The incident was escalated (${row.status}); a human owns it now`, { currentStatus: row.status, escalated: true });
     }
     attempt = verdict.reason;
   }
   const r = run(l.state, { kind: "plan", planId: plan.id, summary: plan.notes.slice(-plan.actions.length).join(" · "), note: reason ?? attempt }, actor, l.nowMs);
-  if (!r.ok) return lifecycleFail(ctx, l, r.error);
+  if (!r.ok) return lifecycleFail(ctx, l, r.error, actor);
   const events: IncidentEvent[] = [...r.value];
   const ev = events.find((e) => e.type === "plan_proposed");
   if (ev) {
@@ -402,20 +589,25 @@ export async function createPlan(ctx: IncidentCtx, id: string, body: Body) {
 
 // ---------- approvals ----------
 
+/** Section 20: every human checkpoint is recorded with its rationale. */
+const reasonRequired = (what: string) =>
+  unprocessable("FIELD_REQUIRED", `reason is required: ${what} is recorded with its rationale`, 'Send "reason": why (e.g. "revert the hotfix through Git; pool exhaustion matches the overflow metric")', { field: "reason" });
+
 export async function decideApproval(ctx: IncidentCtx, id: string, body: Body) {
+  assertKnownFields(body, FIELDS.approvals);
   const decision = oneOf(body, "decision", ["approve", "reject", "escalate", "request"] as const);
   const actor = parseActor(body);
   const actionId = str(body, "action_id");
   const planId = str(body, "plan_id");
-  const reason = str(body, "reason") ?? str(body, "note");
-  if ((decision === "reject" || decision === "escalate") && !reason) throw unprocessable("REASON_REQUIRED", `A ${decision === "reject" ? "rejection" : "escalation"} needs a reason`, 'Send "reason"');
+  const reason = str(body, "reason", { max: 2000 }) ?? str(body, "note", { max: 2000 });
+  if ((decision === "reject" || decision === "escalate") && !reason) throw reasonRequired(decision === "reject" ? "a rejection" : "an escalation");
 
   const l = await loadIncident(ctx, id);
   if (planId && !l.plans.some((p) => p.id === planId)) {
     throw notFound("PLAN_NOT_FOUND", `Plan "${planId}" was not found on ${id}`, `Plans: ${l.plans.map((p) => p.id).join(", ") || "none"}`);
   }
   if (planId && l.plan && planId !== l.plan.id) {
-    throw conflict("PLAN_SUPERSEDED", `Plan ${planId} was replaced by ${l.plan.id}`, "Review and approve the current plan", { currentPlanId: l.plan.id, currentStatus: l.state.status });
+    await refuseTransition(ctx, l, actor, decision, conflict("PLAN_SUPERSEDED", `Plan ${planId} was replaced by ${l.plan.id}`, "Review and approve the current plan", { currentPlanId: l.plan.id, currentStatus: l.state.status }));
   }
 
   if (decision === "escalate") {
@@ -423,7 +615,7 @@ export async function decideApproval(ctx: IncidentCtx, id: string, body: Body) {
     if (actionId) findAction(l, actionId, planId);
     // From PLANNING / AWAITING_APPROVAL / EXECUTING / VERIFYING; escalating a pending approval is human-only (core rule).
     const r = run(l.state, { kind: "escalate", reason: reason!, evidence: strList(body, "evidence") }, actor, l.nowMs);
-    if (!r.ok) return lifecycleFail(ctx, l, r.error);
+    if (!r.ok) return lifecycleFail(ctx, l, r.error, actor);
     const escalated = r.value.find((e) => e.type === "incident_escalated");
     if (escalated && actionId) Object.assign(escalated.payload, { actionId, planId: l.plan?.id ?? null });
     return { ...summaryOf(await commit(ctx, l, r.value), r.value), decision, actionId: actionId ?? null };
@@ -434,7 +626,7 @@ export async function decideApproval(ctx: IncidentCtx, id: string, body: Body) {
   const target = actionId ? findAction(l, actionId, planId).action : pending ? findAction(l, pending.actionId).action : recommendedAction(l);
   if (!target) throw notFound("ACTION_NOT_FOUND", `${id} has no action to ${decision}`, "Create a plan first with POST /plans");
   if (l.plan && !l.plan.actions.some((x) => x.id === target.id)) {
-    throw conflict("PLAN_SUPERSEDED", `Action ${target.id} belongs to a replaced plan`, `Current plan: ${l.plan.id}`, { currentPlanId: l.plan.id });
+    await refuseTransition(ctx, l, actor, decision, conflict("PLAN_SUPERSEDED", `Action ${target.id} belongs to a replaced plan`, `Current plan: ${l.plan.id}`, { currentPlanId: l.plan.id, currentStatus: l.state.status }));
   }
 
   const role = approverRoleFor(l.analysis, target);
@@ -443,14 +635,14 @@ export async function decideApproval(ctx: IncidentCtx, id: string, body: Body) {
     // Raise the approval request only (PLANNING → AWAITING_APPROVAL); a human then approves, rejects or escalates.
     const gate = gateFor(l, target, { withApproval: false });
     if (gate.outcome === "refused") {
-      throw conflict("GUARD_REFUSED", `${target.id} cannot run even with approval: ${gate.summary}`, gate.escalate ? "Escalate instead (decision=escalate)" : "Change the plan or the autonomy settings", {
+      await refuseTransition(ctx, l, actor, decision, conflict("GUARD_REFUSED", `${target.id} cannot run even with approval: ${gate.summary}`, gate.escalate ? "Escalate instead (decision=escalate)" : "Change the plan or the autonomy settings", {
         blockedBy: gate.blockedBy,
         currentStatus: l.state.status,
         trace: gate.trace,
-      });
+      }));
     }
     const r = run(l.state, { kind: "request_approval", actionId: target.id, approverRole: role, reason: reason ?? gate.summary }, actor, l.nowMs);
-    if (!r.ok) return lifecycleFail(ctx, l, r.error);
+    if (!r.ok) return lifecycleFail(ctx, l, r.error, actor);
     const requested = r.value.find((e) => e.type === "approval_requested");
     if (requested) Object.assign(requested.payload, { argsDigest: actionDigest(target), planId: l.plan?.id ?? null, holders: holdersOf(role) });
     return { ...summaryOf(await commit(ctx, l, r.value), r.value), actionId: target.id, decision, approverRole: role, holders: holdersOf(role), gate };
@@ -474,24 +666,26 @@ export async function decideApproval(ctx: IncidentCtx, id: string, body: Body) {
     }
   }
   requireHuman(actor, `${decision === "approve" ? "Approving" : "Rejecting"} ${target.id}`, [role]);
+  // Checked once the caller is known to hold the role: a caller who may not approve is told the permission first.
+  if (decision === "approve" && !reason) throw reasonRequired("an approval");
 
   // An approval never overrides a refusal: say so instead of recording a pointless approval.
   const gate = gateFor(l, target, { withApproval: false });
   if (decision === "approve" && gate.outcome === "refused") {
-    throw conflict("GUARD_REFUSED", `${target.id} cannot run even with approval: ${gate.summary}`, gate.escalate ? "Escalate instead (decision=escalate)" : "Change the plan or the autonomy settings", {
+    await refuseTransition(ctx, l, actor, decision, conflict("GUARD_REFUSED", `${target.id} cannot run even with approval: ${gate.summary}`, gate.escalate ? "Escalate instead (decision=escalate)" : "Change the plan or the autonomy settings", {
       blockedBy: gate.blockedBy,
       currentStatus: l.state.status,
       trace: gate.trace,
-    });
+    }));
   }
 
   const steps: [LifecycleCommand, Actor][] = [];
   if (l.state.status === "PLANNING") {
     steps.push([{ kind: "request_approval", actionId: target.id, approverRole: role, reason: gate.summary }, PLATFORM]);
   } else if (l.state.status === "AWAITING_APPROVAL" && pending && pending.actionId !== target.id) {
-    throw conflict("ACTION_MISMATCH", `The pending approval is for ${pending.actionId}, not ${target.id}`, `Decide ${pending.actionId} first, or reject it`, { pendingActionId: pending.actionId, currentStatus: l.state.status });
+    await refuseTransition(ctx, l, actor, decision, conflict("ACTION_MISMATCH", `The pending approval is for ${pending.actionId}, not ${target.id}`, `Decide ${pending.actionId} first, or reject it`, { pendingActionId: pending.actionId, currentStatus: l.state.status }));
   } else if (l.state.status !== "AWAITING_APPROVAL") {
-    assertStatus(l.state, ["PLANNING", "AWAITING_APPROVAL"], `${decision} an action`);
+    await guardStatus(ctx, l, actor, ["PLANNING", "AWAITING_APPROVAL"], `${decision} an action`, decision);
   }
   steps.push([
     decision === "approve" ? { kind: "approve", actionId: target.id, note: reason } : { kind: "reject", actionId: target.id, reason: reason! },
@@ -560,7 +754,8 @@ function remediationActionOf(action: ProposedAction): RemediationAction {
 
 export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
   // 1. fields
-  const actionId = str(body, "action_id", { required: true })!;
+  assertKnownFields(body, FIELDS.actions);
+  const actionId = str(body, "action_id", { required: true, max: 200 })!;
   const key = str(body, "idempotency_key", { required: true, max: 200 })!;
   const actor = parseActor(body);
   const planId = str(body, "plan_id");
@@ -573,11 +768,11 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
   const l = await loadIncident(ctx, id);
   const { plan, action } = findAction(l, actionId, planId);
   if (level && level !== action.level) {
-    throw unprocessable("ACTION_MISMATCH", `"action": "${level}" does not match ${action.id}, which is ${action.level}`, `Send "action": "${action.level}" or omit it`);
+    throw unprocessable("ACTION_FIELD_MISMATCH", `"action": "${level}" does not match ${action.id}, which is ${action.level}`, `Send "action": "${action.level}" or omit it`, { field: "action", expected: action.level });
   }
   const ra = remediationActionOf(action);
   if (targetRef && targetRef !== ra.target) {
-    throw unprocessable("TARGET_MISMATCH", `"target": "${targetRef}" does not match ${action.id}, which targets ${ra.target}`, `Send "target": "${ra.target}" or omit it`);
+    throw unprocessable("TARGET_MISMATCH", `"target": "${targetRef}" does not match ${action.id}, which targets ${ra.target}`, `Send "target": "${ra.target}" or omit it`, { field: "target", expected: ra.target });
   }
 
   const a = l.analysis;
@@ -695,19 +890,27 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
     }
   }
 
-  // 5. state preconditions
+  // 5. state preconditions (each refusal recorded as action_refused, the incident left as it was)
   const pre: [LifecycleCommand, Actor][] = [];
+  const statusOr = async (allowed: string[], what: string) => {
+    try {
+      assertStatus(l.state, allowed, what);
+    } catch (e) {
+      if (e instanceof HttpError) await refuse(e.code, e.status, e.message, e.detail, e.extra);
+      throw e;
+    }
+  };
   if (action.level === "escalate") {
     // A human may also hand over while an approval is pending (the core refuses that for agents).
-    assertStatus(l.state, ["PLANNING", "EXECUTING", "VERIFYING", ...(actor.kind === "human" ? ["AWAITING_APPROVAL"] : [])], `run ${action.id} (escalate)`);
+    await statusOr(["PLANNING", "EXECUTING", "VERIFYING", ...(actor.kind === "human" ? ["AWAITING_APPROVAL"] : [])], `run ${action.id} (escalate)`);
   } else if (gate0.mode === "autonomous") {
-    assertStatus(l.state, ["PLANNING", "EXECUTING"], `execute ${action.id}`);
+    await statusOr(["PLANNING", "EXECUTING"], `execute ${action.id}`);
     if (l.state.status === "PLANNING") pre.push([{ kind: "execute_auto", actionId: action.id }, actor]);
   } else {
-    assertStatus(l.state, ["EXECUTING"], `execute ${action.id}`);
+    await statusOr(["EXECUTING"], `execute ${action.id}`);
   }
   if (l.plan && plan.id !== l.plan.id) {
-    throw conflict("PLAN_SUPERSEDED", `${action.id} belongs to ${plan.id}, which was replaced by ${l.plan.id}`, "Execute an action of the current plan", { currentPlanId: l.plan.id, currentStatus: l.state.status });
+    await refuse("PLAN_SUPERSEDED", 409, `${action.id} belongs to ${plan.id}, which was replaced by ${l.plan.id}`, "Execute an action of the current plan", { currentPlanId: l.plan.id });
   }
 
   // 6. execute once (Command: idempotency key, precondition, execute, undo)
@@ -837,25 +1040,54 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
 // ---------- verification ----------
 
 export async function recordVerification(ctx: IncidentCtx, id: string, body: Body) {
+  assertKnownFields(body, FIELDS.verification);
   const actor = parseActor(body, { required: false, fallback: "verifier" });
   const rawSnaps = body?.snapshots;
   let snapshots: IndicatorSnapshot[] | null = null;
+  const num = (v: unknown) => (typeof v === "number" ? v : NaN);
   if (rawSnaps !== undefined) {
-    if (!Array.isArray(rawSnaps) || rawSnaps.length === 0) throw unprocessable("INVALID_FIELD", "snapshots must be a non-empty array", '[{"at_ms": 1796...,"error_rate": 0.0004, "total": 3000}]');
+    if (!Array.isArray(rawSnaps) || rawSnaps.length === 0 || rawSnaps.length > 10_000) {
+      throw unprocessable("INVALID_FIELD", "snapshots must be a non-empty array (at most 10000)", '[{"at_ms": 1796...,"error_rate": 0.0004, "total": 3000}]', { field: "snapshots" });
+    }
     snapshots = rawSnaps.map((x, i) => {
-      const o = x as Record<string, unknown>;
-      const at = Number(o?.at_ms), er = Number(o?.error_rate), total = Number(o?.total);
+      const o = (x ?? {}) as Record<string, unknown>;
+      const at = num(o.at_ms), er = num(o.error_rate), total = num(o.total);
       if (!Number.isFinite(at) || !Number.isFinite(er) || er < 0 || er > 1 || !Number.isInteger(total) || total < 0) {
-        throw unprocessable("INVALID_FIELD", `snapshots[${i}] is invalid`, "Each needs at_ms (epoch ms), error_rate (0..1) and total (whole number)");
+        throw unprocessable("INVALID_FIELD", `snapshots[${i}] is invalid`, "Each needs at_ms (epoch ms), error_rate (0..1) and total (whole number), as JSON numbers", { field: `snapshots[${i}]` });
       }
       return { atMs: at, errorRate: er, total };
     });
   }
-  const holdMs = body?.hold_ms === undefined ? 5 * 60_000 : Number(body.hold_ms);
-  if (!Number.isFinite(holdMs) || holdMs < 0) throw unprocessable("INVALID_FIELD", "hold_ms must be a number ≥ 0", "e.g. 300000 for 5 minutes");
+  const holdMs = body?.hold_ms === undefined ? 5 * 60_000 : num(body.hold_ms);
+  if (!Number.isFinite(holdMs) || holdMs < 0 || holdMs > 24 * 3_600_000) throw unprocessable("INVALID_FIELD", "hold_ms must be a number 0..86400000", "e.g. 300000 for 5 minutes", { field: "hold_ms" });
+  let nowIn: number | undefined;
+  if (body?.now_ms !== undefined) {
+    if (!snapshots) throw unprocessable("INVALID_FIELD", "now_ms is only meaningful with snapshots", "Send snapshots with it, or omit both for a platform-measured verification", { field: "now_ms" });
+    nowIn = num(body.now_ms);
+    if (!Number.isFinite(nowIn)) throw unprocessable("INVALID_FIELD", "now_ms must be a finite number (epoch ms)", `Got ${JSON.stringify(body.now_ms)}`, { field: "now_ms" });
+  }
+  // Reported measurements are a human's (or the platform's own) statement: the agent may only ask the platform to measure.
+  if (snapshots && actor.kind !== "system") requireHuman(actor, "Reporting measured snapshots for a verification", undefined, { verified: true });
 
   const l = await loadIncident(ctx, id);
-  assertStatus(l.state, ["VERIFYING"], "record a verification");
+  await guardStatus(ctx, l, actor, ["VERIFYING"], "record a verification", "record_verification");
+  if (snapshots) {
+    // A recovery is observed after the change and before now: anything else is not evidence of this recovery.
+    const since = l.state.processing.lastExecution?.atMs;
+    const bad = snapshots.findIndex((x) => (since !== undefined && x.atMs < since) || x.atMs > l.nowMs);
+    if (bad >= 0) {
+      const at = snapshots[bad].atMs;
+      throw unprocessable(
+        "INVALID_FIELD",
+        `snapshots[${bad}].at_ms is ${since !== undefined && at < since ? "before the last execution" : "in the future"}`,
+        `Snapshots must fall between the last execution (${since !== undefined ? new Date(since).toISOString() : "n/a"}) and the incident's now (${new Date(l.nowMs).toISOString()})`,
+        { field: `snapshots[${bad}].at_ms`, lastExecutionAtMs: since ?? null, nowMs: l.nowMs },
+      );
+    }
+    if (nowIn !== undefined && (nowIn > l.nowMs || nowIn < Math.max(...snapshots.map((x) => x.atMs)))) {
+      throw unprocessable("INVALID_FIELD", "now_ms is outside the snapshots' window", `now_ms must be ≥ the last snapshot and ≤ the incident's now (${l.nowMs})`, { field: "now_ms", nowMs: l.nowMs });
+    }
+  }
   const a = l.analysis;
   const cluster = new SimulatedCluster(ctx.sql, l.row.runId);
   await cluster.seed(a.revisions);
@@ -881,7 +1113,7 @@ export async function recordVerification(ctx: IncidentCtx, id: string, body: Bod
     if (!snapshots.length) snapshots.push({ atMs: execAt, errorRate: rate, total: a.requestsPer30s });
     nowMs = execAt + holdMs;
   } else {
-    nowMs = Number(body?.now_ms ?? Math.max(...snapshots.map((s) => s.atMs)));
+    nowMs = nowIn ?? Math.max(...snapshots.map((s) => s.atMs));
   }
   const v = verifyRecovery({ snapshots, objective: a.health.edge.policy.objective, holdMs, nowMs, causeRemoved, minRequests: 10 });
 
@@ -916,21 +1148,22 @@ export async function recordVerification(ctx: IncidentCtx, id: string, body: Bod
 // ---------- closure ----------
 
 export async function closeIncident(ctx: IncidentCtx, id: string, body: Body) {
+  assertKnownFields(body, FIELDS.closure);
   const actor = parseActor(body);
-  const recoveryIn = str(body, "recovery");
+  const recoveryIn = str(body, "recovery", { max: 2000 });
   let budget: number | undefined;
   if (body?.budget_consumed !== undefined) {
-    budget = Number(body.budget_consumed);
-    if (!Number.isFinite(budget) || budget < 0) throw unprocessable("INVALID_FIELD", "budget_consumed must be a number ≥ 0", "A fraction of the error budget, e.g. 0.0164");
+    budget = typeof body.budget_consumed === "number" ? body.budget_consumed : NaN;
+    if (!Number.isFinite(budget) || budget < 0) throw unprocessable("INVALID_FIELD", "budget_consumed must be a number ≥ 0", "A fraction of the error budget, e.g. 0.0164", { field: "budget_consumed" });
   }
   const l = await loadIncident(ctx, id);
-  requireHuman(actor, "Closing an incident");
+  requireHuman(actor, "Closing an incident", undefined, { verified: true });
   const b = l.analysis.health.edge.budget;
   const v = l.state.processing.verification;
   const exec = l.state.processing.lastExecution;
   const recovery = recoveryIn ?? (v ? `${exec ? `${exec.actionId} applied (${String(exec.before ?? "?")} → ${String(exec.after ?? "?")}); ` : ""}${v.reason}` : "");
   const r = run(l.state, { kind: "close", recovery, budgetConsumedFraction: budget ?? b.consumedFraction }, actor, l.nowMs);
-  if (!r.ok) return lifecycleFail(ctx, l, r.error);
+  if (!r.ok) return lifecycleFail(ctx, l, r.error, actor);
   const resolved = r.value.find((e) => e.type === "incident_resolved");
   if (resolved) Object.assign(resolved.payload, { budget: { ...b, objective: l.analysis.health.edge.policy.objective }, verification: v ?? null });
   return summaryOf(await commit(ctx, l, r.value), r.value);

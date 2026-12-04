@@ -1,6 +1,6 @@
 import { connection, type NextRequest } from "next/server";
 import { getCtx } from "@/server/context";
-import { apiError, handle } from "@/server/http";
+import { apiError, assertCleanParams, handle } from "@/server/http";
 
 /**
  * GET /api/revisions?path=&repository=&object=&run= — configuration revisions with author, merger and message.
@@ -10,6 +10,7 @@ export async function GET(req: NextRequest) {
   await connection();
   return handle(async () => {
     const q = req.nextUrl.searchParams;
+    assertCleanParams(q, "query parameter");
     const path = q.get("path") ?? undefined;
     const repository = q.get("repository") ?? undefined;
     const object = q.get("object") ?? undefined; // e.g. DestinationRule/ledger-service

@@ -1,6 +1,8 @@
 import { connection } from "next/server";
 import { getCtx } from "@/server/context";
-import { apiError, handle, readJson } from "@/server/http";
+import { apiError, handle } from "@/server/http";
+import { parseActor, requireHuman } from "@/server/incidents/actors";
+import { respondJson } from "@/server/incidents/errors";
 import { sloView, updateSlo } from "@/server/slo";
 
 export async function GET() {
@@ -12,28 +14,21 @@ export async function GET() {
   });
 }
 
+/**
+ * PUT /api/slo { objective?, windowDays?, exclusions?, historyAssumption?, burnLadder?, actor, role?, reason? }
+ * Changing the SLO policy changes what pages people: only a named human in the directory may do it (403 for agents,
+ * system actors and unknown ids). An optional reason is stored in the config_changed history event.
+ */
 export async function PUT(req: Request) {
-  return handle(async () => {
-    const body = await readJson(req);
-    if (body instanceof Response) return body;
+  return respondJson(req, async (body) => {
     if (body === null) {
-      return apiError(400, "EMPTY_BODY", "No changes were sent", "Send at least one of: objective, windowDays, exclusions, historyAssumption, burnLadder");
+      return apiError(400, "EMPTY_BODY", "No changes were sent", "Send at least one of: objective, windowDays, exclusions, historyAssumption, burnLadder, with \"actor\"");
     }
-    // An optional "reason" (why the policy changes, e.g. "errata 11: tiers 3-4 open a ticket") is recorded with the
-    // new version as a config_change_reason history event; the policy fields themselves go through updateSlo.
-    const { reason, ...patch } = body as Record<string, unknown>;
-    if (reason !== undefined && (typeof reason !== "string" || !reason.trim() || reason.length > 500)) {
-      return apiError(422, "VALIDATION_FAILED", "The SLO configuration was not changed", "reason: must be a non-empty string of at most 500 characters", {
-        problems: [{ field: "reason", problem: "must be a non-empty string of at most 500 characters" }],
-      });
-    }
+    const { reason, role: _role, actor_kind: _kind, ...patch } = body;
+    const actor = parseActor(body);
+    requireHuman(actor, "Changing the SLO policy", undefined, { verified: true });
     const ctx = await getCtx();
-    const result = await updateSlo(ctx, patch);
-    if (result.ok && typeof reason === "string") {
-      const actor = typeof patch.actor === "string" && patch.actor.trim() ? patch.actor.trim() : "sre-demo";
-      await ctx.audit.append({ entityId: "platform-config", eventType: "config_change_reason", actor, payload: { version: result.view.version, reason: reason.trim() } });
-      return Response.json({ ...result.view, reason: reason.trim() });
-    }
+    const result = await updateSlo(ctx, { ...patch, actor: actor.id }, { reason });
     if (!result.ok) {
       return apiError(
         422,
@@ -43,6 +38,6 @@ export async function PUT(req: Request) {
         { problems: result.problems },
       );
     }
-    return Response.json(result.view);
+    return Response.json(typeof reason === "string" ? { ...result.view, reason: reason.trim() } : result.view);
   });
 }

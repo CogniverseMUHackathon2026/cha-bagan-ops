@@ -1,5 +1,5 @@
 import { getCtx } from "@/server/context";
-import { apiError, handle, readJson } from "@/server/http";
+import { apiError, assertCleanParams, handle, readJson } from "@/server/http";
 import { getIncidentCtx } from "@/server/incidents/context";
 import { ensureIncidentForRun } from "@/server/incidents/service";
 import { playScenario } from "@/server/scenarios";
@@ -7,11 +7,18 @@ import { playScenario } from "@/server/scenarios";
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   return handle(async () => {
     const { id } = await params;
+    assertCleanParams({ id });
     const body = await readJson(req);
     if (body instanceof Response) return body;
+    if (body?.actor !== undefined && (typeof body.actor !== "string" || !body.actor.trim() || body.actor.length > 200)) {
+      return apiError(422, "INVALID_FIELD", "actor must be a non-empty string", `Got ${JSON.stringify(body.actor)}`, { field: "actor" });
+    }
     const actor = typeof body?.actor === "string" && body.actor.trim() ? body.actor.trim() : "sre-demo";
 
     const result = await playScenario(await getCtx(), id, actor);
+    if (!result.ok && result.notReplayable) {
+      return apiError(422, "NOT_REPLAYABLE", `Scenario "${result.notReplayable.id}" exists but cannot be replayed`, result.notReplayable.reason, { scenarioId: result.notReplayable.id });
+    }
     if (!result.ok) {
       return apiError(
         404,

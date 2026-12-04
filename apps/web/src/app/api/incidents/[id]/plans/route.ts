@@ -1,8 +1,8 @@
 import { connection } from "next/server";
-import { readJson } from "@/server/http";
+import { assertCleanParams } from "@/server/http";
 import { createPlan } from "@/server/incidents/commands";
 import { getIncidentCtx } from "@/server/incidents/context";
-import { respond } from "@/server/incidents/errors";
+import { respond, respondJson } from "@/server/incidents/errors";
 import { gateView, loadIncident } from "@/server/incidents/service";
 
 /** GET /api/incidents/{id}/plans — every plan version, the current one with its per-action safety-gate trace. */
@@ -10,6 +10,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   await connection();
   return respond(async () => {
     const { id } = await params;
+    assertCleanParams({ id });
     const l = await loadIncident(await getIncidentCtx(), id);
     return Response.json({
       incidentId: id,
@@ -21,12 +22,15 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   });
 }
 
-/** POST /api/incidents/{id}/plans { actor?, edits?: [{action_id, args}], reason? } — a ladder plan (edits recorded as corrections). */
+/**
+ * POST /api/incidents/{id}/plans { actor?, edits?: [{action_id, args}], reason? } — a ladder plan. Edits (humans in
+ * the directory only) may change only the action's editable arguments (e.g. roll_back "to"), each validated against
+ * the target field's range; every edit is recorded as a correction.
+ */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  return respond(async () => {
-    const { id } = await params;
-    const body = await readJson(req);
-    if (body instanceof Response) return body;
+  const { id } = await params;
+  return respondJson(req, async (body) => {
+    assertCleanParams({ id });
     return Response.json(await createPlan(await getIncidentCtx(), id, body), { status: 201 });
   });
 }
