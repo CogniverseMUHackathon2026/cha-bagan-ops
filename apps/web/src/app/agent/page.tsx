@@ -125,7 +125,12 @@ async function AgentBody({ searchParams }: { searchParams: SP }) {
           </div>
         </div>
         <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 px-5 py-4">
-          <Usage label="Steps" value={int(u.steps)} />
+          <Usage
+            label="Steps"
+            value={int(u.steps)}
+            suffix={reflections > 0 ? `+ ${reflections} reflection${reflections === 1 ? "" : "s"}` : undefined}
+            title={reflections > 0 ? `${u.steps} budgeted steps plus ${reflections} reflections (reflections are not budgeted)` : undefined}
+          />
           <Usage label="Tool calls" value={int(u.toolCalls)} />
           <Usage label="Model calls" value={int(u.reasoningCalls)} />
           <Usage label="Tokens" value={int(u.tokens)} />
@@ -158,11 +163,14 @@ async function AgentBody({ searchParams }: { searchParams: SP }) {
   );
 }
 
-function Usage({ label, value }: { label: string; value: string }) {
+function Usage({ label, value, suffix, title }: { label: string; value: string; suffix?: string; title?: string }) {
   return (
-    <div>
+    <div title={title}>
       <div className="label">{label}</div>
-      <div className="num mt-0.5 text-[17px] font-semibold leading-none tracking-[-0.02em] text-ink">{value}</div>
+      <div className="num mt-0.5 whitespace-nowrap text-[17px] font-semibold leading-none tracking-[-0.02em] text-ink">
+        {value}
+        {suffix && <span className="ml-1 text-[11.5px] font-medium tracking-normal text-ink-3">{suffix}</span>}
+      </div>
     </div>
   );
 }

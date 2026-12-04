@@ -39,6 +39,7 @@ const WORKSPACE = [
   { href: "/changes", label: "Changes", icon: GitCommitHorizontal, hint: "R2" },
   { href: "/topology", label: "Topology", icon: Network, hint: "R3" },
   { href: "/agent", label: "Agent", icon: ShieldCheck, hint: "R15" },
+  { href: "/reliability", label: "Reliability", icon: Activity, hint: "R8" },
   { href: "/audit", label: "Audit log", icon: History, hint: "R6" },
 ];
 

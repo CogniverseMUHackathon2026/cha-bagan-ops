@@ -35,8 +35,9 @@ const ROLE: Record<Role, { label: string; cls: string; text: string }> = {
 };
 
 function tone(n: TopoNode) {
-  if (!n.health) return "none" as const;
-  const e = n.health.errorRate;
+  const rate = n.health?.errorRate ?? n.callerSide?.errorRate;
+  if (rate === undefined) return "none" as const;
+  const e = rate;
   if (e >= 0.01) return "crit" as const;
   if (e >= 0.001) return "warn" as const;
   return "ok" as const;
@@ -176,7 +177,7 @@ export function TopologyMap({ v }: { v: TopologyView }) {
                 key={n.id}
                 onClick={() => setSel(n.id)}
                 aria-pressed={on}
-                aria-label={`${n.id}, owned by ${n.owner}${n.health ? `, ${pctSmart(n.health.errorRate)} failing` : ", no traffic recorded"}${n.role ? `, ${n.role}` : ""}`}
+                aria-label={`${n.id}, owned by ${n.owner}${n.health ? `, ${pctSmart(n.health.errorRate)} failing` : n.callerSide ? `, on the failing path, ${pctSmart(n.callerSide.errorRate)} of calls failing as seen at the caller ${n.callerSide.caller}` : ", no traffic recorded"}${n.role ? `, ${n.role}` : ""}`}
                 className={`rise absolute z-[3] flex items-center gap-2 rounded-xl bg-surface px-2.5 text-left transition-shadow focus-visible:!rounded-xl ${
                   on ? "shadow-[0_0_0_2px_var(--accent),var(--shadow-pop)]" : "shadow-card hover:shadow-pop"
                 } ${n.excludedReason ? "opacity-70" : ""}`}
@@ -194,6 +195,11 @@ export function TopologyMap({ v }: { v: TopologyView }) {
                       <span className={`num flex-none font-semibold ${t === "crit" ? "text-crit-ink" : t === "warn" ? "text-warn-ink" : "text-accent-ink"}`}>
                         {pctSmart(n.health.errorRate)}
                       </span>
+                    ) : n.callerSide ? (
+                      <span className="flex-none" title={`No requests recorded at ${n.id}; ${int(n.callerSide.failed)} of ${int(n.callerSide.attempts)} calls failed at ${n.callerSide.caller}'s sidecar`}>
+                        <span className="num font-semibold text-crit-ink">{pctSmart(n.callerSide.errorRate)}</span>
+                        <span className="text-ink-4"> at caller</span>
+                      </span>
                     ) : (
                       <span className="flex-none text-ink-4">no traffic</span>
                     )}
@@ -201,6 +207,11 @@ export function TopologyMap({ v }: { v: TopologyView }) {
                 </span>
                 {n.role && (
                   <span className={`absolute -top-2 right-2 rounded-full px-1.5 text-[10px] font-semibold leading-[16px] ${ROLE[n.role].cls}`}>{ROLE[n.role].label}</span>
+                )}
+                {n.callerSide && (
+                  <span className="absolute left-1/2 top-full mt-2 -translate-x-1/2 whitespace-nowrap rounded-full bg-crit-soft px-2 py-[2px] text-[10.5px] font-semibold text-crit-ink">
+                    failing path · traffic seen at caller
+                  </span>
                 )}
                 {n.excludedReason && (
                   <span className="absolute -top-2 right-2 rounded-full bg-surface-3 px-1.5 text-[10px] font-semibold leading-[16px] text-ink-2 shadow-[0_0_0_1px_var(--line-strong)]">excluded</span>
@@ -263,7 +274,8 @@ function Ring({ n, size = 34 }: { n: TopoNode; size?: number }) {
   const r = size / 2 - 2.5;
   const c = 2 * Math.PI * r;
   const t = tone(n);
-  if (!n.health) {
+  const rate = n.health?.errorRate ?? n.callerSide?.errorRate;
+  if (rate === undefined) {
     return (
       <svg width={size} height={size} className="flex-none" aria-hidden="true">
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--ink-4)" strokeWidth="2.5" strokeDasharray="3 3" />
@@ -271,7 +283,7 @@ function Ring({ n, size = 34 }: { n: TopoNode; size?: number }) {
       </svg>
     );
   }
-  const err = n.health.errorRate;
+  const err = rate;
   const errLen = err > 0 ? Math.max(c * 0.04, c * err) : 0;
   return (
     <svg width={size} height={size} className="flex-none -rotate-90" aria-hidden="true">
@@ -335,12 +347,24 @@ function Inspector({
               <Num label="Failed" value={int(n.health.bad)} />
               <Num label="Error rate" value={pctSmart(n.health.errorRate)} tone={t} />
             </>
+          ) : n.callerSide ? (
+            <>
+              <Num label={`Calls from ${n.callerSide.caller.replace(/-service$/, "")}`} value={int(n.callerSide.attempts)} />
+              <Num label="Failed" value={int(n.callerSide.failed)} />
+              <Num label="Error rate" value={pctSmart(n.callerSide.errorRate)} tone={t} />
+            </>
           ) : (
             <div className="col-span-3 px-3 py-3 text-[12px] leading-snug text-ink-3">
               No requests were recorded at this hop in replay {scenarioId}. Its state is read from metrics and pod status instead.
             </div>
           )}
         </div>
+        {!n.health && n.callerSide && (
+          <div className="mt-1.5 text-[11px] leading-snug text-ink-4">
+            Failing path, traffic seen at the caller: no requests are recorded at {n.id}&apos;s own sidecar because {n.callerSide.caller}&apos;s sidecar failed the calls
+            {n.callerSide.flags.length ? ` (${n.callerSide.flags.join(" ")})` : ""} before they arrived. Counts are caller-side attempts.
+          </div>
+        )}
         {n.health && <div className="mt-1.5 text-[11px] text-ink-4">{n.health.scope === "user-visible" ? "User-visible requests, exclusions applied." : "Internal attempts, not charged to the budget."}</div>}
 
         {(n.role || n.excludedReason) && (

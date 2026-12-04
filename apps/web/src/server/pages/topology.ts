@@ -2,7 +2,7 @@
 // per-service health and the blast radius roles (symptom / constrained / cause / subset).
 
 import { getCtx } from "../context";
-import { runView } from "./data";
+import { requestsOf, runView } from "./data";
 
 export type Role = "symptom" | "constrained" | "cause" | "subset";
 
@@ -18,6 +18,11 @@ export interface TopoNode {
   role: Role | null;
   roleReason: string | null;
   excludedReason: string | null;
+  /**
+   * On the failing path but no requests recorded at this hop: the calls failed at the caller's sidecar before
+   * reaching it, so its traffic is only visible from the caller side (e.g. UO pool overflow at payments-api).
+   */
+  callerSide: { caller: string; attempts: number; failed: number; errorRate: number; flags: string[] } | null;
 }
 
 export interface LookAlike {
@@ -86,6 +91,7 @@ export async function loadTopology(scenarioId: string): Promise<TopologyView | n
     role: (roles.get(s.id)?.role as Role | undefined) ?? null,
     roleReason: roles.get(s.id)?.reason ?? null,
     excludedReason: excluded.get(s.id) ?? null,
+    callerSide: null,
   }));
 
   const edges = Object.entries(deps).flatMap(([from, tos]) => tos.map((to) => ({ from, to })));
@@ -95,6 +101,16 @@ export async function loadTopology(scenarioId: string): Promise<TopologyView | n
     m?.caller && m.upstream && edges.some((e) => e.from === m.caller && e.to === m.upstream)
       ? { from: m.caller, to: m.upstream, label: `${m.flags.length ? `${m.flags.join(" ")} · ` : ""}${m.mode.replace(/_/g, " ")}` }
       : null;
+  // The upstream on the failing path often has no rows of its own (the caller's sidecar rejected the calls):
+  // show it as on the failing path with the caller-side counts, never as "no traffic".
+  const upstreamNode = failing ? nodes.find((n) => n.id === failing.to && !n.health) : undefined;
+  if (upstreamNode && m?.caller) {
+    const rows = await requestsOf(v.run.id);
+    let attempts = 0;
+    for (const r of rows) if (r.service === m.caller) attempts++;
+    const failed = m.attempts;
+    if (attempts > 0) upstreamNode.callerSide = { caller: m.caller, attempts, failed, errorRate: failed / attempts, flags: m.flags };
+  }
   const symptom = nodes.find((n) => n.role === "symptom" || n.role === "subset")?.id ?? m?.caller ?? null;
   const symptomPath = symptom ? (edges.find((e) => e.to === symptom && e.from === "gateway-edge") ?? null) : null;
 
