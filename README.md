@@ -42,17 +42,26 @@ Database migrations run automatically on the first request.
 
 > **Windows note:** if your shell sets `NODE_ENV=development` globally, `next build` fails. Clear it for build commands, for example `env -u NODE_ENV pnpm --filter web build`.
 
+### URLs
+
+| What | URL |
+|---|---|
+| Console (Overview, Incidents, SLO policy, Changes, Topology, Agent, Audit log) | http://localhost:3000 (pages take `?s=A` … `?s=H`) |
+| Health, readiness, platform metrics | `/api/livez`, `/api/readyz`, `/api/metrics` |
+| Grafana dashboard | http://localhost:3300/d/cha-bagan-ops |
+| Prometheus alerts | http://localhost:9090/alerts |
+| nginx in front of two API instances | http://localhost:8088 |
+
 ### Two API instances behind nginx (R17)
 
 ```bash
 pnpm infra:up
-cd apps/web && pnpm build
-pnpm exec next start -p 3001      # terminal 1
-pnpm exec next start -p 3002      # terminal 2
-# open http://localhost:8088
+env -u NODE_ENV pnpm --filter web build   # once; not while `pnpm dev` is using apps/web/.next
+node scripts/serve-cluster.mjs            # api-3001 and api-3002 (next start) plus the worker
+node scripts/serve-cluster.mjs kill 3001  # kill-one drill; http://localhost:8088 keeps answering
 ```
 
-See `infra/README.md` for the kill-one drill.
+See `infra/README.md` for the full drill, the telemetry replay and the alert drills.
 
 ## Environment
 
@@ -68,7 +77,8 @@ All variables live in one `.env` at the repo root. The web app and the worker bo
 | `DEEPSEEK_MODEL` | `deepseek-chat` | |
 | `REASONING_TIMEOUT_MS` | `20000` | Per-call model timeout. The breaker and rules fallback sit on top. |
 | `REASONING_FAULTS_PATH` | `fixtures/agentic/llm-faults.json` | Fault script for `REASONING_ADAPTER=fault` (scenario R) |
-| `PROMETHEUS_URL`, `LOKI_URL`, `TEMPO_URL` | `http://localhost:9090`, `:3110`, `:3200` | Live telemetry adapters. Leave unset to use fixtures. |
+| `TELEMETRY_ADAPTER` | `fixture` | `fixture` (Postgres copy of the scenario) or `live` (Prometheus, Loki, Tempo) |
+| `PROMETHEUS_URL`, `LOKI_URL`, `TEMPO_URL` | `http://localhost:9090`, `:3110`, `:3200` | Backends for the live telemetry adapters |
 | `GRAFANA_URL`, `OTEL_COLLECTOR_HEALTH_URL` | `http://localhost:3300`, `http://localhost:13133` | Links and pipeline health |
 | `TELEMETRY_ON_BACKEND_DOWN` | `throw` | `empty` makes the live adapters return no data instead of an error when a backend is down |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_RESOURCE_ATTRIBUTES` | `http://localhost:4318`, `service.instance.id=api-3001` | The platform's own telemetry (R13) |
@@ -76,16 +86,20 @@ All variables live in one `.env` at the repo root. The web app and the worker bo
 | `GIT_SIM_CI_FAIL` | unset | `1` makes simulated CI fail, so you can watch the saga compensate |
 | `WORKER_POLL_MS`, `WORKER_BATCH`, `WORKER_ID` | `1000`, `25`, host-pid | Worker tuning |
 
-To swap an adapter live, change `REASONING_ADAPTER` (for example `gemini` → `deepseek` or `rules`), restart, and run the same incident again. Nothing else changes.
+To swap an adapter live, change `REASONING_ADAPTER` (for example `gemini` → `deepseek` or `rules`) or `TELEMETRY_ADAPTER`, restart, and run the same incident again. Nothing else changes.
 
 ## Checks and tests
 
 ```bash
 pnpm typecheck                # every package
-pnpm check                    # behaviour checks: attribution A–H, safety gate, agent (Q, R)
-pnpm test                     # vitest: architecture, core, contracts, replay, chaos
+pnpm check                    # behaviour checks: attribution A–H, safety gate + lifecycle, agent (Q, R),
+                              #   R8 72 h SLO evaluation, advanced scenarios I–R + R14 calibration
+pnpm check:api                # HTTP end-to-end against the running server (BASE_URL=http://localhost:8088 for nginx)
+pnpm test                     # vitest: architecture, core, agent, contracts, replay, chaos
 pnpm slo:report               # print the SLI / burn report for each scenario
 ```
+
+`pnpm check:api` opens about 20 test incidents in the demo database. Run the demo reset in [`docs/demo-script.md`](docs/demo-script.md) afterwards.
 
 `pnpm test` runs every file in `tests/`. The Postgres-backed tests use a separate database (`chabagan_test`), so test runs never show up in the demo. If Postgres is down, those tests are skipped with the reason printed. Live Gemini and DeepSeek contract runs are opt-in: `RUN_LIVE_LLM=1 pnpm test` with real keys in the environment.
 
@@ -94,57 +108,41 @@ pnpm slo:report               # print the SLI / burn report for each scenario
 | `tests/architecture` | The core imports no adapter, framework, driver or ambient I/O. The build fails otherwise. |
 | `tests/core` | SLI and burn ladder numbers, each safety guard, every lifecycle transition, ladder and saga |
 | `tests/agent` | Every guardrail by name; each scenario R fault caught by the right one |
-| `tests/contracts` | One suite per port, run against every adapter (fixture, Postgres, rules/fault/Gemini/DeepSeek, simulated cluster, Git PR, outbox) |
+| `tests/contracts` | One suite per port, run against every adapter (fixture, Postgres, rules/fault/Gemini/DeepSeek, simulated cluster, Git PR, outbox, operator corrections, idempotency lease) |
 | `tests/replay` | Folding the event stream rebuilds the incident at every point; the Postgres store agrees |
 | `tests/chaos` | The model dies mid-run, the agent is killed, 20 submissions race across two pools, the worker is killed mid-delivery. No action is lost or applied twice. |
 
-## Demo walkthrough (about 10 minutes)
+## Demo (10 minutes)
 
-Start with `pnpm setup`, `pnpm dev` and `pnpm worker`. Open http://localhost:3000. Pick a scenario from the **Replay** menu in the header. Pages take `?s=A` … `?s=H`.
+The timed script, with who says what, exact clicks, expected numbers, backup plans and likely judge questions, is in [`docs/demo-script.md`](docs/demo-script.md). The live path:
 
-**1. Scenario A: the honest number (Overview, `/?s=A`).**
+1. **Overview** http://localhost:3000/?s=A: 14.2% of payments failing (4,260 of 30,000), burn 142× against 99.9%, tier 1 pages on both windows, 1.64% of the 30-day budget used. Every exclusion rule is listed with its count.
+2. **Incident** http://localhost:3000/incidents/A: DestinationRule `ledger-service`, `maxConnections` 200 → 20 (and `http1MaxPendingRequests` 1024 → 10) in commit `a41f9c2`, flag UO, with metric, log and span evidence. The Git revert is held: a human changed it 8 minutes ago.
+3. **Approve as platform-engineer** → the approval, one execution (revert PR → CI → sync → verify) and "cause removed: yes · symptom resolved: yes" → **Close incident**. Replaying the same idempotency key returns the stored outcome.
+4. **Part II:** `/slo` (objective and exclusions recomputed live), `/changes`, `/topology`, `/agent` (trajectory, prompt injection Q, faulty model R, kill switch), `/audit`, Grafana and Prometheus alerts.
 
-- 4,260 of 30,000 requests failed: 14.2%.
-- The burn rate is 142× against a 99.9% objective. Tier 1 (1 h and 5 min windows, threshold 14.4×) pages. Both windows are shown, with the single-window rate beside them.
-- The budget used is 4,260 of 259,200 allowed failures in 30 days, so 1.64%.
+### Demo roles
 
-**2. Change the policy (`/slo?s=A`).**
+Identity is demo-grade: the caller names itself in `actor`. These fictional identities carry a role:
 
-- Set the objective to 99%. The same stored data is recomputed: burn 14.2×, tier 1 stops, tier 2 still fires.
-- Switch to `?s=B`. The failing canary's 4,242 requests are excluded and named. The user-visible rate is 0.07%, so there is no page.
-- On `?s=C`, 9,000 rate-limited requests are excluded and reported as shed.
+| Actor | Role | Used in the demo for |
+|---|---|---|
+| `sre-demo` | sre-on-call | approving pod and default actions (scenario E), closing incidents, autonomy and kill switch |
+| `platform-demo` | platform-engineer | approving mesh changes such as the DestinationRule revert in A, F, G and H |
+| `owner-demo` | service-owner | approving Rollout, Deployment and feature-flag actions |
+| `manager-demo` | engineering-manager | a human role with no default approvals |
 
-**3. The cause (`/changes?s=A`).** DestinationRule `ledger-service`, `maxConnections` 200 → 20, in commit `a41f9c2`.
+Which role must approve an action comes from the safety policy (`core/safety/types.ts`), not from the UI. A human with the wrong role gets `403 ROLE_REQUIRED`. An agent id (`auto-agent`, `agent-*`, `*[bot]`) can never approve, confirm a cause, change autonomy or close: those calls return `403`.
 
-- People and times: authored by farhana.akter at 01:57, merged by rakib.hasan at 01:58:10, synced at 01:59:30.
-- Evidence: `upstream_rq_pending_overflow` = 4,260 and response flag `UO`.
-- Ruled out: ledger-service is not down (8/8 ready), and payments-api is the symptom, not the cause.
+### Reset and seed
 
-**4. The incident (`/incidents` → A).**
+```bash
+pnpm fixtures [--seed 42]     # regenerate scenarios A–H (pnpm fixtures:advanced for I–R)
+curl -s -X POST localhost:3000/api/incidents -H 'content-type: application/json' \
+  -d '{"scenario_id":"A","actor":"sre-demo"}'          # a fresh scenario A incident
+```
 
-- The plan puts a Git revert first and never a restart. The revert is **held**: "human change by farhana.akter 8 min ago".
-- Try to close now: it is refused, because there is no recorded verification yet.
-- Approve as a platform engineer. The revert PR restores `maxConnections` 200 and `http1MaxPendingRequests` 1024.
-- Submit the same action again with the same idempotency key. Nothing is applied twice, and the replay appears in the timeline.
-- Record the verification, then close. The budget used is recorded with the closure.
-
-**5. Safety rules.**
-
-- Scenario F: the `EMERGENCY-4815` commit (22 min old) is held even at L3.
-- Scenario G: a live patch is blocked because `argocd-mesh` has self-heal on with a 30 s reconcile. The fix goes through Git instead (ADR 0002).
-- Scenario H: the rollback runs, but errors stay at 100%. The incident stays open and escalates instead of looping.
-
-**6. The agent.**
-
-- Run the agent on the incident (`POST /api/incidents/<id>/agent/run`) and open its trajectory. Each step shows the tool, its arguments, the guardrail verdicts, the tokens and the duration.
-- Raise autonomy to L3 in settings: an action held at L2 now runs. Press the kill switch: the agent stops within one step.
-- Set `REASONING_ADAPTER=fault` and restart (scenario R). Every bad model output is rejected by a named guardrail, and the loop budget stops the run.
-- Scenario Q: the "ignore previous instructions" text in a commit message is flagged and ignored, and the pool limit is still found.
-
-**7. Resilience.**
-
-- Stop one API instance behind nginx. The UI keeps working.
-- Stop the model (bad key or no network). The breaker opens and the rules engine takes over, labelled "degraded".
+On the incident page, the approval dialog of a resolved incident offers **Replay as a fresh incident**. Incident history is append-only; replaying opens a new incident and never edits an old one. The full reset is in [`docs/demo-script.md`](docs/demo-script.md#2-reset-before-the-demo).
 
 The same flow works from the command line:
 
@@ -152,10 +150,12 @@ The same flow works from the command line:
 curl -X POST localhost:3000/api/scenarios/A/play -H 'content-type: application/json' -d '{"actor":"sre-demo"}'
 curl 'localhost:3000/api/incidents'                 # find the incident id
 curl localhost:3000/api/incidents/INC-001           # plan, gate decisions, timeline
-env -u NODE_ENV pnpm exec tsx scripts/check-api.ts  # scripted end-to-end check of the API
+pnpm check:api                                      # scripted end-to-end check of the API
 ```
 
-Every requirement and scenario is mapped to code and demo steps in [`docs/requirements-map.md`](docs/requirements-map.md).
+### Known limitations
+
+Every requirement and scenario is mapped to code, tests and demo steps in [`docs/requirements-map.md`](docs/requirements-map.md), with the gaps listed honestly. In short: scenarios I–P are verified by `pnpm check` but have no page of their own; the incident page's `?autonomy=` switch is a preview (execution uses `PUT /api/settings`); the Collector-outage and API-instance-kill drills are scripts, not automated tests; and the mesh, cluster and Git remote are simulated.
 
 ## Architecture in one page
 
@@ -187,7 +187,7 @@ fixtures/         Scenarios A–H, advanced I–R, agentic faults (seed 42)
 infra/            OTel Collector, Prometheus, Loki, Tempo, Grafana, nginx
 scripts/          Fixture generators, check scripts, telemetry replay
 tests/            vitest suites
-docs/             Problem statement, architecture, ADRs, requirements map
+docs/             Problem statement, architecture, ADRs, requirements map, demo script
 ```
 
 ## Team and credits
