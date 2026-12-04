@@ -5,9 +5,9 @@ import { TerraceBand } from "@/components/brand";
 import { ErrorRateChart, LiveBudget, Sparkline, type Marker } from "@/components/charts";
 import { BurnLadder, ExclusionWaterfall, Stat } from "@/components/overview";
 import { burn, dateLong, hhmm, hhmmss, int, minutes, pct, pctSmart, who } from "@/lib/format";
-import { getCtx } from "@/server/context";
+import { runView } from "@/server/pages/data";
 import { liveIncidentFor, statusOf, type LiveIncident } from "@/server/pages/incidents";
-import { buildRunView, type RunView } from "@/server/view";
+import type { RunView } from "@/server/view";
 
 export default function OverviewPage({ searchParams }: { searchParams: Promise<{ s?: string }> }) {
   return (
@@ -22,7 +22,7 @@ async function Overview({ searchParams }: { searchParams: Promise<{ s?: string }
   let view: RunView | null = null;
   let failure: string | null = null;
   try {
-    view = await buildRunView(await getCtx(), s);
+    view = await runView(s);
   } catch (err) {
     failure = err instanceof Error ? err.message : String(err);
   }
