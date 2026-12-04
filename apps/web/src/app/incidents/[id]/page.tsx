@@ -270,7 +270,15 @@ function IncidentBody({ v, live }: { v: RunView; live: Live }) {
                 <Mini
                   k="Would a restart help?"
                   v={mech.restartHelps ? "Possibly" : "No"}
-                  sub={mech.configuredLimit ? "a limit we configured, not a crash" : "the upstream is genuinely failing"}
+                  sub={
+                    mech.configuredLimit
+                      ? "a limit we configured, not a crash"
+                      : mech.segment === "pod" && mech.pod
+                        ? "it is already restarting in a loop; the crash cause stays"
+                        : mech.mode === "upstream_error"
+                          ? "the upstream is genuinely failing"
+                          : "the cause is not inside this service"
+                  }
                   tone={mech.restartHelps ? undefined : "crit"}
                 />
               </div>

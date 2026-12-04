@@ -66,7 +66,7 @@ function OverviewBody({ v, live }: { v: RunView; live: LiveIncident }) {
       {/* ------------------------------------------------ hero */}
       <section className="relative overflow-hidden border-b border-line">
         <div className="guides" />
-        <TerraceBand id="hero" className="absolute -bottom-[2px] left-0 h-[300px] w-full" />
+        <TerraceBand id="hero" className="absolute -bottom-[2px] left-0 h-[300px] w-full [mask-image:linear-gradient(to_right,transparent,black_18%)]" />
         <div className="relative mx-auto grid max-w-[1120px] grid-cols-12 gap-8 px-8 pb-[150px] pt-11">
           <div className="rise col-span-7">
             <div className="eyebrow flex items-center gap-2">
