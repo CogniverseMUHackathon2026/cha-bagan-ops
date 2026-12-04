@@ -1,0 +1,776 @@
+// Incident commands (the IncidentCommand driving port). Each one follows the Section 12 validation order:
+// field presence/type → identifier resolution → idempotency → authorisation and approval → state preconditions.
+// State changes only through the core's dispatch(); every refusal that matters is recorded as an event.
+
+import {
+  actionDigest,
+  allowedCommands,
+  digestOf,
+  executeOnce,
+  fold,
+  makeEvent,
+  nextAttempt,
+  verifyRecovery,
+  type Actor,
+  type AttributionRef,
+  type ExecutionOutcome,
+  type IncidentEvent,
+  type IncidentState,
+  type LifecycleCommand,
+  type LifecycleError,
+  type ProposedAction,
+  type RemediationAction,
+  type RemediationAttempt,
+  type RemediationCommand,
+  type RemediationPlan,
+  type IndicatorSnapshot,
+} from "@ops/core";
+import { ConcurrencyError, PgIdempotencyStore, type AppendOptions, type IncidentRow } from "@ops/adapters/src/db/incidentStore";
+import { SimulatedCluster, SimulatedClusterRemediation } from "@ops/adapters/src/remediation/simulatedCluster";
+import { GitPullRequestRemediation, GitPullRequestStore } from "@ops/adapters/src/remediation/gitPullRequest";
+import { parseActor, requireHuman, holdersOf } from "./actors";
+import type { IncidentCtx } from "./context";
+import { HttpError, badRequest, conflict, notFound, unprocessable } from "./errors";
+import {
+  PLATFORM,
+  approvalGrantFor,
+  approverRoleFor,
+  assertStatus,
+  buildPlan,
+  eventCtx,
+  gateFor,
+  listItem,
+  loadIncident,
+  recommendedAction,
+  run,
+  targetRevisionFor,
+  type Loaded,
+} from "./service";
+
+type Body = Record<string, unknown> | null;
+
+// ---------- small helpers ----------
+
+function str(body: Body, field: string, opts: { required?: boolean; max?: number } = {}): string | undefined {
+  const v = body?.[field];
+  if (v === undefined || v === null || v === "") {
+    if (opts.required) throw unprocessable("FIELD_REQUIRED", `${field} is required`, `Send "${field}" as a non-empty string`);
+    return undefined;
+  }
+  if (typeof v !== "string" || !v.trim()) throw unprocessable("INVALID_FIELD", `${field} must be a non-empty string`, `Got ${JSON.stringify(v)}`);
+  if (opts.max && v.length > opts.max) throw unprocessable("INVALID_FIELD", `${field} is too long`, `At most ${opts.max} characters`);
+  return v.trim();
+}
+
+function strList(body: Body, field: string): string[] | undefined {
+  const v = body?.[field];
+  if (v === undefined || v === null) return undefined;
+  if (!Array.isArray(v) || v.some((x) => typeof x !== "string" || !x.trim())) {
+    throw unprocessable("INVALID_FIELD", `${field} must be an array of non-empty strings`, `Got ${JSON.stringify(v)}`);
+  }
+  return v.map((x: string) => x.trim());
+}
+
+function oneOf<T extends string>(body: Body, field: string, values: readonly T[], fallback?: T): T {
+  const v = body?.[field] ?? fallback;
+  if (v === undefined) throw unprocessable("FIELD_REQUIRED", `${field} is required`, `Use one of: ${values.join(", ")}`);
+  if (typeof v !== "string" || !(values as readonly string[]).includes(v)) {
+    throw unprocessable("INVALID_FIELD", `${field} "${String(v)}" is not valid`, `Use one of: ${values.join(", ")}`);
+  }
+  return v as T;
+}
+
+const LIFECYCLE_HTTP: Record<LifecycleError["code"], number> = {
+  INVALID_TRANSITION: 409,
+  VERIFICATION_REQUIRED: 409,
+  ACTION_MISMATCH: 409,
+  HUMAN_REQUIRED: 403,
+  REASON_REQUIRED: 422,
+  EVIDENCE_REQUIRED: 422,
+};
+
+/** Records the refusal events the core asked for, then throws the matching HTTP error. */
+async function lifecycleFail(ctx: IncidentCtx, l: Loaded, err: LifecycleError): Promise<never> {
+  if (err.recorded.length) await ctx.incidents.append(l.row.id, err.recorded);
+  const detail =
+    err.code === "INVALID_TRANSITION"
+      ? `Current status is ${err.currentStatus}; allowed now: ${allowedCommands(err.currentStatus).join(", ") || "none"}. The incident was left unchanged.`
+      : err.code === "VERIFICATION_REQUIRED"
+        ? `Record a verification first (POST /api/incidents/${l.row.id}/verification). The incident stays ${err.currentStatus}; the refusal was recorded.`
+        : `The incident stays ${err.currentStatus}`;
+  throw new HttpError(LIFECYCLE_HTTP[err.code], err.code, err.message, detail, { currentStatus: err.currentStatus, command: err.command });
+}
+
+/** Dispatch a chain of commands; on a lifecycle error, record its refusal and throw the HTTP error. */
+async function dispatchAll(ctx: IncidentCtx, l: Loaded, steps: [LifecycleCommand, Actor][]): Promise<{ events: IncidentEvent[]; state: IncidentState }> {
+  const events: IncidentEvent[] = [];
+  let s = l.state;
+  for (const [cmd, actor] of steps) {
+    const r = run(s, cmd, actor, l.nowMs);
+    if (!r.ok) return lifecycleFail(ctx, l, r.error);
+    events.push(...r.value);
+    s = fold(s.id, [...s.events, ...r.value]);
+  }
+  return { events, state: s };
+}
+
+async function commit(ctx: IncidentCtx, l: Loaded, events: IncidentEvent[], opts: Omit<AppendOptions, "expectedVersion"> = {}): Promise<IncidentRow> {
+  return ctx.incidents.append(l.row.id, events, { ...opts, expectedVersion: l.row.version });
+}
+
+const summaryOf = (row: IncidentRow, events: IncidentEvent[]) => ({ incident: listItem(row), recorded: events.map((e) => ({ id: e.id, type: e.type })) });
+
+/** Remediation attempts so far (for loop detection): which plan was in force when recovery failed. */
+function attemptHistory(events: IncidentEvent[]): RemediationAttempt[] {
+  const out: RemediationAttempt[] = [];
+  let digest = "";
+  for (const e of events) {
+    const p = e.payload as Record<string, unknown>;
+    if (e.type === "plan_proposed" && typeof p.digest === "string") digest = p.digest;
+    if (e.type === "verification_failed" && p.causeRemoved === undefined) out.push({ planDigest: digest, outcome: "not_recovered" });
+    if (e.type === "action_refused" && p.status === "failed") out.push({ planDigest: digest, outcome: "failed" });
+  }
+  return out;
+}
+
+function findAction(l: Loaded, actionId: string, planId?: string): { plan: RemediationPlan; action: ProposedAction } {
+  const plans = planId ? l.plans.filter((p) => p.id === planId) : [...(l.plan ? [l.plan] : []), ...l.plans];
+  if (planId && plans.length === 0) {
+    throw notFound("PLAN_NOT_FOUND", `Plan "${planId}" was not found on ${l.row.id}`, `Plans on this incident: ${l.plans.map((p) => p.id).join(", ") || "none"}`);
+  }
+  for (const plan of plans) {
+    const action = plan.actions.find((x) => x.id === actionId);
+    if (action) return { plan, action };
+  }
+  const cur = l.plan ?? l.plans.at(-1);
+  throw notFound("ACTION_NOT_FOUND", `Action "${actionId}" was not found${planId ? ` in ${planId}` : ` on ${l.row.id}`}`, cur ? `Actions in ${cur.id}: ${cur.actions.map((x) => `${x.id} (${x.level}, ${x.channel})`).join(", ")}` : "This incident has no plan yet; create one with POST /plans");
+}
+
+// ---------- attribution ----------
+
+export async function decideAttribution(ctx: IncidentCtx, id: string, body: Body) {
+  const decision = oneOf(body, "decision", ["confirm", "decline", "request_review"] as const, "confirm");
+  const actor = parseActor(body);
+  const causeFields = ["object_kind", "object_name", "field", "previous_value", "current_value"] as const;
+  const given = causeFields.filter((f) => body?.[f] !== undefined);
+  if (given.length && given.length < causeFields.length) {
+    const missing = causeFields.filter((f) => body?.[f] === undefined);
+    throw unprocessable("FIELD_REQUIRED", `A cause needs all of ${causeFields.join(", ")}`, `Missing: ${missing.join(", ")}`);
+  }
+  const cause = given.length ? Object.fromEntries(causeFields.map((f) => [f, str(body, f, { required: true })])) : null;
+  const changeEvent = str(body, "change_event");
+  const ruledOut = strList(body, "ruled_out");
+  const evidence = strList(body, "evidence");
+  const reason = str(body, "reason") ?? str(body, "note");
+  if (decision !== "confirm" && !reason) throw unprocessable("REASON_REQUIRED", "Declining or requesting review needs a reason", 'Send "reason": what is missing or doubtful');
+
+  const l = await loadIncident(ctx, id);
+  const a = l.analysis;
+  // Identifier resolution: never substitute an unknown object, revision or evidence id.
+  if (cause) {
+    const objectKnown = a.revisions.some((r) => r.objectKind === cause.object_kind && r.objectName === cause.object_name);
+    if (!objectKnown) {
+      throw notFound("MESH_OBJECT_NOT_FOUND", `${cause.object_kind}/${cause.object_name} is not a known mesh object for this incident`, `Known changed objects: ${[...new Set(a.revisions.map((r) => `${r.objectKind}/${r.objectName}`))].join(", ") || "none"}`);
+    }
+  }
+  if (changeEvent && !a.revisions.some((r) => r.commitSha === changeEvent || r.id === changeEvent)) {
+    throw notFound("REVISION_NOT_FOUND", `Change event "${changeEvent}" was not found`, `Known revisions: ${a.revisions.map((r) => `${r.id} (${r.commitSha})`).join(", ") || "none"}`);
+  }
+  if (evidence) {
+    const known = new Set([...a.metrics.map((m) => m.id), ...a.logs.map((x) => x.id), ...a.spans.map((x) => x.id)]);
+    const unknown = evidence.filter((e) => !known.has(e));
+    if (unknown.length) throw notFound("EVIDENCE_NOT_FOUND", `Evidence id(s) not found: ${unknown.join(", ")}`, "Cite metric series, log line or span ids from GET /api/incidents/{id}");
+  }
+  requireHuman(actor, decision === "confirm" ? "Confirming an attribution" : "Declining an attribution");
+
+  const s = l.state;
+  const steps: [LifecycleCommand, Actor][] = [];
+  if (decision === "confirm") {
+    const ref: AttributionRef | null = cause
+      ? {
+          objectKind: cause.object_kind!,
+          objectName: cause.object_name!,
+          field: cause.field!,
+          previousValue: cause.previous_value!,
+          currentValue: cause.current_value!,
+          changeEvent: changeEvent ?? a.revisions.find((r) => r.objectKind === cause.object_kind && r.objectName === cause.object_name && r.field === cause.field)?.commitSha ?? "unknown",
+          revisionId: a.revisions.find((r) => (r.commitSha === changeEvent || r.id === changeEvent) && r.field === cause.field)?.id,
+        }
+      : null;
+    if (["ATTRIBUTED", "PLANNING", "AWAITING_APPROVAL"].includes(s.status)) {
+      const cur = s.processing.attribution?.cause;
+      const differs =
+        ref && cur && (["objectKind", "objectName", "field", "previousValue", "currentValue"] as const).some((k) => ref[k] !== cur[k]);
+      steps.push([{ kind: "confirm_attribution", correction: differs ? { field: "cause", before: cur, after: ref, note: reason } : undefined }, actor]);
+    } else if (s.status === "NEEDS_REVIEW" || s.status === "ATTRIBUTING") {
+      if (!ref) throw unprocessable("CAUSE_REQUIRED", `The incident is ${s.status}: confirming needs the cause`, `Send ${causeFields.join(", ")}, change_event and ruled_out`);
+      if (s.status === "NEEDS_REVIEW") steps.push([{ kind: "reviewer_input", note: reason ?? `cause supplied by ${actor.id}` }, actor]);
+      const ev = evidence ?? s.processing.attribution?.evidence ?? [...a.attribution.evidence.metrics, ...a.attribution.evidence.logs, ...a.attribution.evidence.spans].map((e) => e.id);
+      steps.push([{ kind: "attribute", cause: ref, evidence: ev, ruledOut: ruledOut ?? [] }, actor]);
+      steps.push([{ kind: "confirm_attribution" }, actor]);
+    } else {
+      assertStatus(s, ["ATTRIBUTED", "PLANNING", "AWAITING_APPROVAL", "NEEDS_REVIEW", "ATTRIBUTING"], "confirm the attribution");
+    }
+  } else {
+    if (s.status !== "ATTRIBUTING") {
+      throw conflict(
+        "INVALID_TRANSITION",
+        `Cannot ${decision.replace("_", " ")} while the incident is ${s.status}`,
+        s.status === "NEEDS_REVIEW"
+          ? "The incident is already waiting for review; supply a cause with decision=confirm"
+          : `Declining is possible only while ATTRIBUTING; allowed now: ${allowedCommands(s.status).join(", ")}. The incident was left unchanged.`,
+        { currentStatus: s.status, allowedCommands: allowedCommands(s.status) },
+      );
+    }
+    steps.push([{ kind: "decline", reason: reason!, missing: strList(body, "missing") ?? [] }, actor]);
+  }
+  const { events } = await dispatchAll(ctx, l, steps);
+  return summaryOf(await commit(ctx, l, events), events);
+}
+
+// ---------- PATCH: severity, back to review ----------
+
+export const SEVERITIES = ["SEV-1", "SEV-2", "SEV-3"] as const;
+
+export async function patchIncident(ctx: IncidentCtx, id: string, body: Body) {
+  if (!body || (body.severity === undefined && body.status === undefined)) {
+    throw badRequest("EMPTY_BODY", "Nothing to change", 'Send "severity" (with "reason") and/or "status": NEEDS_REVIEW | PLANNING (resume) | ATTRIBUTING (reopen)');
+  }
+  const actor = parseActor(body);
+  const severity = body.severity !== undefined ? oneOf(body, "severity", SEVERITIES) : undefined;
+  const status = body.status !== undefined ? oneOf(body, "status", ["NEEDS_REVIEW", "PLANNING", "ATTRIBUTING"] as const) : undefined;
+  const reason = str(body, "reason");
+  if (!reason) throw unprocessable("REASON_REQUIRED", "A reason is required", 'Send "reason": why the severity or status should change');
+
+  const l = await loadIncident(ctx, id);
+  requireHuman(actor, severity ? "Changing severity" : status === "PLANNING" ? "Resuming an escalated incident" : status === "ATTRIBUTING" ? "Reopening an incident" : "Sending an incident back to review");
+  const events: IncidentEvent[] = [];
+  if (severity) {
+    assertStatus(l.state, ["DETECTED", "ATTRIBUTING", "ATTRIBUTED", "NEEDS_REVIEW", "PLANNING", "AWAITING_APPROVAL", "EXECUTING", "VERIFYING", "ESCALATED"], "change severity");
+    const ectx = eventCtx(l.nowMs);
+    events.push(makeEvent(ectx, id, "severity_changed", actor, { from: l.state.severity ?? null, to: severity, reason }));
+    events.push(makeEvent(ectx, id, "correction_recorded", actor, { field: "severity", before: l.state.severity ?? null, after: severity, note: reason }));
+  }
+  if (status === "NEEDS_REVIEW") {
+    const s = fold(id, [...l.state.events, ...events]);
+    let cmd: LifecycleCommand;
+    if (s.status === "ATTRIBUTING") cmd = { kind: "decline", reason, missing: strList(body, "missing") ?? [] };
+    else if (s.status === "AWAITING_APPROVAL" && s.processing.pendingApproval) cmd = { kind: "reject", actionId: s.processing.pendingApproval.actionId, reason };
+    else {
+      throw conflict(
+        "INVALID_TRANSITION",
+        `Cannot move the incident back to review while it is ${s.status}`,
+        `Back to review is possible from ATTRIBUTING (decline) or AWAITING_APPROVAL (reject); allowed now: ${allowedCommands(s.status).join(", ")}. The incident was left unchanged.`,
+        { currentStatus: s.status, allowedCommands: allowedCommands(s.status) },
+      );
+    }
+    const r = run(s, cmd, actor, l.nowMs);
+    if (!r.ok) return lifecycleFail(ctx, l, r.error);
+    events.push(...r.value);
+  } else if (status) {
+    // PLANNING = a human resumes an escalated incident; ATTRIBUTING = a human reopens a resolved one.
+    const s = fold(id, [...l.state.events, ...events]);
+    const cmd: LifecycleCommand = status === "PLANNING" ? { kind: "resume", note: reason } : { kind: "reopen", reason };
+    const r = run(s, cmd, actor, l.nowMs);
+    if (!r.ok) return lifecycleFail(ctx, l, r.error);
+    events.push(...r.value);
+  }
+  return summaryOf(await commit(ctx, l, events), events);
+}
+
+// ---------- plans ----------
+
+export async function createPlan(ctx: IncidentCtx, id: string, body: Body) {
+  const actor = parseActor(body, { required: false, fallback: "planner" });
+  const rawEdits = body?.edits;
+  let edits: { actionId: string; args: Record<string, string | number | boolean> }[] = [];
+  if (rawEdits !== undefined) {
+    if (!Array.isArray(rawEdits)) throw unprocessable("INVALID_FIELD", "edits must be an array", '[{"action_id": "ACT-1-2", "args": {"to": "150"}}]');
+    edits = rawEdits.map((e, i) => {
+      const o = e as Record<string, unknown>;
+      if (!o || typeof o.action_id !== "string" || !o.args || typeof o.args !== "object" || Array.isArray(o.args)) {
+        throw unprocessable("INVALID_FIELD", `edits[${i}] needs action_id and an args object`, '{"action_id": "ACT-1-2", "args": {"to": "150"}}');
+      }
+      const args = o.args as Record<string, unknown>;
+      for (const [k, v] of Object.entries(args)) {
+        if (!["string", "number", "boolean"].includes(typeof v)) throw unprocessable("INVALID_FIELD", `edits[${i}].args.${k} must be a string, number or boolean`, `Got ${JSON.stringify(v)}`);
+      }
+      return { actionId: o.action_id, args: args as Record<string, string | number | boolean> };
+    });
+  }
+  const reason = str(body, "reason");
+
+  const l = await loadIncident(ctx, id);
+  if (edits.length) {
+    if (!l.plan) throw notFound("PLAN_NOT_FOUND", `${id} has no plan to edit`, "Create one first with POST /plans (no edits)");
+    for (const e of edits) findAction(l, e.actionId, l.plan.id);
+    requireHuman(actor, "Editing a plan");
+  }
+  assertStatus(l.state, ["ATTRIBUTED", "PLANNING"], "create a plan");
+
+  const seq = l.plans.length + 1;
+  const lastV = l.state.processing.verification;
+  const mechanism = lastV && lastV.causeRemoved && !lastV.symptomResolved ? "retry_storm" : l.analysis.mechanism;
+  let plan: RemediationPlan;
+  const corrections: IncidentEvent[] = [];
+  const ectx = eventCtx(l.nowMs);
+  if (edits.length && l.plan) {
+    // A new plan version: the current plan with renumbered actions and the human's edits applied.
+    const renamed = l.plan.actions.map((x, i) => ({ ...x, id: `ACT-${seq}-${i + 1}` }));
+    const idMap = new Map(l.plan.actions.map((x, i) => [x.id, renamed[i].id]));
+    const actions = renamed.map((x) => {
+      const e = edits.find((ed) => idMap.get(ed.actionId) === x.id);
+      if (!e) return x;
+      corrections.push(makeEvent(ectx, id, "correction_recorded", actor, { field: `plan.${x.id}.args`, before: x.args, after: { ...x.args, ...e.args }, note: reason ?? "plan edited before execution" }));
+      return { ...x, args: { ...x.args, ...e.args } };
+    });
+    plan = { ...l.plan, id: `PLAN-${String(l.row.number).padStart(3, "0")}-${seq}`, actions, digest: digestOf(actions.map(actionDigest)), notes: [...l.plan.notes, `Edited by ${actor.id}: ${edits.map((e) => e.actionId).join(", ")}`] };
+  } else {
+    plan = buildPlan(l.analysis, l.state, l.row.number, seq, mechanism);
+  }
+
+  const events: IncidentEvent[] = [];
+  if (l.state.status === "ATTRIBUTED") {
+    const r = run(l.state, { kind: "plan", planId: plan.id, summary: plan.notes.slice(-plan.actions.length).join(" · ") }, actor, l.nowMs);
+    if (!r.ok) return lifecycleFail(ctx, l, r.error);
+    events.push(...r.value);
+  } else {
+    // PLANNING already (after a failed verification or an escalation resumed): a new plan version, no status change.
+    const verdict = nextAttempt(attemptHistory(l.state.events), plan.digest);
+    if (verdict.decision === "escalate") {
+      const r = run(l.state, { kind: "escalate", reason: verdict.reason }, actor, l.nowMs);
+      if (!r.ok) return lifecycleFail(ctx, l, r.error);
+      const row = await commit(ctx, l, r.value);
+      throw conflict("PLAN_LOOP", `Not re-planning: ${verdict.reason}`, `The incident was escalated (${row.status}); a human owns it now`, { currentStatus: row.status, escalated: true });
+    }
+    events.push(makeEvent(ectx, id, "plan_proposed", actor, { planId: plan.id, summary: plan.notes.slice(-plan.actions.length).join(" · "), replaces: l.plan?.id ?? null, attempt: verdict.reason }));
+  }
+  const ev = events.find((e) => e.type === "plan_proposed");
+  if (ev) Object.assign(ev.payload, { digest: plan.digest, mechanism, actions: plan.actions.map((x) => ({ id: x.id, level: x.level, title: x.title, channel: x.channel })) });
+  events.push(...corrections);
+  const row = await commit(ctx, l, events, { plan: { plan, actor: actor.id } });
+  return { ...summaryOf(row, events), plan };
+}
+
+// ---------- approvals ----------
+
+export async function decideApproval(ctx: IncidentCtx, id: string, body: Body) {
+  const decision = oneOf(body, "decision", ["approve", "reject", "escalate"] as const);
+  const actor = parseActor(body);
+  const actionId = str(body, "action_id");
+  const planId = str(body, "plan_id");
+  const reason = str(body, "reason") ?? str(body, "note");
+  if (decision !== "approve" && !reason) throw unprocessable("REASON_REQUIRED", `A ${decision === "reject" ? "rejection" : "escalation"} needs a reason`, 'Send "reason"');
+
+  const l = await loadIncident(ctx, id);
+  if (planId && !l.plans.some((p) => p.id === planId)) {
+    throw notFound("PLAN_NOT_FOUND", `Plan "${planId}" was not found on ${id}`, `Plans: ${l.plans.map((p) => p.id).join(", ") || "none"}`);
+  }
+  if (planId && l.plan && planId !== l.plan.id) {
+    throw conflict("PLAN_SUPERSEDED", `Plan ${planId} was replaced by ${l.plan.id}`, "Review and approve the current plan", { currentPlanId: l.plan.id, currentStatus: l.state.status });
+  }
+
+  if (decision === "escalate") {
+    const r = run(l.state, { kind: "escalate", reason: reason!, evidence: strList(body, "evidence") }, actor, l.nowMs);
+    if (!r.ok) return lifecycleFail(ctx, l, r.error);
+    return summaryOf(await commit(ctx, l, r.value), r.value);
+  }
+
+  // Which action: the named one, else the pending one, else the plan's recommended action.
+  const pending = l.state.processing.pendingApproval;
+  const target = actionId ? findAction(l, actionId, planId).action : pending ? findAction(l, pending.actionId).action : recommendedAction(l);
+  if (!target) throw notFound("ACTION_NOT_FOUND", `${id} has no action to ${decision}`, "Create a plan first with POST /plans");
+  if (l.plan && !l.plan.actions.some((x) => x.id === target.id)) {
+    throw conflict("PLAN_SUPERSEDED", `Action ${target.id} belongs to a replaced plan`, `Current plan: ${l.plan.id}`, { currentPlanId: l.plan.id });
+  }
+
+  const role = approverRoleFor(l.analysis, target);
+  requireHuman(actor, `${decision === "approve" ? "Approving" : "Rejecting"} ${target.id}`, [role]);
+
+  // An approval never overrides a refusal: say so instead of recording a pointless approval.
+  const gate = gateFor(l, target, { withApproval: false });
+  if (decision === "approve" && gate.outcome === "refused") {
+    throw conflict("GUARD_REFUSED", `${target.id} cannot run even with approval: ${gate.summary}`, gate.escalate ? "Escalate instead (decision=escalate)" : "Change the plan or the autonomy settings", {
+      blockedBy: gate.blockedBy,
+      currentStatus: l.state.status,
+      trace: gate.trace,
+    });
+  }
+
+  const steps: [LifecycleCommand, Actor][] = [];
+  if (l.state.status === "PLANNING") {
+    steps.push([{ kind: "request_approval", actionId: target.id, approverRole: role, reason: gate.summary }, PLATFORM]);
+  } else if (l.state.status === "AWAITING_APPROVAL" && pending && pending.actionId !== target.id) {
+    throw conflict("ACTION_MISMATCH", `The pending approval is for ${pending.actionId}, not ${target.id}`, `Decide ${pending.actionId} first, or reject it`, { pendingActionId: pending.actionId, currentStatus: l.state.status });
+  } else if (l.state.status !== "AWAITING_APPROVAL") {
+    assertStatus(l.state, ["PLANNING", "AWAITING_APPROVAL"], `${decision} an action`);
+  }
+  steps.push([
+    decision === "approve" ? { kind: "approve", actionId: target.id, note: reason } : { kind: "reject", actionId: target.id, reason: reason! },
+    actor,
+  ]);
+  const { events } = await dispatchAll(ctx, l, steps);
+  const argsDigest = actionDigest(target);
+  const decided = events.find((e) => e.type === "approval_decided");
+  if (decided) Object.assign(decided.payload, { argsDigest, args: target.args, planId: l.plan?.id, approverRole: role });
+  const row = await commit(ctx, l, events);
+  const after = await loadIncident(ctx, id);
+  return {
+    ...summaryOf(row, events),
+    actionId: target.id,
+    decision,
+    approval: decision === "approve" ? approvalGrantFor(after.events, target.id) : null,
+    gate: gateFor(after, target),
+  };
+}
+
+// ---------- actions ----------
+
+function remediationActionOf(action: ProposedAction): RemediationAction {
+  const t = action.target;
+  const objectRef = t ? `${t.kind}/${t.name}` : "none";
+  const to = action.args.to;
+  return {
+    actionId: action.id,
+    kind: action.level,
+    target: objectRef,
+    field: t?.field ?? (t?.kind === "Pod" ? "endpoints" : "runtime"),
+    toValue: to !== undefined ? String(to) : t?.kind === "Pod" ? "removed" : JSON.stringify(action.args),
+  };
+}
+
+export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
+  // 1. fields
+  const actionId = str(body, "action_id", { required: true })!;
+  const key = str(body, "idempotency_key", { required: true, max: 200 })!;
+  const actor = parseActor(body);
+  const planId = str(body, "plan_id");
+  const level = str(body, "action");
+  const targetRef = str(body, "target");
+  if (body?.dry_run !== undefined && typeof body.dry_run !== "boolean") throw unprocessable("INVALID_FIELD", "dry_run must be a boolean", "true or false");
+  const dryRun = body?.dry_run === true;
+
+  // 2. identifiers
+  const l = await loadIncident(ctx, id);
+  const { plan, action } = findAction(l, actionId, planId);
+  if (level && level !== action.level) {
+    throw unprocessable("ACTION_MISMATCH", `"action": "${level}" does not match ${action.id}, which is ${action.level}`, `Send "action": "${action.level}" or omit it`);
+  }
+  const ra = remediationActionOf(action);
+  if (targetRef && targetRef !== ra.target) {
+    throw unprocessable("TARGET_MISMATCH", `"target": "${targetRef}" does not match ${action.id}, which targets ${ra.target}`, `Send "target": "${ra.target}" or omit it`);
+  }
+
+  const a = l.analysis;
+  const cluster = new SimulatedCluster(ctx.sql, l.row.runId);
+  await cluster.seed(a.revisions);
+  const gate0 = gateFor(l, action);
+  const ciDelayMs = l.settings.gitCiDelayMs || Number(process.env.GIT_SIM_CI_DELAY_MS ?? 0) || 0;
+  const git = () =>
+    new GitPullRequestRemediation({
+      sql: ctx.sql,
+      cluster,
+      incidentId: id,
+      revisions: a.revisions,
+      controller: a.gitops?.controller,
+      ciDelayMs,
+      ciFail: process.env.GIT_SIM_CI_FAIL === "1",
+      approvedBy: approvalGrantFor(l.events, action.id)?.approvedBy,
+      safetyCheck: async () => ({ ok: gate0.outcome === "execute", detail: gate0.summary }),
+    });
+  const live = () => new SimulatedClusterRemediation(cluster, action.channel === "mesh_runtime" ? "mesh_runtime" : "live_cluster", actor.id);
+
+  if (dryRun) {
+    const preview = action.channel === "git_pr" ? await git().dryRun(ra) : action.channel === "none" ? null : await live().dryRun(ra);
+    return { status: 200, body: { dryRun: true, actionId: action.id, preview, gate: gate0, incident: listItem(l.row) } };
+  }
+
+  // 3. idempotency (before approval and state: a replay answers with the original outcome even if the incident moved on)
+  const scopedKey = `${id}:${key}`;
+  const argsDigest = digestOf({ incidentId: id, actionId: action.id, args: actionDigest(action) });
+  const idem = new PgIdempotencyStore(ctx.sql, id);
+  const existing = await idem.get(scopedKey);
+  const noopCmd: RemediationCommand<null> = {
+    actionId: action.id,
+    idempotencyKey: scopedKey,
+    argsDigest,
+    precondition: async () => ({ ok: false, error: "not executed" }),
+    execute: async () => ({ status: "failed", detail: "not executed" }),
+    undo: async () => ({ status: "failed", detail: "not executed" }),
+  };
+  if (existing) {
+    const r = await executeOnce(idem, noopCmd, null, actor, { ...eventCtx(l.nowMs), incidentId: id });
+    const events = r.ok ? r.value.events : r.error.events;
+    for (const e of events) Object.assign(e.payload, { idempotencyKey: key });
+    const row = await ctx.incidents.append(id, events);
+    if (r.ok) {
+      return {
+        status: 200,
+        body: { replayed: true, outcome: r.value.outcome, originalAt: new Date(existing.firstAtMs).toISOString(), originalActor: existing.actor, actionId: action.id, idempotencyKey: key, incident: listItem(row) },
+      };
+    }
+    throw conflict(r.error.code, r.error.message, r.error.code === "IN_PROGRESS" ? "Retry shortly with the same key; the side effect is applied once" : "Use a new idempotency key for different arguments", {
+      currentStatus: row.status,
+      idempotencyKey: key,
+    });
+  }
+
+  // 4. authorisation and approval (the safety chain; the model never runs this)
+  const refuse = async (code: string, status: number, message: string, detail: string, extra: Record<string, unknown>, escalate = false): Promise<never> => {
+    const ectx = eventCtx(l.nowMs);
+    const events: IncidentEvent[] = [makeEvent(ectx, id, "action_refused", actor, { actionId: action.id, idempotencyKey: key, code, reason: message, blockedBy: extra.blockedBy ?? null, heldBy: extra.heldBy ?? [] })];
+    if (escalate && ["PLANNING", "EXECUTING", "VERIFYING"].includes(l.state.status)) {
+      const r = run(fold(id, [...l.state.events, ...events]), { kind: "escalate", reason: message }, PLATFORM, l.nowMs);
+      if (r.ok) events.push(...r.value);
+    }
+    const row = await ctx.incidents.append(id, events);
+    throw new HttpError(status, code, message, detail, { ...extra, currentStatus: row.status, previousStatus: l.state.status, escalated: row.status === "ESCALATED" && l.state.status !== "ESCALATED" });
+  };
+
+  if (action.level !== "escalate") {
+    const gate = gate0;
+    if (gate.outcome === "refused") {
+      const blocked = gate.trace.find((t) => t.guardId === gate.blockedBy);
+      await refuse(
+        gate.blockedBy === "autonomy" && l.settings.killSwitch ? "KILL_SWITCH" : "GUARD_REFUSED",
+        409,
+        gate.summary,
+        gate.escalate ? "Automatic handling stopped and the incident was escalated; a human owns it now" : `Blocked by the ${blocked?.guardName ?? gate.blockedBy} guard; nothing was changed`,
+        { blockedBy: gate.blockedBy, trace: gate.trace },
+        gate.escalate,
+      );
+    }
+    if (gate.outcome === "requires_approval") {
+      const role = gate.approverRole ?? approverRoleFor(a, action);
+      const recency = gate.trace.find((t) => t.guardId === "human_recency" && t.outcome === "hold");
+      const rev = targetRevisionFor(a, action);
+      const approvalMsg = `Action ${action.id} requires approval from a ${role}, which has not been granted`;
+      await refuse(
+        recency ? "RECENT_HUMAN_CHANGE" : "APPROVAL_REQUIRED",
+        409,
+        recency ? `${approvalMsg}: ${recency.reason}` : `${approvalMsg}. ${gate.summary}`,
+        `The incident stays ${l.state.status}. Ask a ${role} (${holdersOf(role).join(", ")}) to approve via POST /api/incidents/${id}/approvals, or send it back to review.`,
+        {
+          approverRole: role,
+          heldBy: gate.heldBy,
+          approvalMissing: true,
+          recentHumanChange: recency && rev ? { author: rev.author, mergedBy: rev.mergedBy ?? null, committedAt: new Date(rev.committedAtMs).toISOString(), ageMinutes: recency.facts?.ageMinutes ?? null, commit: rev.commitSha } : null,
+          trace: gate.trace,
+        },
+      );
+    }
+  }
+
+  // 5. state preconditions
+  const pre: [LifecycleCommand, Actor][] = [];
+  if (action.level === "escalate") {
+    assertStatus(l.state, ["PLANNING", "EXECUTING", "VERIFYING"], `run ${action.id} (escalate)`);
+  } else if (gate0.mode === "autonomous") {
+    assertStatus(l.state, ["PLANNING", "EXECUTING"], `execute ${action.id}`);
+    if (l.state.status === "PLANNING") pre.push([{ kind: "execute_auto", actionId: action.id }, actor]);
+  } else {
+    assertStatus(l.state, ["EXECUTING"], `execute ${action.id}`);
+  }
+  if (l.plan && plan.id !== l.plan.id) {
+    throw conflict("PLAN_SUPERSEDED", `${action.id} belongs to ${plan.id}, which was replaced by ${l.plan.id}`, "Execute an action of the current plan", { currentPlanId: l.plan.id, currentStatus: l.state.status });
+  }
+
+  // 6. execute once (Command: idempotency key, precondition, execute, undo)
+  let gitAdapter: GitPullRequestRemediation | null = null;
+  const cmd: RemediationCommand<null> = {
+    actionId: action.id,
+    idempotencyKey: scopedKey,
+    argsDigest,
+    precondition: async () => {
+      if (action.level === "escalate" || action.args.from === undefined) return { ok: true, value: undefined };
+      const cur = await cluster.get(ra.target, ra.field!);
+      return cur === null || cur === String(action.args.from)
+        ? { ok: true, value: undefined }
+        : { ok: false, error: `${ra.target} ${ra.field} is ${cur} on the cluster, expected ${String(action.args.from)}; the world changed since the plan` };
+    },
+    execute: async (): Promise<ExecutionOutcome> => {
+      if (action.level === "escalate") return { status: "applied", detail: `Escalated to ${String(action.args.to ?? "sre-on-call")} with the evidence bundle` };
+      if (action.channel === "git_pr") {
+        gitAdapter = git();
+        const res = await gitAdapter.apply(ra, scopedKey);
+        return { status: res.applied ? "applied" : "failed", detail: res.note, before: res.before, after: res.after };
+      }
+      const res = await live().apply(ra, scopedKey);
+      return { status: res.applied ? "applied" : "failed", detail: res.note, before: res.before, after: res.after };
+    },
+    undo: async () => {
+      const restored = await cluster.undo(scopedKey, actor.id);
+      return { status: "applied", detail: `restored ${restored.map((x) => `${x.field}=${x.restored}`).join(", ")}` };
+    },
+  };
+  const result = await executeOnce(new PgIdempotencyStore(ctx.sql, id), cmd, null, actor, { ...eventCtx(l.nowMs), incidentId: id });
+  if (!result.ok) {
+    for (const e of result.error.events) Object.assign(e.payload, { idempotencyKey: key });
+    const row = await ctx.incidents.append(id, result.error.events);
+    throw conflict(result.error.code, result.error.message, result.error.code === "PRECONDITION_FAILED" ? `Re-plan against the current state (POST /plans). The incident stays ${row.status}.` : "Retry with the same key", {
+      currentStatus: row.status,
+    });
+  }
+  if (result.value.replayed) {
+    const row = await ctx.incidents.append(id, result.value.events);
+    return { status: 200, body: { replayed: true, outcome: result.value.outcome, actionId: action.id, idempotencyKey: key, incident: listItem(row) } };
+  }
+
+  // 7. record: lifecycle events + outbox, in one transaction; retried on a concurrent append (the effect is already keyed).
+  const outcome = result.value.outcome;
+  const ga = gitAdapter as GitPullRequestRemediation | null;
+  const pr = ga?.lastPr;
+  const saga = ga?.lastSaga;
+  for (let attempt = 0; ; attempt++) {
+    const cur = attempt === 0 ? l : await loadIncident(ctx, id);
+    const steps: [LifecycleCommand, Actor][] = [...(attempt === 0 || cur.state.status === "PLANNING" ? pre : [])];
+    let extraEvents: IncidentEvent[] = [];
+    if (action.level === "escalate") {
+      steps.push([{ kind: "escalate", reason: `${actor.id} ran ${action.id}: ${action.title}` }, actor]);
+    } else if (outcome.status === "applied") {
+      steps.push([{ kind: "complete_execution", actionId: action.id, before: outcome.before, after: outcome.after }, actor]);
+    } else {
+      extraEvents = result.value.events.map((e) => ({ ...e, payload: { ...e.payload, idempotencyKey: key, saga: saga?.log } }));
+      steps.push([{ kind: "escalate", reason: `Remediation ${action.id} failed: ${outcome.detail}` }, PLATFORM]);
+    }
+    let s = cur.state;
+    const events: IncidentEvent[] = [...extraEvents];
+    s = fold(id, [...s.events, ...events]);
+    for (const [c, who] of steps) {
+      const r = run(s, c, who, cur.nowMs);
+      if (!r.ok) break; // the effect is recorded in idempotency_keys; the lifecycle reflects what is still valid
+      events.push(...r.value);
+      s = fold(id, [...s.events, ...r.value]);
+    }
+    const executed = events.find((e) => e.type === "action_executed");
+    if (executed) Object.assign(executed.payload, { idempotencyKey: key, detail: outcome.detail, channel: action.channel, planId: plan.id, level: action.level, prNumber: pr?.number ?? null, saga: saga?.log ?? null });
+    const outbox: AppendOptions["outbox"] =
+      ciDelayMs > 0 && pr && outcome.status === "applied"
+        ? [{ topic: "saga_step", aggregateId: id, dedupeKey: `saga:${scopedKey}`, payload: { kind: "git_pr.continue", incidentId: id, runId: l.row.runId, prNumber: pr.number, actionId: action.id, idempotencyKey: scopedKey, controller: a.gitops?.controller ?? null }, delayMs: ciDelayMs }]
+        : [];
+    try {
+      const row = await ctx.incidents.append(id, events, { expectedVersion: cur.row.version, outbox });
+      return {
+        status: 201,
+        body: {
+          replayed: false,
+          outcome,
+          actionId: action.id,
+          planId: plan.id,
+          idempotencyKey: key,
+          mode: action.level === "escalate" ? "escalation" : gate0.mode,
+          pullRequest: pr ?? null,
+          saga: saga ?? null,
+          queued: outbox.length > 0,
+          incident: listItem(row),
+        },
+      };
+    } catch (e) {
+      if (e instanceof ConcurrencyError && attempt < 3) continue;
+      throw e;
+    }
+  }
+}
+
+// ---------- verification ----------
+
+export async function recordVerification(ctx: IncidentCtx, id: string, body: Body) {
+  const actor = parseActor(body, { required: false, fallback: "verifier" });
+  const rawSnaps = body?.snapshots;
+  let snapshots: IndicatorSnapshot[] | null = null;
+  if (rawSnaps !== undefined) {
+    if (!Array.isArray(rawSnaps) || rawSnaps.length === 0) throw unprocessable("INVALID_FIELD", "snapshots must be a non-empty array", '[{"at_ms": 1796...,"error_rate": 0.0004, "total": 3000}]');
+    snapshots = rawSnaps.map((x, i) => {
+      const o = x as Record<string, unknown>;
+      const at = Number(o?.at_ms), er = Number(o?.error_rate), total = Number(o?.total);
+      if (!Number.isFinite(at) || !Number.isFinite(er) || er < 0 || er > 1 || !Number.isInteger(total) || total < 0) {
+        throw unprocessable("INVALID_FIELD", `snapshots[${i}] is invalid`, "Each needs at_ms (epoch ms), error_rate (0..1) and total (whole number)");
+      }
+      return { atMs: at, errorRate: er, total };
+    });
+  }
+  const holdMs = body?.hold_ms === undefined ? 5 * 60_000 : Number(body.hold_ms);
+  if (!Number.isFinite(holdMs) || holdMs < 0) throw unprocessable("INVALID_FIELD", "hold_ms must be a number ≥ 0", "e.g. 300000 for 5 minutes");
+
+  const l = await loadIncident(ctx, id);
+  assertStatus(l.state, ["VERIFYING"], "record a verification");
+  const a = l.analysis;
+  const cluster = new SimulatedCluster(ctx.sql, l.row.runId);
+  await cluster.seed(a.revisions);
+
+  // Cause removed: the attributed field no longer holds the bad value on the (simulated) cluster.
+  const cause = l.state.processing.attribution?.cause;
+  const live = cause ? await cluster.get(`${cause.objectKind}/${cause.objectName}`, cause.field) : null;
+  const causeRemoved = cause ? live === cause.previousValue : !!l.state.processing.lastExecution;
+  const prs = await new GitPullRequestStore(ctx.sql).forIncident(id);
+  const pendingSync = prs.filter((p) => ["open", "ci_passed", "merged"].includes(p.status));
+
+  // Symptom: reported snapshots, or the simulation (fixtures hold no post-remediation telemetry).
+  const execAt = l.state.processing.lastExecution?.atMs ?? l.nowMs;
+  let observation: "reported" | "simulated" = "reported";
+  let nowMs = l.nowMs;
+  if (!snapshots) {
+    observation = "simulated";
+    const sim = (l.analysis.run.context ?? {}) as Record<string, any>;
+    const persists = sim.simulation?.rollback_restores_service === false || sim.remediation?.cause_removed === true;
+    const rate = causeRemoved && !persists ? a.baselineErrorRate : a.health.edge.measured.errorRate;
+    snapshots = [];
+    for (let t = execAt; t <= execAt + holdMs + 1; t += 30_000) snapshots.push({ atMs: t, errorRate: rate, total: a.requestsPer30s });
+    if (!snapshots.length) snapshots.push({ atMs: execAt, errorRate: rate, total: a.requestsPer30s });
+    nowMs = execAt + holdMs;
+  } else {
+    nowMs = Number(body?.now_ms ?? Math.max(...snapshots.map((s) => s.atMs)));
+  }
+  const v = verifyRecovery({ snapshots, objective: a.health.edge.policy.objective, holdMs, nowMs, causeRemoved, minRequests: 10 });
+
+  const steps: [LifecycleCommand, Actor][] = [
+    [{ kind: "record_verification", verification: { causeRemoved: v.causeRemoved, symptomResolved: v.symptomResolved, recovered: v.recovered, heldForMs: v.heldForMs, reason: v.reason } }, actor],
+  ];
+  let next = v.next ?? (v.recovered ? "close" : undefined);
+  if (!v.recovered && pendingSync.length) {
+    next = "keep_watching";
+  } else if (!v.recovered && v.next !== "keep_watching") {
+    steps.push([{ kind: "not_recovered", reason: v.reason }, actor]);
+  }
+  const { events, state } = await dispatchAll(ctx, l, steps);
+  const recorded = events.find((e) => e.type === "recovery_verified" || (e.type === "verification_failed" && (e.payload as Record<string, unknown>).causeRemoved !== undefined));
+  if (recorded) Object.assign(recorded.payload, { observation, next, liveValue: live, expectedValue: cause?.previousValue ?? null, snapshots: snapshots.length, holdMs, pendingSync: pendingSync.map((p) => p.number) });
+
+  // Loop guard: the same failed plan is not tried again; too many failures escalate.
+  if (state.status === "PLANNING" && l.plan) {
+    const verdict = nextAttempt(attemptHistory(state.events), l.plan.digest);
+    if (verdict.decision === "escalate") {
+      const r = run(state, { kind: "escalate", reason: verdict.reason }, PLATFORM, l.nowMs);
+      if (r.ok) events.push(...r.value);
+    }
+  }
+  const row = await commit(ctx, l, events);
+  return {
+    ...summaryOf(row, events),
+    verification: { ...v, next, observation, holdMs, liveValue: live, expectedValue: cause?.previousValue ?? null, pendingSync: pendingSync.map((p) => ({ number: p.number, status: p.status })) },
+  };
+}
+
+// ---------- closure ----------
+
+export async function closeIncident(ctx: IncidentCtx, id: string, body: Body) {
+  const actor = parseActor(body);
+  const recoveryIn = str(body, "recovery");
+  let budget: number | undefined;
+  if (body?.budget_consumed !== undefined) {
+    budget = Number(body.budget_consumed);
+    if (!Number.isFinite(budget) || budget < 0) throw unprocessable("INVALID_FIELD", "budget_consumed must be a number ≥ 0", "A fraction of the error budget, e.g. 0.0164");
+  }
+  const l = await loadIncident(ctx, id);
+  requireHuman(actor, "Closing an incident");
+  const b = l.analysis.health.edge.budget;
+  const v = l.state.processing.verification;
+  const exec = l.state.processing.lastExecution;
+  const recovery = recoveryIn ?? (v ? `${exec ? `${exec.actionId} applied (${String(exec.before ?? "?")} → ${String(exec.after ?? "?")}); ` : ""}${v.reason}` : "");
+  const r = run(l.state, { kind: "close", recovery, budgetConsumedFraction: budget ?? b.consumedFraction }, actor, l.nowMs);
+  if (!r.ok) return lifecycleFail(ctx, l, r.error);
+  const resolved = r.value.find((e) => e.type === "incident_resolved");
+  if (resolved) Object.assign(resolved.payload, { budget: { ...b, objective: l.analysis.health.edge.policy.objective }, verification: v ?? null });
+  return summaryOf(await commit(ctx, l, r.value), r.value);
+}
+

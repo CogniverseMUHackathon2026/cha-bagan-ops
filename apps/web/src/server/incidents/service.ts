@@ -1,0 +1,472 @@
+// Incident read side + creation. Commands live in commands.ts; the agent in agent.ts.
+// Incident time runs on the scenario's clock: evaluation time + wall time elapsed since the replay, so the
+// safety gate sees "8 min ago" for a change committed 8 min before the fixture's evaluation time.
+
+import {
+  actionDigest,
+  allowedCommands,
+  detect,
+  digestOf,
+  dispatch,
+  fold,
+  makeEvent,
+  proposePlan,
+  runSafetyChain,
+  safetyPolicyFrom,
+  type Actor,
+  type ApprovalGrant,
+  type AttributionRef,
+  type ConfigRevision,
+  type EventContext,
+  type FailureMechanism,
+  type GateDecision,
+  type IncidentEvent,
+  type IncidentState,
+  type LifecycleCommand,
+  type ProposedAction,
+  type RemediationPlan,
+} from "@ops/core";
+import { isLifecycleEvent, newEventId, type IncidentRow, type StoredEvent } from "@ops/adapters/src/db/incidentStore";
+import type { PlatformSettings } from "@ops/adapters/src/db/incidentStore";
+import { SimulatedCluster } from "@ops/adapters/src/remediation/simulatedCluster";
+import { GitPullRequestStore } from "@ops/adapters/src/remediation/gitPullRequest";
+import { analyzeRun, type RunAnalysis } from "./analysis";
+import type { IncidentCtx } from "./context";
+import { conflict, notFound } from "./errors";
+
+export const PLATFORM: Actor = { id: "platform", role: "platform", kind: "system" };
+export const ATTRIBUTION_ENGINE: Actor = { id: "attribution-engine", role: "platform", kind: "system" };
+export const PLANNER: Actor = { id: "planner", role: "platform", kind: "system" };
+
+export const incidentIdOf = (n: number) => `INC-${String(n).padStart(3, "0")}`;
+const pct = (x: number, d = 2) => `${(x * 100).toFixed(d)}%`;
+
+export function incidentNow(row: Pick<IncidentRow, "clockAnchorMs" | "wallAnchorMs">): number {
+  return row.clockAnchorMs + Math.max(0, Date.now() - row.wallAnchorMs);
+}
+
+export function eventCtx(nowMs: number): EventContext {
+  return { newId: newEventId, nowMs };
+}
+
+// ---------- loading ----------
+
+export interface Loaded {
+  row: IncidentRow;
+  events: StoredEvent[];
+  state: IncidentState;
+  analysis: RunAnalysis;
+  plans: RemediationPlan[];
+  plan: RemediationPlan | null;
+  settings: PlatformSettings;
+  nowMs: number;
+}
+
+export async function loadIncident(ctx: IncidentCtx, id: string): Promise<Loaded> {
+  const loaded = await ctx.incidents.load(id);
+  if (!loaded) {
+    throw notFound("INCIDENT_NOT_FOUND", `Incident "${id}" was not found`, "List incidents with GET /api/incidents; ids are never guessed or substituted");
+  }
+  const run = await ctx.scenarios.getRun(loaded.row.runId);
+  if (!run) throw notFound("RUN_NOT_FOUND", `Run "${loaded.row.runId}" of ${id} was not found`, "The incident's telemetry is missing");
+  const [analysis, plans, settings] = await Promise.all([analyzeRun(ctx, run), ctx.incidents.plans(id), ctx.settings.get()]);
+  const planId = loaded.state.processing.planId;
+  const plan = planId ? (plans.find((p) => p.id === planId) ?? null) : null;
+  return { ...loaded, analysis, plans, plan, settings, nowMs: incidentNow(loaded.row) };
+}
+
+/** Dispatch a command on a state; returns the events or the lifecycle error. */
+export function run(state: IncidentState, cmd: LifecycleCommand, actor: Actor, nowMs: number) {
+  return dispatch(state, cmd, actor, eventCtx(nowMs));
+}
+
+/** Dispatch several commands in sequence, folding between them. Throws on the first failure. */
+export function chain(
+  state: IncidentState,
+  steps: [LifecycleCommand, Actor][],
+  nowMs: number,
+): { events: IncidentEvent[]; state: IncidentState } {
+  const events: IncidentEvent[] = [];
+  let s = state;
+  for (const [cmd, actor] of steps) {
+    const r = dispatch(s, cmd, actor, eventCtx(nowMs));
+    if (!r.ok) throw r.error;
+    events.push(...r.value);
+    s = fold(s.id, [...s.events, ...r.value]);
+  }
+  return { events, state: s };
+}
+
+// ---------- plan + gate ----------
+
+export function revisionFor(a: RunAnalysis, cause: AttributionRef | undefined | null): ConfigRevision | null {
+  if (!cause) return null;
+  return (
+    (cause.revisionId ? a.revisions.find((r) => r.id === cause.revisionId) : undefined) ??
+    a.revisions.find((r) => r.commitSha === cause.changeEvent && r.objectKind === cause.objectKind && r.objectName === cause.objectName && r.field === cause.field) ??
+    null
+  );
+}
+
+export function buildPlan(
+  a: RunAnalysis,
+  state: IncidentState,
+  incidentNumber: number,
+  seq: number,
+  mechanism: FailureMechanism = a.mechanism,
+): RemediationPlan {
+  const cause = state.processing.attribution?.cause ?? null;
+  let k = 0;
+  return proposePlan({
+    incidentId: state.id,
+    planId: `PLAN-${String(incidentNumber).padStart(3, "0")}-${seq}`,
+    mechanism,
+    failingService: a.failingService,
+    constrainedService: a.constrainedService,
+    attribution: cause,
+    revision: revisionFor(a, cause),
+    pod: a.attribution.mechanism?.pod ?? undefined,
+    canaryRollout: cause?.objectKind === "Rollout" ? cause.objectName : undefined,
+    newActionId: () => `ACT-${seq}-${++k}`,
+  });
+}
+
+/** Apply human edits to a plan's action arguments (stored as corrections by the caller). */
+export function editPlan(plan: RemediationPlan, edits: { actionId: string; args: Record<string, string | number | boolean> }[]): RemediationPlan {
+  const actions = plan.actions.map((x) => {
+    const e = edits.find((ed) => ed.actionId === x.id);
+    return e ? { ...x, args: { ...x.args, ...e.args } } : x;
+  });
+  return { ...plan, actions, digest: digestOf(actions.map(actionDigest)) };
+}
+
+/** The revision an action would touch: the one it reverts, or the latest change to the same object. */
+export function targetRevisionFor(a: RunAnalysis, action: ProposedAction): ConfigRevision | undefined {
+  if (action.revertsRevisionId) return a.revisions.find((r) => r.id === action.revertsRevisionId);
+  if (!action.target) return undefined;
+  return a.revisions
+    .filter((r) => r.objectKind === action.target!.kind && r.objectName === action.target!.name)
+    .sort((x, y) => y.committedAtMs - x.committedAtMs)[0];
+}
+
+export function approverRoleFor(a: RunAnalysis, action: ProposedAction): string {
+  const policy = safetyPolicyFrom(a.config);
+  const kind = targetRevisionFor(a, action)?.objectKind ?? action.target?.kind ?? "";
+  return policy.approverRoleByObjectKind[kind] ?? policy.defaultApproverRole;
+}
+
+/** The latest human decision on an action, as the grant the approval guard checks (bound to the args digest). */
+export function approvalGrantFor(events: IncidentEvent[], actionId: string): ApprovalGrant | null {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    const p = e.payload as Record<string, unknown>;
+    if (e.type !== "approval_decided" || p.subject !== "action" || p.actionId !== actionId) continue;
+    if (p.decision !== "approved") return null;
+    return {
+      actionId,
+      argsDigest: String(p.argsDigest ?? ""),
+      approvedBy: e.actor.id,
+      role: e.actor.role,
+      approverKind: e.actor.kind,
+      atMs: e.ts,
+    };
+  }
+  return null;
+}
+
+export function gateFor(
+  l: Pick<Loaded, "analysis" | "settings" | "nowMs" | "events" | "state">,
+  action: ProposedAction,
+  opts: { withApproval?: boolean } = {},
+): GateDecision {
+  const a = l.analysis;
+  const pending = l.state.processing.pendingApproval;
+  return runSafetyChain({
+    action,
+    argsDigest: actionDigest(action),
+    targetRevision: targetRevisionFor(a, action),
+    changeRecords: a.facts.changeRecords.map((c) => ({ id: c.id, type: c.type, status: c.status, openedBy: c.openedBy })),
+    gitops: a.gitops,
+    autonomy: l.settings.autonomy,
+    killSwitch: l.settings.killSwitch,
+    approval: opts.withApproval === false ? null : approvalGrantFor(l.events, action.id),
+    approvalRequestedAtMs: pending && pending.actionId === action.id ? pending.requestedAtMs : undefined,
+    nowMs: l.nowMs,
+    policy: safetyPolicyFrom(a.config),
+  });
+}
+
+/** The action a human would most likely approve next: first non-escalation step the gate does not refuse. */
+export function recommendedAction(l: Pick<Loaded, "plan" | "analysis" | "settings" | "nowMs" | "events" | "state">): ProposedAction | null {
+  if (!l.plan) return null;
+  return (
+    l.plan.actions.find((x) => x.level !== "escalate" && gateFor(l, x).outcome !== "refused") ??
+    l.plan.actions.find((x) => x.level === "escalate") ??
+    null
+  );
+}
+
+// ---------- creation ----------
+
+export interface EnsureResult {
+  incident: IncidentRow | null;
+  created: boolean;
+  decision: string;
+  reason: string;
+}
+
+const g = globalThis as unknown as { __opsEnsuring?: Map<string, Promise<EnsureResult>> };
+
+/** Idempotent: one incident per run, created only when the run burns budget or attribution finds a failure. */
+export function ensureIncidentForRun(ctx: IncidentCtx, runId: string): Promise<EnsureResult> {
+  g.__opsEnsuring ??= new Map();
+  let p = g.__opsEnsuring.get(runId);
+  if (!p) {
+    p = createFor(ctx, runId).finally(() => g.__opsEnsuring?.delete(runId));
+    g.__opsEnsuring.set(runId, p);
+  }
+  return p;
+}
+
+async function createFor(ctx: IncidentCtx, runId: string): Promise<EnsureResult> {
+  const existing = await ctx.incidents.getByRun(runId);
+  if (existing) return { incident: existing, created: false, decision: "incident", reason: "already open for this run" };
+  const run = await ctx.scenarios.getRun(runId);
+  if (!run) throw notFound("RUN_NOT_FOUND", `Run "${runId}" was not found`, "List runs with GET /api/scenarios");
+  const a = await analyzeRun(ctx, run);
+
+  const decision = a.health.edge.decision;
+  const failure = a.attribution.kind !== "none";
+  if (decision === "none" && !failure) {
+    const reason = `No incident: SLO decision "none" and no failure found (${a.attribution.summary})`;
+    await ctx.incidents.recordTriage(runId, "no_incident", reason);
+    return { incident: null, created: false, decision: "no_incident", reason };
+  }
+
+  const number = await ctx.incidents.nextNumber();
+  const id = incidentIdOf(number);
+  const nowMs = run.evaluationMs;
+  const ectx = eventCtx(nowMs);
+  const summary =
+    `${a.failingService}: ${pct(a.blast.userVisible.errorRate, 2)} user-visible errors ` +
+    `(${a.blast.userVisible.bad.toLocaleString("en-US")} of ${a.blast.userVisible.total.toLocaleString("en-US")}), SLO decision ${decision}` +
+    (a.blast.subset ? `; subset: ${a.blast.subset.kind} ${a.blast.subset.name}` : "");
+
+  const events: IncidentEvent[] = [
+    ...detect(id, PLATFORM, ectx, {
+      summary,
+      severity: a.severity.severity,
+      severityReason: a.severity.reason,
+    }),
+    makeEvent(ectx, id, "indicator_computed", PLATFORM, { runId, scenarioId: run.scenarioId, ...a.indicator }),
+  ];
+  let state = fold(id, events);
+  const step = (cmd: LifecycleCommand, actor: Actor) => {
+    const r = dispatch(state, cmd, actor, ectx);
+    if (!r.ok) return r.error;
+    events.push(...r.value);
+    state = fold(id, events);
+    return r.value;
+  };
+
+  step({ kind: "start_attribution" }, ATTRIBUTION_ENGINE);
+  const att = a.attribution;
+  const cause = att.cause;
+  if ((att.kind === "attributed" || att.kind === "external") && cause) {
+    const ref: AttributionRef = {
+      objectKind: cause.objectKind,
+      objectName: cause.objectName,
+      field: cause.field,
+      previousValue: cause.previousValue,
+      currentValue: cause.currentValue,
+      changeEvent: cause.changeEvent.kind === "revision" ? cause.changeEvent.commitSha : cause.changeEvent.description,
+      revisionId: cause.changeEvent.kind === "revision" ? cause.changeEvent.revisionId : undefined,
+    };
+    const evidence = [...att.evidence.metrics, ...att.evidence.logs, ...att.evidence.spans].map((e) => e.id);
+    const ruledOut = att.ruledOut.map((r) => `${r.alternative}: ${r.reason}`);
+    const out = step({ kind: "attribute", cause: ref, evidence, ruledOut }, ATTRIBUTION_ENGINE);
+    if (Array.isArray(out)) {
+      const ev = out.find((e) => e.type === "cause_attributed");
+      if (ev) {
+        Object.assign(ev.payload, {
+          summary: att.summary,
+          mechanism: att.mechanism,
+          intent: att.intent,
+          relatedChanges: att.relatedChanges,
+          unknowns: att.unknowns,
+          kind: att.kind,
+        });
+      }
+    } else {
+      step({ kind: "decline", reason: out.message, missing: att.missingEvidence }, ATTRIBUTION_ENGINE);
+    }
+  } else {
+    const reason =
+      att.kind === "external" && att.externalUpstream
+        ? `Cause outside the mesh: ${att.externalUpstream} fails at both reporters; its owner must act (${att.summary})`
+        : att.summary || "The evidence does not support a specific cause";
+    step({ kind: "decline", reason, missing: att.missingEvidence.length ? att.missingEvidence : ["a change that explains the mechanism"] }, ATTRIBUTION_ENGINE);
+  }
+
+  let plan: RemediationPlan | undefined;
+  if (state.status === "ATTRIBUTED") {
+    plan = buildPlan(a, state, number, 1);
+    const out = step({ kind: "plan", planId: plan.id, summary: plan.notes.slice(-plan.actions.length).join(" · ") }, PLANNER);
+    if (Array.isArray(out)) {
+      const ev = out.find((e) => e.type === "plan_proposed");
+      if (ev) Object.assign(ev.payload, { digest: plan.digest, actions: plan.actions.map((x) => ({ id: x.id, level: x.level, title: x.title, channel: x.channel })) });
+    }
+  }
+
+  const { row, created } = await ctx.incidents.create(
+    { id, number, runId, scenarioId: run.scenarioId, service: a.failingService, summary, clockAnchorMs: run.evaluationMs, wallAnchorMs: run.startedAtMs },
+    events,
+    plan ? { plan: { plan, actor: PLANNER.id } } : {},
+  );
+  return { incident: row, created, decision: "incident", reason: summary };
+}
+
+/** Triage the newest untriaged run of each scenario (lazy hook for the list route; older replays are superseded). */
+export async function triageRecentRuns(ctx: IncidentCtx, limit = 6): Promise<string[]> {
+  const ids = await ctx.incidents.latestUntriagedPerScenario(limit);
+  const created: string[] = [];
+  for (const runId of ids) {
+    const r = await ensureIncidentForRun(ctx, runId);
+    if (r.created && r.incident) created.push(r.incident.id);
+  }
+  return created;
+}
+
+// ---------- views ----------
+
+export function listItem(r: IncidentRow) {
+  return {
+    id: r.id,
+    number: r.number,
+    runId: r.runId,
+    scenarioId: r.scenarioId,
+    service: r.service,
+    summary: r.summary,
+    status: r.status,
+    severity: r.severity,
+    severityReason: r.severityReason,
+    version: r.version,
+    attributedCause: r.state.processing?.attribution?.cause ?? null,
+    attributionConfirmedBy: r.state.decisions?.attributionConfirmedBy ?? null,
+    pendingApproval: r.state.processing?.pendingApproval ?? null,
+    createdAt: new Date(r.createdAtMs).toISOString(),
+    updatedAt: new Date(r.updatedAtMs).toISOString(),
+  };
+}
+
+export function gateView(l: Loaded, action: ProposedAction) {
+  const decision = gateFor(l, action);
+  return {
+    actionId: action.id,
+    argsDigest: actionDigest(action),
+    approverRole: decision.approverRole ?? approverRoleFor(l.analysis, action),
+    approval: approvalGrantFor(l.events, action.id),
+    decision,
+    /** Handing to a human changes no system: POST /actions runs it without the gate (Section 9 ESCALATED). */
+    exemptFromGate: action.level === "escalate",
+  };
+}
+
+export async function incidentDetail(ctx: IncidentCtx, l: Loaded) {
+  const { row, state, analysis: a, plan } = l;
+  const cluster = new SimulatedCluster(ctx.sql, row.runId);
+  await cluster.seed(a.revisions);
+  const [executions, objects, changes, prs, notifications] = await Promise.all([
+    ctx.idempotency.forIncident(row.id),
+    cluster.objects(),
+    cluster.changes(),
+    new GitPullRequestStore(ctx.sql).forIncident(row.id),
+    ctx.outbox.notifications(row.id, 30),
+  ]);
+  const evidenceIds = new Set(state.processing.attribution?.evidence ?? [...a.attribution.evidence.metrics, ...a.attribution.evidence.logs, ...a.attribution.evidence.spans].map((e) => e.id));
+  const rec = recommendedAction(l);
+  const { events: _e, ...stateNoEvents } = state;
+  return {
+    incident: {
+      ...listItem(row),
+      allowedCommands: allowedCommands(state.status),
+      clock: { nowMs: l.nowMs, now: new Date(l.nowMs).toISOString(), note: "incident time = scenario evaluation time + wall time since the replay" },
+    },
+    indicator: {
+      ...a.indicator,
+      measured: a.health.edge.measured,
+      raw: a.health.edge.raw,
+      exclusions: a.health.edge.exclusions,
+      tiers: a.health.edge.tiers,
+      budget: a.health.edge.budget,
+    },
+    attribution: {
+      processing: state.processing.attribution ?? null,
+      declined: state.processing.declined ?? null,
+      confirmedBy: state.decisions.attributionConfirmedBy ?? null,
+      corrections: state.decisions.corrections,
+      analysis: {
+        kind: a.attribution.kind,
+        summary: a.attribution.summary,
+        mechanism: a.attribution.mechanism,
+        candidates: a.attribution.candidates,
+        relatedChanges: a.attribution.relatedChanges,
+        intent: a.attribution.intent,
+        ruledOut: a.attribution.ruledOut,
+        unknowns: a.attribution.unknowns,
+        missingEvidence: a.attribution.missingEvidence,
+      },
+    },
+    evidence: {
+      refs: a.attribution.evidence,
+      metrics: a.metrics.filter((m) => evidenceIds.has(m.id)),
+      logs: a.logs.filter((x) => evidenceIds.has(x.id)),
+      spans: a.spans.filter((x) => evidenceIds.has(x.id)),
+      revisions: a.revisions,
+    },
+    blastRadius: a.blast,
+    severity: { current: row.severity, reason: row.severityReason, assessed: a.severity },
+    plan: plan
+      ? {
+          ...plan,
+          recommendedActionId: rec?.id ?? null,
+          gates: plan.actions.map((x) => gateView(l, x)),
+          autonomy: l.settings.autonomy,
+          effectiveAutonomy: l.settings.effectiveAutonomy,
+        }
+      : null,
+    planHistory: l.plans.map((p) => ({ id: p.id, digest: p.digest, actions: p.actions.length })),
+    pendingApproval: state.processing.pendingApproval ?? null,
+    decisions: state.decisions,
+    verification: state.processing.verification ?? null,
+    processing: stateNoEvents.processing,
+    closures: state.closures,
+    reopenings: state.reopenings,
+    escalations: state.escalations,
+    remediation: { executions, cluster: objects, clusterChanges: changes, pullRequests: prs },
+    settings: l.settings,
+    notifications,
+    history: l.events.map((e) => ({
+      version: e.version,
+      id: e.id,
+      type: e.type,
+      actor: e.actor,
+      ts: new Date(e.ts).toISOString(),
+      tsMs: e.ts,
+      recordedAt: new Date(e.recordedAtMs).toISOString(),
+      lifecycle: isLifecycleEvent(e.type),
+      payload: e.payload,
+    })),
+  };
+}
+
+export function assertStatus(state: IncidentState, allowed: string[], what: string) {
+  if (!allowed.includes(state.status)) {
+    throw conflict(
+      "INVALID_TRANSITION",
+      `Cannot ${what} while the incident is ${state.status}`,
+      `Current status is ${state.status}; allowed now: ${allowedCommands(state.status).join(", ") || "none"}. The incident was left unchanged.`,
+      { currentStatus: state.status, allowedCommands: allowedCommands(state.status) },
+    );
+  }
+}

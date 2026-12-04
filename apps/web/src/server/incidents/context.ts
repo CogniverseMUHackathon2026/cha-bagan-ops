@@ -1,0 +1,41 @@
+// Composition root for the incident services: the shared Ctx plus the incident adapters.
+// Applies any new migration once per process (the base Ctx may have been created before 002 existed).
+// Only the migration is cached: the store objects are cheap wrappers around the shared pool and are built
+// per call, so a hot reload never keeps serving an old adapter class.
+
+import { migrate } from "@ops/adapters";
+import { PgHeartbeat, PgIdempotencyStore, PgIncidentStore, PgOutbox, PgSettingsStore } from "@ops/adapters/src/db/incidentStore";
+import { getCtx, type Ctx } from "../context";
+import { repoPath } from "../paths";
+
+export interface IncidentCtx extends Ctx {
+  incidents: PgIncidentStore;
+  idempotency: PgIdempotencyStore;
+  settings: PgSettingsStore;
+  outbox: PgOutbox;
+  heartbeat: PgHeartbeat;
+}
+
+const g = globalThis as unknown as { __opsIncidentMigrated?: Promise<Ctx> };
+
+export async function getIncidentCtx(): Promise<IncidentCtx> {
+  if (!g.__opsIncidentMigrated) {
+    g.__opsIncidentMigrated = (async () => {
+      const base = await getCtx();
+      await migrate(base.sql, repoPath("packages/adapters/src/db/migrations"));
+      return base;
+    })().catch((err) => {
+      g.__opsIncidentMigrated = undefined;
+      throw err;
+    });
+  }
+  const base = await g.__opsIncidentMigrated;
+  return {
+    ...base,
+    incidents: new PgIncidentStore(base.sql),
+    idempotency: new PgIdempotencyStore(base.sql),
+    settings: new PgSettingsStore(base.sql),
+    outbox: new PgOutbox(base.sql),
+    heartbeat: new PgHeartbeat(base.sql),
+  };
+}
