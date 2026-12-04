@@ -1,0 +1,120 @@
+# R7: one OpenTelemetry Collector in front of three backends (metrics, logs, traces).
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+  prometheus:
+    config:
+      scrape_configs:
+        # The platform's own metrics endpoint on both API instances (R13).
+        - job_name: chabagan-api
+          scrape_interval: 15s
+          metrics_path: /api/metrics
+          static_configs:
+            - targets: ["host.docker.internal:3001", "host.docker.internal:3002"]
+        - job_name: otel-collector
+          scrape_interval: 15s
+          static_configs:
+            - targets: ["localhost:8888"]
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 400
+    spike_limit_mib: 100
+  batch:
+    send_batch_size: 1024
+    timeout: 2s
+  resource:
+    attributes:
+      - key: deployment.environment
+        value: hackathon-local
+        action: upsert
+      - key: platform
+        value: cha-bagan-ops
+        action: upsert
+  # Semantic-convention normalisation: old attribute names → current ones.
+  transform:
+    error_mode: ignore
+    trace_statements:
+      - context: span
+        statements:
+          - set(attributes["http.response.status_code"], attributes["http.status_code"]) where attributes["http.status_code"] != nil and attributes["http.response.status_code"] == nil
+          - delete_key(attributes, "http.status_code")
+          - set(attributes["server.address"], attributes["net.peer.name"]) where attributes["net.peer.name"] != nil and attributes["server.address"] == nil
+          - delete_key(attributes, "net.peer.name")
+          - set(attributes["http.request.method"], attributes["http.method"]) where attributes["http.method"] != nil and attributes["http.request.method"] == nil
+          - delete_key(attributes, "http.method")
+    log_statements:
+      - context: log
+        statements:
+          - set(attributes["http.response.status_code"], attributes["http.status_code"]) where attributes["http.status_code"] != nil and attributes["http.response.status_code"] == nil
+          - delete_key(attributes, "http.status_code")
+  # Keep every error trace, every slow trace, and a 10% sample of the rest.
+  tail_sampling:
+    decision_wait: 5s
+    num_traces: 20000
+    expected_new_traces_per_sec: 200
+    policies:
+      - name: keep-errors
+        type: status_code
+        status_code:
+          status_codes: [ERROR]
+      - name: keep-http-5xx-429
+        type: numeric_attribute
+        numeric_attribute:
+          key: http.response.status_code
+          min_value: 429
+          max_value: 599
+      - name: keep-slow
+        type: latency
+        latency:
+          threshold_ms: 1000
+      - name: sample-rest
+        type: probabilistic
+        probabilistic:
+          sampling_percentage: 10
+
+exporters:
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    # Off: scraped series already carry job/instance, and converting resource
+    # attributes too produces duplicate labels. Resource attributes are still
+    # exported once per target as target_info.
+    resource_to_telemetry_conversion:
+      enabled: false
+  otlphttp/loki:
+    endpoint: http://loki:3100/otlp
+  otlp/tempo:
+    endpoint: tempo:4317
+    tls:
+      insecure: true
+  debug:
+    verbosity: basic
+
+service:
+  extensions: [health_check]
+  telemetry:
+    metrics:
+      level: basic
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, transform, tail_sampling, batch]
+      exporters: [otlp/tempo]
+    metrics:
+      receivers: [otlp, prometheus]
+      processors: [memory_limiter, resource, batch]
+      exporters: [prometheus]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, transform, batch]
+      exporters: [otlphttp/loki]

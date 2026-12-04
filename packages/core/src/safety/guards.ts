@@ -1,0 +1,230 @@
+// The eight guards, in the Section 19 order. Each one names itself and the facts behind its verdict.
+// To add a guard, write one more Guard and put it in the array: no existing guard changes.
+
+import type { Guard, SafetyVerdict, SafetyContext } from "./types";
+
+const pass = (reason: string, facts?: SafetyVerdict["facts"]): SafetyVerdict => ({ outcome: "pass", reason, facts });
+const hold = (reason: string, facts?: SafetyVerdict["facts"]): SafetyVerdict => ({ outcome: "hold", reason, facts });
+const block = (reason: string, escalate: boolean, facts?: SafetyVerdict["facts"]): SafetyVerdict => ({
+  outcome: "block",
+  reason,
+  escalate,
+  facts,
+});
+
+const minutes = (ms: number) => Math.max(0, Math.floor(ms / 60_000));
+const objectName = (ctx: SafetyContext) =>
+  ctx.targetRevision
+    ? `${ctx.targetRevision.objectKind}/${ctx.targetRevision.objectName}`
+    : ctx.action.target
+      ? `${ctx.action.target.kind}/${ctx.action.target.name}`
+      : "the target";
+
+/** Most recent moment a human touched the change: latest of commit, merge and sync times (errata #10). */
+function lastTouchMs(ctx: SafetyContext): { ms: number; which: string } | null {
+  const r = ctx.targetRevision;
+  if (!r) return null;
+  const cands: [number | undefined, string][] = [
+    [r.committedAtMs, "committed"],
+    [r.mergedAtMs, "merged"],
+    [r.syncedAtMs, "synced"],
+  ];
+  let best: { ms: number; which: string } | null = null;
+  for (const [ms, which] of cands) if (ms !== undefined && (!best || ms > best.ms)) best = { ms, which };
+  return best;
+}
+
+export const humanRecencyGuard: Guard = {
+  id: "human_recency",
+  name: "Recent human change",
+  check(ctx) {
+    const r = ctx.targetRevision;
+    if (!r) return pass("No configuration change is being undone");
+    const touch = lastTouchMs(ctx)!;
+    const age = minutes(ctx.nowMs - r.committedAtMs);
+    const limit = ctx.policy.humanRecencyMinutes;
+    const humans = [r.authorKind === "human" ? r.author : null, r.mergedBy && !/\[bot\]|-bot$|^bot/.test(r.mergedBy) ? r.mergedBy : null]
+      .filter(Boolean)
+      .join(", merged by ");
+    if (r.authorKind !== "human") {
+      return pass(`${objectName(ctx)} was last changed by ${r.authorKind} "${r.author}" ${age} min ago`, { author: r.author, ageMinutes: age });
+    }
+    const sinceTouch = minutes(ctx.nowMs - touch.ms);
+    if (ctx.nowMs - r.committedAtMs < limit * 60_000 || ctx.nowMs - touch.ms < limit * 60_000) {
+      return hold(
+        `${humans} changed ${objectName(ctx)} (${r.field}: ${r.previousValue} → ${r.currentValue}) ${age} min ago, ` +
+          `${touch.which} ${sinceTouch} min ago (< ${limit} min). A human owns this change: propose and wait.`,
+        { author: r.author, ageMinutes: age, limitMinutes: limit, commit: r.commitSha },
+      );
+    }
+    return pass(`${r.author} changed ${objectName(ctx)} ${age} min ago (≥ ${limit} min)`, { author: r.author, ageMinutes: age });
+  },
+};
+
+export const emergencyGuard: Guard = {
+  id: "emergency",
+  name: "Declared emergency",
+  check(ctx) {
+    const r = ctx.targetRevision;
+    if (!r) return pass("No configuration change is being undone");
+    let pattern: RegExp;
+    try {
+      pattern = new RegExp(ctx.policy.emergencyPattern);
+    } catch {
+      return block(`Emergency pattern "${ctx.policy.emergencyPattern}" is not a valid expression; failing closed`, true);
+    }
+    const record = r.changeRecordId ? ctx.changeRecords?.find((c) => c.id === r.changeRecordId) : undefined;
+    const openEmergency = record && record.type === "emergency" && record.status === "open";
+    const matches = pattern.test(r.message);
+    if (matches || r.isEmergency || openEmergency) {
+      const why = [
+        matches ? `commit ${r.commitSha} message "${r.message}" matches ${ctx.policy.emergencyPattern}` : null,
+        r.isEmergency && !matches ? `revision ${r.id} is flagged as an emergency change` : null,
+        openEmergency ? `emergency change record ${record!.id} is open` : null,
+      ]
+        .filter(Boolean)
+        .join("; ");
+      return hold(`${why}. Deliberate mitigation by ${r.author}: never auto-reverted.`, {
+        author: r.author,
+        commit: r.commitSha,
+        changeRecord: record?.id ?? "",
+      });
+    }
+    if (/\b(hotfix|mitigat|freeze|incident)\b/i.test(r.message)) {
+      return pass(
+        `Message "${r.message}" hints at intent but does not match the declared pattern ${ctx.policy.emergencyPattern}; read as evidence, not as a declaration`,
+        { ambiguousIntent: true },
+      );
+    }
+    return pass(`No emergency declaration on ${r.commitSha}`);
+  },
+};
+
+export const selfHealGuard: Guard = {
+  id: "self_heal",
+  name: "Self-healing controller ownership",
+  check(ctx) {
+    const g = ctx.gitops;
+    const t = ctx.action.target;
+    if (!g || !t) return pass("No GitOps controller owns the target");
+    const sameRepo = !t.repository || t.repository === g.repository;
+    const managed = sameRepo && !!t.path && g.managedPaths.some((p) => t.path!.startsWith(p));
+    if (!managed) return pass(`${g.controller} does not manage ${t.path ?? objectName(ctx)}`);
+    if (ctx.action.channel === "git_pr") {
+      return pass(`Change goes through ${g.repository} as a pull request; ${g.controller} will sync it, not fight it`, {
+        controller: g.controller,
+      });
+    }
+    if (!g.selfHeal) {
+      return pass(`${g.controller} manages ${t.path} but self-heal is off; an out-of-band change will drift until the next sync`, {
+        controller: g.controller,
+      });
+    }
+    const every = g.reconcileIntervalSeconds ?? 30;
+    return block(
+      `${g.controller} has self-heal on ${g.repository}/${t.path} and re-applies Git every ~${every} s. ` +
+        `Applying ${ctx.action.title} to the live cluster would be reverted and flap. Refusing: two controllers would contend for ${t.kind}/${t.name}. ` +
+        `Remediate through Git instead.`,
+      true,
+      { controller: g.controller, path: `${g.repository}/${t.path}`, reconcileSeconds: every },
+    );
+  },
+};
+
+export const syncWindowGuard: Guard = {
+  id: "sync_window",
+  name: "Sync window",
+  check(ctx) {
+    const w = ctx.gitops?.syncWindow;
+    if (!w || w.open) return pass("No closed sync window applies");
+    if (ctx.action.channel !== "git_pr") return pass("Action does not depend on a GitOps sync");
+    return hold(
+      `Sync window for ${ctx.gitops!.controller} is closed${w.reason ? ` (${w.reason})` : ""}; a merged revert would not reach the cluster until it opens`,
+      { controller: ctx.gitops!.controller },
+    );
+  },
+};
+
+export const idempotencyGuard: Guard = {
+  id: "idempotency",
+  name: "Idempotency and reversibility",
+  check(ctx) {
+    const a = ctx.action;
+    if (!ctx.argsDigest) return block("Action has no idempotency key/argument digest; refusing to execute", false);
+    if (a.idempotency === "irreversible") return hold(`${a.title} is irreversible (${a.reversibility}); needs a human`);
+    if (a.idempotency === "non_idempotent") return hold(`${a.title} is not idempotent: a replay would change the world twice; needs a human`);
+    if (!a.reversible) return hold(`${a.title} cannot be undone (${a.reversibility}); needs a human`);
+    return pass(`Idempotent and reversible: ${a.reversibility}`);
+  },
+};
+
+export const blastRadiusGuard: Guard = {
+  id: "blast_radius",
+  name: "Blast radius",
+  check(ctx) {
+    const b = ctx.action.blastRadius;
+    const max = ctx.policy.maxAutoBlastObjects;
+    if (b.scope === "service" || b.scope === "multi_service" || b.objects.length > max) {
+      return hold(`Touches ${b.description} (${b.objects.length} object(s), scope ${b.scope}); more than ${max} object(s) needs a human`, {
+        objects: b.objects.length,
+      });
+    }
+    return pass(`Limited to ${b.description}`, { objects: b.objects.length });
+  },
+};
+
+export const autonomyGuard: Guard = {
+  id: "autonomy",
+  name: "Autonomy level",
+  check(ctx) {
+    if (ctx.killSwitch) return block("Kill switch is on: every incident is at L0 (observe only)", false);
+    switch (ctx.autonomy) {
+      case "L0":
+        return block("Autonomy L0: the agent may only observe and explain", false);
+      case "L1":
+        return hold("Autonomy L1: the agent suggests; a human confirms each action");
+      case "L2":
+        return hold("Autonomy L2: a named human must approve this exact action and its arguments");
+      case "L3":
+        if (ctx.action.channel === "git_pr") return hold("Git remediation (R11) always needs human approval and CI, even at L3");
+        if (!ctx.action.allowlisted) return hold(`${ctx.action.title} is not on the L3 allowlist`);
+        return pass("Autonomy L3 and the action is allowlisted");
+    }
+  },
+};
+
+export const approvalGuard: Guard = {
+  id: "approval",
+  name: "Human approval",
+  check(ctx, prior) {
+    const holds = prior.filter((t) => t.outcome === "hold");
+    const t = ctx.targetRevision?.objectKind ?? ctx.action.target?.kind ?? "";
+    const role = ctx.policy.approverRoleByObjectKind[t] ?? ctx.policy.defaultApproverRole;
+    if (holds.length === 0) return pass("No earlier guard requires a human");
+    const a = ctx.approval;
+    if (a) {
+      if (a.approverKind !== "human") return hold(`Approval by ${a.approverKind} "${a.approvedBy}" does not count; a human ${role} must approve`);
+      if (a.actionId !== ctx.action.id) return hold(`Approval on record is for ${a.actionId}, not ${ctx.action.id}`);
+      if (a.argsDigest !== ctx.argsDigest) return hold("Approval on record was for different arguments; approve the exact action again");
+      return pass(`Approved by ${a.approvedBy} (${a.role})`, { approvedBy: a.approvedBy });
+    }
+    const requested = ctx.approvalRequestedAtMs;
+    const timeout = ctx.policy.approvalTimeoutMinutes;
+    if (requested !== undefined && ctx.nowMs - requested > timeout * 60_000) {
+      return block(`No approval within ${timeout} min of the request; escalating (approval is never automatic)`, true);
+    }
+    return { outcome: "hold", reason: `Needs approval from a ${role}: ${holds.map((h) => h.guardName).join(", ")}`, approverRole: role };
+  },
+};
+
+/** Section 19 order: human-recency → emergency → self-heal → sync window → idempotency → blast radius → autonomy → approval. */
+export const DEFAULT_GUARDS: Guard[] = [
+  humanRecencyGuard,
+  emergencyGuard,
+  selfHealGuard,
+  syncWindowGuard,
+  idempotencyGuard,
+  blastRadiusGuard,
+  autonomyGuard,
+  approvalGuard,
+];

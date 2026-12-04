@@ -3,3 +3,5 @@ export * from "./fixtures/loadScenario";
 export * from "./config/loadConfig";
 export * from "./db/client";
 export * from "./db/stores";
+export * from "./reasoning";
+export * from "./agent-tools/fixtureTools";

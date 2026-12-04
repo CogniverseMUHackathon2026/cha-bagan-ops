@@ -10,7 +10,10 @@
     "typecheck": "pnpm -r typecheck",
     "fixtures": "tsx scripts/fixtures/generate.ts",
     "slo:report": "tsx scripts/slo-report.ts",
-    "setup": "pnpm install && pnpm fixtures && docker compose up -d postgres"
+    "setup": "pnpm install && pnpm fixtures && pnpm fixtures:advanced && docker compose up -d postgres",
+    "fixtures:advanced": "tsx scripts/fixtures/generate-advanced.ts",
+    "check": "tsx scripts/check-attribution.ts && tsx scripts/check-safety.ts && tsx scripts/check-agent.ts",
+    "infra:up": "docker compose -f infra/docker-compose.observability.yml up -d"
   },
   "packageManager": "pnpm@11.18.0",
   "dependencies": {
