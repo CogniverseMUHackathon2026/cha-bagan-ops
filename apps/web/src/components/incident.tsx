@@ -1,8 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import {
   Ban,
   Check,
@@ -23,6 +22,7 @@ import {
 } from "lucide-react";
 import type { GateDecision, LogLine, MetricSample, ProposedAction, TraceSpan } from "@ops/core";
 import { hhmmss, int } from "@/lib/format";
+import { CONSOLE_HUMAN, LEVELS, updateSettings, useSettingsBroadcast, type Level } from "./settings-client";
 
 /* ================================================================ */
 /* Evidence tabs                                                     */
@@ -266,44 +266,215 @@ const GUARD_ICON: Record<string, typeof Clock> = {
   approval: GitBranch,
 };
 
+/** Confirmation copy for a change of the platform-wide autonomy level. */
+const LEVEL_CHANGE: Record<Level, string> = {
+  L0: "The agent only observes and explains; every action is refused.",
+  L1: "The agent suggests; a human confirms each action.",
+  L2: "A named human approves each exact action and its arguments.",
+  L3: "Allowlisted, idempotent, reversible actions run without approval. Git changes and anything off the allowlist still need a human.",
+};
+
+/**
+ * The real autonomy setting (PUT /api/settings), not a preview: the server gates every action at this level,
+ * so the plan below is re-gated by the server after a change. One inline confirmation; audited as the console's human.
+ */
+function AutonomyControl({
+  autonomy,
+  killSwitch,
+  effective,
+  known,
+}: {
+  autonomy: Level;
+  killSwitch: boolean;
+  effective: Level;
+  known: boolean;
+}) {
+  const router = useRouter();
+  const [pending, setPending] = useState<Level | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [refreshing, startRefresh] = useTransition();
+
+  const apply = async () => {
+    if (!pending) return;
+    setBusy(true);
+    setErr(null);
+    const r = await updateSettings({ autonomy: pending }, "changed from the incident console");
+    setBusy(false);
+    if (!r.ok) return setErr(r.message);
+    setPending(null);
+    startRefresh(() => router.refresh());
+  };
+
+  return (
+    <div className="px-5 pt-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="label">Agent autonomy</div>
+          <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-ink-3">
+            {refreshing ? (
+              <>
+                <Loader2 size={11} className="animate-spin" /> re-gating the plan…
+              </>
+            ) : killSwitch ? (
+              <span className="font-semibold text-crit-ink">kill switch on · effective L0</span>
+            ) : known ? (
+              "server setting · every incident"
+            ) : (
+              "settings unavailable · showing L2"
+            )}
+          </div>
+        </div>
+        <div className="seg" role="radiogroup" aria-label="Autonomy level (changes the server setting for every incident)">
+          {LEVELS.map((l) => (
+            <button
+              key={l}
+              type="button"
+              role="radio"
+              aria-checked={l === autonomy}
+              data-on={l === autonomy}
+              disabled={busy || refreshing || !known}
+              onClick={() => {
+                setErr(null);
+                setPending(l === autonomy ? null : l);
+              }}
+              className={`${l === pending ? "ring-1 ring-warn" : ""} ${killSwitch && l === autonomy ? "line-through decoration-crit/70" : ""} disabled:cursor-default`}
+            >
+              {l}
+            </button>
+          ))}
+        </div>
+      </div>
+      {killSwitch && (
+        <div className="mt-2.5 flex gap-2 rounded-lg bg-crit-soft px-3 py-2 text-[12px] leading-snug text-crit-ink ring-1 ring-crit/25" role="status">
+          <Ban size={14} className="mt-[1px] flex-none" />
+          <span>
+            Kill switch is on: the agent runs at L0 and every action below is refused. Set to {autonomy}; release the switch in the sidebar to return to it.
+          </span>
+        </div>
+      )}
+      {pending && (
+        <div className="rise mt-2.5 rounded-lg bg-surface-2 p-3 ring-1 ring-line" role="group" aria-label={`Confirm autonomy ${pending}`}>
+          <div className="text-[12.5px] font-semibold text-ink">
+            Set autonomy {autonomy} → {pending} for every incident?
+          </div>
+          <div className="mt-1 text-[12px] leading-snug text-ink-2">
+            {LEVEL_CHANGE[pending]} <span className="text-ink-4">Audited as {CONSOLE_HUMAN}.</span>
+          </div>
+          <div className="mt-2.5 flex gap-2">
+            <button className="btn btn-primary !h-7 !px-2.5 !text-[12px]" onClick={apply} disabled={busy} autoFocus>
+              {busy && <Loader2 size={12} className="animate-spin" />} Set {pending}
+            </button>
+            <button className="btn btn-ghost !h-7 !px-2.5 !text-[12px]" onClick={() => setPending(null)} disabled={busy}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {err && (
+        <div className="mt-2 text-[12px] leading-snug text-crit-ink [overflow-wrap:anywhere]" role="alert">
+          {err}
+        </div>
+      )}
+      {effective !== autonomy && !killSwitch && <div className="mt-1 text-[11.5px] text-ink-3">Effective level {effective}.</div>}
+    </div>
+  );
+}
+
+/** A latest lifecycle detail for an incident that is mid-flight: what last happened to its action. */
+function useInFlightDetail(incidentId: string | null, enabled: boolean) {
+  const [detail, setDetail] = useState<{ since: string | null; last: string | null; executions: { actionId: string; state: string }[] } | null>(null);
+  useEffect(() => {
+    if (!incidentId || !enabled) return;
+    let live = true;
+    fetch(`/api/incidents/${incidentId}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!live || !d) return;
+        const notes = ((d.notifications ?? []) as { body?: string; subject?: string; created_at?: string }[])
+          .filter((n) => n.created_at)
+          .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+        setDetail({
+          since: d.incident?.updatedAt ?? null,
+          last: notes[0] ? `${notes[0].subject ?? ""}${notes[0].body ? ` — ${notes[0].body}` : ""}` : null,
+          executions: ((d.remediation?.executions ?? []) as { actionId: string; state: string }[]).map((x) => ({ actionId: x.actionId, state: x.state })),
+        });
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [incidentId, enabled]);
+  return detail;
+}
+
+function InFlightCard({ status, incidentId }: { status: "EXECUTING" | "VERIFYING"; incidentId: string | null }) {
+  const d = useInFlightDetail(incidentId, true);
+  const executing = status === "EXECUTING";
+  return (
+    <div className="mt-2 rounded-xl bg-info-soft px-3.5 py-3 text-info-ink ring-1 ring-info/30" role="status">
+      <div className="flex items-center gap-2 text-[13px] font-semibold">
+        <span className="dot dot-live" />
+        {executing ? "Executing: an approved action started and has not finished" : "Verifying: the fix was applied; recovery is not confirmed yet"}
+      </div>
+      <div className="mt-1 text-[12px] leading-snug opacity-90 [overflow-wrap:anywhere]">
+        {executing
+          ? "Approving again would not help: the approval is already on record. If it is stuck, hand it to a human; nothing else runs meanwhile."
+          : "Check recovery now (cause removed and symptom resolved), or hand the incident to a human."}
+      </div>
+      {d && (
+        <div className="mono mt-2 text-[11px] leading-snug text-ink-3 [overflow-wrap:anywhere]">
+          {d.executions.length > 0 && <div>executions: {d.executions.map((x) => `${x.actionId} ${x.state}`).join(" · ")}</div>}
+          {d.last && <div className="mt-0.5">last: {d.last.length > 220 ? `${d.last.slice(0, 220)}…` : d.last}</div>}
+          {d.since && <div className="mt-0.5">status since {d.since.replace("T", " ").slice(0, 19)} UTC</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function PlanPanel({
   actions,
   gates,
   autonomy,
+  killSwitch = false,
+  effectiveAutonomy,
+  settingsKnown = true,
   scenario,
   incidentId = null,
   liveStatus = null,
 }: {
   actions: ProposedAction[];
   gates: { actionId: string; decision: GateDecision }[];
-  autonomy: string;
+  /** The server's configured autonomy level (GET /api/settings); the gates were evaluated at it. */
+  autonomy: Level;
+  killSwitch?: boolean;
+  effectiveAutonomy?: Level;
+  /** False when the settings store could not be read (the gates then show the L2 default). */
+  settingsKnown?: boolean;
   scenario: string;
   /** The incident the API opened for this replay; the buttons act on it. */
   incidentId?: string | null;
   /** Lifecycle status from the incident API: a resolved or escalated incident no longer invites running an action. */
   liveStatus?: string | null;
 }) {
+  const router = useRouter();
   const [sel, setSel] = useState(actions[0]?.id ?? null);
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState<null | FlowMode>(null);
   const [showArgs, setShowArgs] = useState(false);
   const resolved = liveStatus === "RESOLVED" || liveStatus === "CLOSED";
   const escalated = liveStatus === "ESCALATED";
+  const inFlight = liveStatus === "EXECUTING" || liveStatus === "VERIFYING" ? liveStatus : null;
   const action = actions.find((a) => a.id === sel) ?? null;
   const gate = gates.find((g) => g.actionId === sel)?.decision ?? null;
+  // Another tab (or the sidebar's kill switch in another tab) changed the setting: re-gate from the server.
+  const refresh = useCallback(() => router.refresh(), [router]);
+  useSettingsBroadcast(refresh);
 
   return (
     <div>
-      {/* autonomy */}
-      <div className="flex items-center justify-between px-5 pt-4">
-        <div className="label">Agent autonomy</div>
-        <div className="seg" role="radiogroup" aria-label="Autonomy level">
-          {["L0", "L1", "L2", "L3"].map((l) => (
-            <Link key={l} href={`/incidents/${scenario}?autonomy=${l}`} data-on={l === autonomy} scroll={false} role="radio" aria-checked={l === autonomy}>
-              {l}
-            </Link>
-          ))}
-        </div>
-      </div>
+      {/* autonomy: the server's setting, not a preview */}
+      <AutonomyControl autonomy={autonomy} killSwitch={killSwitch} effective={effectiveAutonomy ?? (killSwitch ? "L0" : autonomy)} known={settingsKnown} />
 
       {/* actions */}
       <div className="mt-3 flex flex-col gap-1.5 px-3">
@@ -355,35 +526,44 @@ export function PlanPanel({
             {gate.trace.map((t, i) => {
               const Icon = GUARD_ICON[t.guardId] ?? ShieldCheck;
               const last = i === gate.trace.length - 1;
-              const tone =
-                t.outcome === "block" ? "text-crit bg-crit-soft ring-crit/30" : t.outcome === "hold" ? "text-warn bg-warn-soft ring-warn/30" : "text-accent bg-accent-soft ring-accent/25";
+              // The core records guards after a block as "pass" with facts.skipped: they were never consulted.
+              const skipped = t.facts?.skipped === true;
+              const nextSkipped = gate.trace[i + 1]?.facts?.skipped === true;
+              const tone = skipped
+                ? "text-ink-4 bg-surface ring-0 border border-dashed border-line-strong"
+                : t.outcome === "block"
+                  ? "text-crit bg-crit-soft ring-1 ring-crit/30"
+                  : t.outcome === "hold"
+                    ? "text-warn bg-warn-soft ring-1 ring-warn/30"
+                    : "text-accent bg-accent-soft ring-1 ring-accent/25";
               return (
                 <li key={t.guardId} className="relative flex gap-3 pb-3">
-                  {!last && <span className="absolute left-[13px] top-7 h-[calc(100%-22px)] w-px bg-line-strong" />}
-                  <span className={`relative z-[1] grid h-[27px] w-[27px] flex-none place-items-center rounded-full ring-1 ${tone}`}>
-                    <Icon size={13} strokeWidth={2.4} />
+                  {!last && (
+                    <span
+                      className={`absolute left-[13px] top-7 h-[calc(100%-22px)] w-0 border-l ${nextSkipped ? "border-dashed border-line-strong" : "border-line-strong"}`}
+                    />
+                  )}
+                  <span className={`relative z-[1] grid h-[27px] w-[27px] flex-none place-items-center rounded-full ${tone}`}>
+                    <Icon size={13} strokeWidth={skipped ? 2 : 2.4} />
                   </span>
                   <div className="min-w-0 pt-0.5">
                     <div className="flex items-center gap-2">
-                      <span className="text-[12.5px] font-semibold text-ink">{t.guardName}</span>
+                      <span className={`text-[12.5px] font-semibold ${skipped ? "text-ink-3" : "text-ink"}`}>{t.guardName}</span>
                       <span
                         className={`text-[10.5px] font-bold uppercase tracking-wide ${
-                          t.outcome === "block" ? "text-crit" : t.outcome === "hold" ? "text-warn-ink" : "text-accent-ink"
+                          skipped ? "text-ink-4" : t.outcome === "block" ? "text-crit" : t.outcome === "hold" ? "text-warn-ink" : "text-accent-ink"
                         }`}
                       >
-                        {t.outcome}
+                        {skipped ? "skipped" : t.outcome}
                       </span>
                     </div>
-                    <div className="mt-0.5 text-[12px] leading-snug text-ink-3 [overflow-wrap:anywhere]">{t.reason}</div>
+                    <div className={`mt-0.5 text-[12px] leading-snug [overflow-wrap:anywhere] ${skipped ? "text-ink-4" : "text-ink-3"}`}>
+                      {skipped ? "Not consulted: the chain stopped at the block above." : t.reason}
+                    </div>
                   </div>
                 </li>
               );
             })}
-            {gate.trace.length < 8 && (
-              <li className="flex items-center gap-3 pl-[3px] text-[12px] text-ink-4">
-                <Ban size={14} /> Chain stopped: later guards are not consulted after a block.
-              </li>
-            )}
           </ol>
 
           {resolved ? (
@@ -393,6 +573,8 @@ export function PlanPanel({
                 This plan has run. The gate above shows what it checked; replay the scenario to open a fresh incident and act again.
               </div>
             </div>
+          ) : inFlight ? (
+            <InFlightCard status={inFlight} incidentId={incidentId} />
           ) : (
             <Verdict gate={gate} />
           )}
@@ -413,19 +595,32 @@ export function PlanPanel({
                 Read-only: a human owns this incident
               </div>
             ) : resolved ? (
-              <button className="btn btn-outline flex-1" onClick={() => setConfirm(true)}>
+              <button className="btn btn-outline flex-1" onClick={() => setConfirm("run")}>
                 <RotateCcw size={15} /> Replay as a fresh incident
               </button>
+            ) : inFlight === "EXECUTING" ? (
+              <button className="btn btn-outline flex-1" onClick={() => setConfirm("escalate")}>
+                <ShieldX size={15} /> Escalate to a human
+              </button>
+            ) : inFlight === "VERIFYING" ? (
+              <>
+                <button className="btn btn-primary flex-1" onClick={() => setConfirm("verify")}>
+                  <CircleCheck size={15} /> Check recovery
+                </button>
+                <button className="btn btn-outline" onClick={() => setConfirm("escalate")}>
+                  <ShieldX size={15} /> Escalate
+                </button>
+              </>
             ) : gate.outcome === "execute" ? (
-              <button className="btn btn-primary flex-1" onClick={() => setConfirm(true)}>
+              <button className="btn btn-primary flex-1" onClick={() => setConfirm("run")}>
                 <ShieldCheck size={15} /> Run within guardrails
               </button>
             ) : gate.outcome === "requires_approval" ? (
-              <button className="btn btn-primary flex-1" onClick={() => setConfirm(true)}>
+              <button className="btn btn-primary flex-1" onClick={() => setConfirm("run")}>
                 <Hand size={15} /> Approve as {gate.approverRole}
               </button>
             ) : (
-              <button className="btn btn-outline flex-1" onClick={() => setConfirm(true)}>
+              <button className="btn btn-outline flex-1" onClick={() => setConfirm("escalate")}>
                 <ShieldX size={15} /> Escalate to a human
               </button>
             )}
@@ -436,7 +631,18 @@ export function PlanPanel({
         </div>
       )}
 
-      {confirm && action && gate && <ConfirmDialog action={action} gate={gate} onClose={() => setConfirm(false)} incidentId={incidentId} all={actions} scenario={scenario} liveStatus={liveStatus} />}
+      {confirm && action && gate && (
+        <ConfirmDialog
+          action={action}
+          gate={gate}
+          mode={confirm}
+          onClose={() => setConfirm(null)}
+          incidentId={incidentId}
+          all={actions}
+          scenario={scenario}
+          liveStatus={liveStatus}
+        />
+      )}
     </div>
   );
 }
@@ -527,11 +733,14 @@ const alreadyResolved = (incidentId: string | null) => ({
   canReplay: true,
 });
 
+/** run: approve (when the gate holds) → execute → verify; escalate: hand to a human; verify: re-check recovery (VERIFYING). */
+type FlowMode = "run" | "escalate" | "verify";
+
 function useIncidentFlow(
   incidentId: string | null,
   action: ProposedAction,
   all: ProposedAction[],
-  mode: "run" | "escalate",
+  mode: FlowMode,
   scenario: string,
   knownStatus: string | null = null,
 ) {
@@ -539,7 +748,9 @@ function useIncidentFlow(
   const [steps, setSteps] = useState<FlowStep[]>(() =>
     mode === "escalate"
       ? [{ key: "escalate", label: "Hand the incident to a human", state: "idle" }]
-      : [
+      : mode === "verify"
+        ? [{ key: "verify", label: "Verify: cause removed and symptom resolved", state: "idle" }]
+        : [
           { key: "approve", label: "Record approval for these exact arguments", state: "idle" },
           { key: "execute", label: "Execute once (idempotency key)", state: "idle" },
           { key: "verify", label: "Verify: cause removed and symptom resolved", state: "idle" },
@@ -591,18 +802,47 @@ function useIncidentFlow(
     setDone(null);
     try {
       const det = await fetch(`/api/incidents/${incidentId}`).then((r) => r.json());
-      const apiActions: ApiAction[] = det?.plan?.actions ?? [];
-      const target = matchAction(apiActions, action, all);
-      if (!target) {
-        setDone({ ok: false, message: `${incidentId} has no matching action in its current plan (status ${det?.incident?.status ?? "unknown"}).`, canClose: false });
+      const st: string | null = det?.incident?.status ?? null;
+      if (st) setStatus(st);
+
+      if (mode === "verify") {
+        set("verify", "run");
+        const v = await post(`/api/incidents/${incidentId}/verification`, { actor: "auto-agent" });
+        if (!v.ok) return fail("verify", v);
+        setStatus(v.json?.incident?.status ?? null);
+        const vr = v.json?.verification;
+        const recovered = !!vr?.recovered;
+        set("verify", recovered ? "ok" : "fail", `cause removed: ${vr?.causeRemoved ? "yes" : "no"} · symptom resolved: ${vr?.symptomResolved ? "yes" : "no"}`);
+        setDone({
+          ok: recovered,
+          message: recovered ? "Recovery verified. A human can now close the incident." : vr?.reason ?? "Not recovered yet: the incident goes back to planning.",
+          canClose: recovered,
+        });
         return;
       }
-      const g: ApiGate | undefined = (det.plan.gates as ApiGate[]).find((x) => x.actionId === target.id);
+
+      const apiActions: ApiAction[] = det?.plan?.actions ?? [];
+      // A stuck EXECUTING incident is escalated against the action a human already approved, when it is in this plan.
+      const approved = ((det?.decisions?.approvals ?? []) as { actionId: string; decision: string }[])
+        .filter((a) => a.decision === "approved" && apiActions.some((x) => x.id === a.actionId))
+        .at(-1)?.actionId;
+      const target =
+        mode === "escalate" && st === "EXECUTING" && approved ? apiActions.find((x) => x.id === approved) : matchAction(apiActions, action, all);
+      if (!target) {
+        setDone({ ok: false, message: `${incidentId} has no matching action in its current plan (status ${st ?? "unknown"}).`, canClose: false });
+        return;
+      }
+      const g: ApiGate | undefined = ((det.plan?.gates ?? []) as ApiGate[]).find((x) => x.actionId === target.id);
       const human = DEMO_HUMAN[g?.approverRole ?? "sre-on-call"] ?? "sre-demo";
 
       if (mode === "escalate") {
         set("escalate", "run");
-        const r = await post(`/api/incidents/${incidentId}/approvals`, { decision: "escalate", action_id: target.id, actor: human, reason: "escalated from the console" });
+        const r = await post(`/api/incidents/${incidentId}/approvals`, {
+          decision: "escalate",
+          action_id: target.id,
+          actor: human,
+          reason: st === "EXECUTING" ? `escalated from the console: ${target.id} was approved but its execution did not finish` : "escalated from the console",
+        });
         if (!r.ok) return fail("escalate", r);
         setStatus(r.json?.incident?.status ?? null);
         set("escalate", "ok", `status ${r.json?.incident?.status ?? "ESCALATED"} · owner ${human}`);
@@ -678,6 +918,7 @@ function StepIcon({ s }: { s: StepState }) {
 function ConfirmDialog({
   action,
   gate,
+  mode: asked,
   onClose,
   incidentId,
   all,
@@ -686,14 +927,19 @@ function ConfirmDialog({
 }: {
   action: ProposedAction;
   gate: GateDecision;
+  mode: FlowMode;
   onClose: () => void;
   incidentId: string | null;
   all: ProposedAction[];
   scenario: string;
   liveStatus?: string | null;
 }) {
-  const mode = gate.outcome === "refused" ? "escalate" : "run";
+  // A refused gate can only be escalated, whatever button opened the dialog.
+  const mode: FlowMode = asked === "run" && gate.outcome === "refused" ? "escalate" : asked;
   const flow = useIncidentFlow(incidentId, action, all, mode, scenario, liveStatus);
+  const eyebrow =
+    mode === "escalate" ? "Escalation" : mode === "verify" ? "Verification" : gate.outcome === "requires_approval" ? "Approval" : "Run action";
+  const primary = mode === "escalate" ? "Escalate" : mode === "verify" ? "Check recovery" : gate.outcome === "requires_approval" ? "Approve and run" : "Run";
   const box = useRef<HTMLDivElement>(null);
   const { busy } = flow;
   // Modal behaviour: focus lands inside, Esc cancels (not while a request is in flight), focus returns on close.
@@ -721,7 +967,7 @@ function ConfirmDialog({
         aria-labelledby="confirm-title"
       >
         <div className="px-6 pt-6">
-          <div className="eyebrow">{gate.outcome === "requires_approval" ? "Approval" : gate.outcome === "execute" ? "Run action" : "Escalation"}</div>
+          <div className="eyebrow">{eyebrow}</div>
           <h3 id="confirm-title" className="display mt-2 text-[22px] text-ink">
             {action.title}
           </h3>
@@ -735,8 +981,11 @@ function ConfirmDialog({
           </div>
           {!started ? (
             <p className="mt-3 text-[12px] leading-relaxed text-ink-3">
-              Your approval covers exactly these arguments. If anything changes, the safety chain asks again. The server re-runs every guard
-              before acting, and every decision is written to the audit log with your name.
+              {mode === "escalate"
+                ? `A named human takes ownership${liveStatus ? ` of this ${liveStatus.toLowerCase().replace(/_/g, " ")} incident` : ""}; the agent goes read-only and nothing more runs automatically. The hand-over is written to the audit log.`
+                : mode === "verify"
+                  ? "Re-reads the live config and the user-visible error rate: was the cause removed, and did the symptom clear? Nothing is changed."
+                  : "Your approval covers exactly these arguments. If anything changes, the safety chain asks again. The server re-runs every guard before acting, and every decision is written to the audit log with your name."}
             </p>
           ) : (
             <ol className="mt-4 flex flex-col gap-2.5" aria-live="polite">
@@ -790,7 +1039,7 @@ function ConfirmDialog({
             !flow.done && (
               <button className="btn btn-primary" onClick={flow.start} disabled={flow.busy || !incidentId}>
                 {flow.busy && <Loader2 size={14} className="animate-spin" />}
-                {gate.outcome === "requires_approval" ? "Approve and run" : gate.outcome === "execute" ? "Run" : "Escalate"}
+                {primary}
               </button>
             )
           )}

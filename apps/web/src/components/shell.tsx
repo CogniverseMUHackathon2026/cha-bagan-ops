@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   Activity,
   BookOpenCheck,
@@ -13,6 +13,7 @@ import {
   Gauge,
   History,
   LayoutDashboard,
+  Loader2,
   Moon,
   Network,
   Play,
@@ -22,6 +23,7 @@ import {
   Sun,
 } from "lucide-react";
 import { LogoMark } from "./brand";
+import { CONSOLE_HUMAN, LEVEL_SHORT, LEVELS, loadSettings, updateSettings, useSettings, useSettingsBroadcast } from "./settings-client";
 
 export interface CatalogItem {
   id: string;
@@ -173,23 +175,128 @@ export function Sidebar() {
         ))}
       </div>
 
-      <div className="mt-auto rounded-xl bg-surface p-3 shadow-card">
-        <div className="flex items-center justify-between">
-          <div className="label">Agent autonomy</div>
-          <span className="mono text-[11px] font-semibold text-accent-ink">L2</span>
-        </div>
-        <div className="mt-2 flex gap-1" aria-hidden="true">
-          {[0, 1, 2, 3].map((i) => (
-            <span key={i} className={`h-1.5 flex-1 rounded-full ${i <= 2 ? "bg-accent" : "bg-surface-3"}`} />
-          ))}
-        </div>
-        <div className="mt-2 text-[12px] leading-snug text-ink-2">Acts only with a named human&apos;s approval.</div>
-        <div className="mt-2.5 flex items-center justify-between border-t border-line pt-2.5">
-          <span className="text-[12px] font-medium text-ink-2">Kill switch</span>
-          <span className="pill pill-mute !h-5 !text-[10.5px]">armed · off</span>
-        </div>
-      </div>
+      <AutonomyCard path={path} />
     </aside>
+  );
+}
+
+/**
+ * The agent's real autonomy level and kill switch (GET /api/settings), not a picture of them.
+ * The kill switch is a control: engaging or releasing it asks once inline, then PUTs /api/settings as the
+ * console's human (audited) and refreshes the page so any plan on screen re-gates at the new level.
+ */
+function AutonomyCard({ path }: { path: string }) {
+  const router = useRouter();
+  const live = useSettings();
+  const s = live?.settings ?? null;
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const refresh = useCallback(() => router.refresh(), [router]);
+  useSettingsBroadcast(refresh);
+  // Re-read on navigation, so a change made elsewhere (another console, the API) shows up.
+  useEffect(() => {
+    void loadSettings();
+  }, [path]);
+
+  const kill = !!s?.killSwitch;
+  const eff = s?.effectiveAutonomy ?? null;
+  const effIdx = eff ? LEVELS.indexOf(eff) : -1;
+
+  const flip = async () => {
+    if (!s) return;
+    setBusy(true);
+    setErr(null);
+    const r = await updateSettings(
+      { kill_switch: !kill },
+      kill ? "kill switch released from the console sidebar" : "kill switch engaged from the console sidebar",
+    );
+    setBusy(false);
+    if (!r.ok) return setErr(r.message);
+    setAsking(false);
+    router.refresh();
+  };
+
+  return (
+    <div className={`mt-auto rounded-xl bg-surface p-3 shadow-card ${kill ? "ring-1 ring-crit/40" : ""}`}>
+      <div className="flex items-center justify-between">
+        <div className="label">Agent autonomy</div>
+        {s ? (
+          <span className={`mono text-[11px] font-semibold ${kill ? "text-crit-ink" : "text-accent-ink"}`} title={kill ? `Set to ${s.autonomy}; the kill switch forces L0` : `Effective level ${s.effectiveAutonomy}`}>
+            {kill ? (
+              <>
+                L0 <span className="font-medium text-ink-4 line-through">{s.autonomy}</span>
+              </>
+            ) : (
+              s.effectiveAutonomy
+            )}
+          </span>
+        ) : (
+          <span className="mono text-[11px] text-ink-4">{live?.error ? "n/a" : "…"}</span>
+        )}
+      </div>
+      <div className="mt-2 flex gap-1" aria-hidden="true">
+        {LEVELS.map((l, i) => (
+          <span key={l} className={`h-1.5 flex-1 rounded-full ${s && i <= effIdx ? (kill ? "bg-crit" : "bg-accent") : "bg-surface-3"}`} />
+        ))}
+      </div>
+      <div className="mt-2 text-[12px] leading-snug text-ink-2" aria-live="polite">
+        {s ? (kill ? "Kill switch on: the agent only observes. Nothing runs." : LEVEL_SHORT[s.effectiveAutonomy]) : live?.error ? "Settings unavailable: the server's level applies." : "Reading the server's setting…"}
+      </div>
+      <div className="mt-2.5 border-t border-line pt-2.5">
+        <div className="flex items-center justify-between">
+          <span className="text-[12px] font-medium text-ink-2">Kill switch</span>
+          <button
+            role="switch"
+            aria-checked={kill}
+            aria-label={kill ? "Kill switch is on. Release it" : "Kill switch is off. Engage it"}
+            disabled={!s || busy}
+            onClick={() => {
+              setErr(null);
+              setAsking((a) => !a);
+            }}
+            className={`pill !h-5 cursor-pointer !text-[10.5px] transition-shadow hover:shadow-card disabled:cursor-default disabled:opacity-60 ${kill ? "pill-crit" : "pill-mute"}`}
+          >
+            {kill ? (
+              <>
+                <span className="dot dot-live" /> on · L0
+              </>
+            ) : (
+              "armed · off"
+            )}
+          </button>
+        </div>
+        {asking && s && (
+          <div className="rise mt-2 rounded-lg bg-surface-2 p-2 ring-1 ring-line" role="group" aria-label="Confirm kill switch change">
+            <div className="text-[11.5px] leading-snug text-ink-2">
+              {kill
+                ? `Release it? Every incident goes back to ${s.autonomy}.`
+                : "Engage it? Every incident drops to L0: the agent stops acting."}{" "}
+              <span className="text-ink-4">Audited as {CONSOLE_HUMAN}.</span>
+            </div>
+            <div className="mt-2 flex gap-1.5">
+              <button
+                className={`btn !h-7 flex-1 !px-2 !text-[12px] ${kill ? "btn-primary" : "bg-crit text-white hover:opacity-90"}`}
+                onClick={flip}
+                disabled={busy}
+                autoFocus
+              >
+                {busy && <Loader2 size={12} className="animate-spin" />}
+                {kill ? "Release" : "Engage"}
+              </button>
+              <button className="btn btn-ghost !h-7 !px-2 !text-[12px]" onClick={() => setAsking(false)} disabled={busy}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+        {err && (
+          <div className="mt-2 text-[11.5px] leading-snug text-crit-ink [overflow-wrap:anywhere]" role="alert">
+            {err}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 

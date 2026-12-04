@@ -10,24 +10,36 @@ import { getIncidentCtx } from "@/server/incidents/context";
 import { ensureIncidentForRun } from "@/server/incidents/service";
 
 type Params = Promise<{ id: string }>;
-type Search = Promise<{ autonomy?: string }>;
 
-export default function IncidentPage({ params, searchParams }: { params: Params; searchParams: Search }) {
+export default function IncidentPage({ params }: { params: Params }) {
   return (
     <Suspense fallback={<IncidentSkeleton />}>
-      <Incident params={params} searchParams={searchParams} />
+      <Incident params={params} />
     </Suspense>
   );
 }
 
-async function Incident({ params, searchParams }: { params: Params; searchParams: Search }) {
+/** The autonomy the server acts at (GET /api/settings): the plan is gated exactly as the action route will gate it. */
+type Autonomy = { autonomy: AutonomyLevel; killSwitch: boolean; effective: AutonomyLevel; known: boolean };
+
+async function serverAutonomy(): Promise<Autonomy> {
+  try {
+    const s = await (await getIncidentCtx()).settings.get();
+    return { autonomy: s.autonomy, killSwitch: s.killSwitch, effective: s.effectiveAutonomy, known: true };
+  } catch {
+    // Settings store unreachable: show the default gate, and say so on the plan.
+    return { autonomy: "L2", killSwitch: false, effective: "L2", known: false };
+  }
+}
+
+async function Incident({ params }: { params: Params }) {
   const id = (await params).id.toUpperCase().replace(/^INC-/, "");
-  const raw = (await searchParams).autonomy?.toUpperCase();
-  const autonomy: AutonomyLevel = raw === "L0" || raw === "L1" || raw === "L3" ? raw : "L2";
+  const settings = await serverAutonomy();
   let view: RunView | null = null;
   let failure: string | null = null;
   try {
-    view = await buildRunView(await getCtx(), id, autonomy);
+    // Configured level + kill switch, exactly as the server's gate runs them (the switch blocks at the autonomy guard).
+    view = await buildRunView(await getCtx(), id, settings.autonomy, { killSwitch: settings.killSwitch });
   } catch (err) {
     failure = err instanceof Error ? err.message : String(err);
   }
@@ -52,7 +64,7 @@ async function Incident({ params, searchParams }: { params: Params; searchParams
   } catch {
     live = null;
   }
-  return <IncidentBody v={view} live={live} />;
+  return <IncidentBody v={view} live={live} settings={settings} />;
 }
 
 /* ---------------------------------------------------------------- */
@@ -60,10 +72,32 @@ async function Incident({ params, searchParams }: { params: Params; searchParams
 const STAGES = ["Detected", "Attributed", "Planned", "Awaiting approval", "Executing", "Verifying", "Resolved"] as const;
 
 type Live = { id: string; status: string } | null;
-/** Lifecycle status from the incident API → stepper position (PLANNING keeps the analysis-derived stage). */
-const STATUS_STAGE: Record<string, number> = { DETECTED: 0, ATTRIBUTING: 0, ATTRIBUTED: 1, NEEDS_REVIEW: 1, AWAITING_APPROVAL: 3, EXECUTING: 4, VERIFYING: 5, RESOLVED: 6, ESCALATED: 3 };
+/** Lifecycle status from the incident API → stepper position. PLANNING means a plan exists and nothing is approved yet. */
+const STATUS_STAGE: Record<string, number> = {
+  DETECTED: 0,
+  ATTRIBUTING: 0,
+  ATTRIBUTED: 1,
+  NEEDS_REVIEW: 1,
+  PLANNING: 2,
+  AWAITING_APPROVAL: 3,
+  EXECUTING: 4,
+  VERIFYING: 5,
+  RESOLVED: 6,
+  CLOSED: 6,
+  ESCALATED: 3,
+};
+/** Lifecycle status → the words on the status pill: what the API says, not what the analysis would predict. */
+const STATUS_TEXT: Record<string, string> = {
+  DETECTED: "detected",
+  ATTRIBUTING: "attributing",
+  ATTRIBUTED: "attributed",
+  PLANNING: "planning · plan ready for review",
+  AWAITING_APPROVAL: "awaiting approval",
+  EXECUTING: "executing",
+  VERIFYING: "verifying recovery",
+};
 
-function IncidentBody({ v, live }: { v: RunView; live: Live }) {
+function IncidentBody({ v, live, settings }: { v: RunView; live: Live; settings: Autonomy }) {
   const incidentId = live?.id ?? null;
   const e = v.health.edge;
   const att = v.attribution;
@@ -71,18 +105,20 @@ function IncidentBody({ v, live }: { v: RunView; live: Live }) {
   const ce = cause?.changeEvent.kind === "revision" ? cause.changeEvent : null;
   const mech = att.mechanism;
   const firstGate = v.gates[0]?.decision;
+  // Without an API incident (store unavailable), fall back to what the analysis and gate imply.
   const derived =
     att.status === "NEEDS_REVIEW" ? 1 : !v.plan ? 1 : firstGate?.outcome === "requires_approval" ? 3 : firstGate?.outcome === "execute" ? 4 : 2;
-  const stage = live && live.status !== "PLANNING" && live.status in STATUS_STAGE ? STATUS_STAGE[live.status] : derived;
-  const step = live?.status === "RESOLVED" ? STAGES.length : stage;
+  const stage = live && live.status in STATUS_STAGE ? STATUS_STAGE[live.status] : derived;
+  const step = live?.status === "RESOLVED" || live?.status === "CLOSED" ? STAGES.length : stage;
+  // Tones follow the incident list (server/pages/incidents.ts statusOf): resolved ok, human-owned warn, in flight info.
   const statusPill =
-    live?.status === "RESOLVED"
+    live?.status === "RESOLVED" || live?.status === "CLOSED"
       ? { tone: "pill-ok", text: "resolved" }
       : live?.status === "ESCALATED"
         ? { tone: "pill-warn", text: "escalated to a human" }
         : att.status === "NEEDS_REVIEW" || live?.status === "NEEDS_REVIEW"
           ? { tone: "pill-warn", text: "needs human review" }
-          : { tone: "pill-info", text: STAGES[stage].toLowerCase() };
+          : { tone: "pill-info", text: (live && STATUS_TEXT[live.status]) ?? STAGES[stage].toLowerCase() };
   const why: Record<string, string> = {};
   for (const r of [...att.evidence.metrics, ...att.evidence.logs, ...att.evidence.spans]) why[r.id] = r.why;
   const sevTone = v.severity.severity === "SEV-1" ? "pill-crit" : v.severity.severity === "SEV-2" ? "pill-warn" : "pill-mute";
@@ -413,7 +449,10 @@ function IncidentBody({ v, live }: { v: RunView; live: Live }) {
                 <PlanPanel
                   actions={v.plan.actions}
                   gates={v.gates}
-                  autonomy={v.autonomy}
+                  autonomy={settings.autonomy}
+                  killSwitch={settings.killSwitch}
+                  effectiveAutonomy={settings.effective}
+                  settingsKnown={settings.known}
                   scenario={v.run.scenarioId}
                   incidentId={incidentId}
                   liveStatus={live?.status ?? null}

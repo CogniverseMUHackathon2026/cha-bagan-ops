@@ -55,7 +55,10 @@ export interface RunView {
   severity: SeverityDecision;
   plan: RemediationPlan | null;
   gates: { actionId: string; decision: GateDecision }[];
+  /** The autonomy level the gates were evaluated at (the server's effective setting on the incident page). */
   autonomy: AutonomyLevel;
+  /** Whether the gates were evaluated with the kill switch on (the autonomy guard then refuses every action). */
+  killSwitch: boolean;
   revisions: ConfigRevision[];
   trace: { traceId: string; spans: TraceSpan[]; orphanIds: string[] } | null;
   evidenceLogs: LogLine[];
@@ -102,7 +105,13 @@ function mechanismFor(att: AttributionResult): FailureMechanism {
   }
 }
 
-export async function buildRunView(ctx: Ctx, scenarioId: string, autonomy: AutonomyLevel = "L2"): Promise<RunView | null> {
+export async function buildRunView(
+  ctx: Ctx,
+  scenarioId: string,
+  autonomy: AutonomyLevel = "L2",
+  opts: { killSwitch?: boolean } = {},
+): Promise<RunView | null> {
+  const killSwitch = opts.killSwitch ?? false;
   const index = readFixtureIndex();
   const run = await resolveRun(ctx, scenarioId);
   if (!run) return null;
@@ -174,7 +183,7 @@ export async function buildRunView(ctx: Ctx, scenarioId: string, autonomy: Auton
   });
   const severity = assignSeverity({ slo: health.edge, blast, attribution });
 
-  // Plan + safety gate for each proposed action, at the chosen autonomy level.
+  // Plan + safety gate for each proposed action, at the given autonomy level and kill-switch state.
   let plan: RemediationPlan | null = null;
   const gates: RunView["gates"] = [];
   if (attribution.kind === "attributed" || attribution.kind === "external") {
@@ -228,7 +237,7 @@ export async function buildRunView(ctx: Ctx, scenarioId: string, autonomy: Auton
           changeRecords: facts.changeRecords.map((c) => ({ id: c.id, type: c.type, status: c.status, openedBy: c.openedBy })),
           gitops,
           autonomy,
-          killSwitch: false,
+          killSwitch,
           nowMs: run.evaluationMs,
           policy: safety,
         }),
@@ -264,6 +273,7 @@ export async function buildRunView(ctx: Ctx, scenarioId: string, autonomy: Auton
     plan,
     gates,
     autonomy,
+    killSwitch,
     revisions,
     trace,
     evidenceLogs: logs.filter((l) => logIds.has(l.id)),
