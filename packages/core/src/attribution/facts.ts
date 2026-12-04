@@ -23,6 +23,23 @@ export interface GitOpsFacts {
   reconcileIntervalSeconds?: number;
   managedPaths: string[];
   syncWindow: string | null;
+  /** R11 (optional): controller family, inferred from the name when not declared ("flux" reconciles on an interval). */
+  kind?: "argocd" | "flux" | "unknown";
+  /** R11 (optional): Argo CD automated sync on/off (Flux always reconciles on its interval). */
+  autoSync?: boolean;
+  /** R11 (optional): when the controller last applied Git to the cluster. */
+  lastReconcileAtMs?: number;
+  /** R11 (optional): when a closed sync window next opens. */
+  syncWindowOpensAtMs?: number;
+}
+
+/** R10 variants (optional): declared data-plane facts; telemetry wins when it says otherwise. */
+export interface MeshFacts {
+  dataPlane?: "sidecar" | "ambient";
+  /** service → waypoint proxy name (ambient). */
+  waypoints?: Record<string, string>;
+  /** service → upstream protocol ("HTTP/1.1", "HTTP/2", "gRPC"). */
+  protocols?: Record<string, string>;
 }
 
 export interface ActiveCanary {
@@ -64,6 +81,8 @@ export interface PlatformFacts {
   latencySlo?: { thresholdMs: number; objective: number } | null;
   /** Part II (optional): services outside the platform configuration (scenario O). */
   extraServices?: ExtraServiceFact[];
+  /** R10 variants (optional): data plane, waypoints and upstream protocols. */
+  mesh?: MeshFacts;
 }
 
 export interface ChangeSourceInfo {
@@ -149,6 +168,7 @@ export function factsFromRawContext(raw: unknown): PlatformFacts {
         reconcileIntervalSeconds: typeof g.reconcile_interval_seconds === "number" ? g.reconcile_interval_seconds : undefined,
         managedPaths: arr(g.managed_paths).map((x) => str(x)),
         syncWindow: g.sync_window ? str(g.sync_window) : null,
+        ...gitopsExtras(g),
       }
     : null;
   return {
@@ -179,6 +199,21 @@ const time = (v: unknown): number | undefined => {
   const ms = Date.parse(v);
   return Number.isNaN(ms) ? undefined : ms;
 };
+
+function gitopsExtras(g: Record<string, unknown>): Partial<GitOpsFacts> {
+  const out: Partial<GitOpsFacts> = {};
+  const controller = str(g.controller);
+  const declared = str(g.kind).toLowerCase();
+  if (declared === "flux" || declared === "argocd") out.kind = declared;
+  else if (/flux|kustomize-controller|helm-controller/i.test(controller)) out.kind = "flux";
+  else if (/argo/i.test(controller)) out.kind = "argocd";
+  if (typeof g.auto_sync === "boolean") out.autoSync = g.auto_sync;
+  const last = typeof g.last_reconcile_at === "string" ? Date.parse(g.last_reconcile_at) : NaN;
+  if (!Number.isNaN(last)) out.lastReconcileAtMs = last;
+  const opens = typeof g.sync_window_opens_at === "string" ? Date.parse(g.sync_window_opens_at) : NaN;
+  if (!Number.isNaN(opens)) out.syncWindowOpensAtMs = opens;
+  return out;
+}
 
 /** Optional Part II context blocks; a key is only present when the fixture/run carries it. */
 function partTwoFacts(ctx: Record<string, unknown>): Partial<PlatformFacts> {
@@ -238,6 +273,16 @@ function partTwoFacts(ctx: Record<string, unknown>): Partial<PlatformFacts> {
   if (ctx.latency_slo && typeof ctx.latency_slo === "object") {
     const r = rec(ctx.latency_slo);
     if (typeof r.threshold_ms === "number" && typeof r.objective === "number") out.latencySlo = { thresholdMs: r.threshold_ms, objective: r.objective };
+  }
+  if (ctx.mesh && typeof ctx.mesh === "object") {
+    const m = rec(ctx.mesh);
+    const dp = str(m.data_plane);
+    const map = (v: unknown) => Object.fromEntries(Object.entries(rec(v)).map(([k, x]) => [k, String(x)]));
+    out.mesh = {
+      dataPlane: dp === "ambient" || dp === "sidecar" ? dp : undefined,
+      waypoints: m.waypoints ? map(m.waypoints) : undefined,
+      protocols: m.protocols ? map(m.protocols) : undefined,
+    };
   }
   if (Array.isArray(ctx.extra_services)) {
     out.extraServices = ctx.extra_services.map((x) => {

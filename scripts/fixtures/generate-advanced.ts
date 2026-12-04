@@ -6,6 +6,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { writeVariants } from "./generate-variants";
 
 const argv = process.argv.slice(2);
 const argOf = (name: string, fallback: string) => {
@@ -842,3 +843,5 @@ for (const s of scenarios) console.log(`scenario ${s.id}  ${String(s.counts.requ
 console.log(`slo-72h: ${slo.edge_counters.rows.length} edge rows, ${slo.latency_histogram.rows.length} latency rows, ${slo.merchant_counters.rows.length} merchant rows`);
 console.log(`llm-faults: ${faults.steps.length} steps`);
 console.log(`wrote to ${OUT} and ${OUT_AGENTIC} (seed ${SEED})`);
+// Section 18 variants (R10 HTTP/2, ambient, ejection; R11 revert conflict, silent regression) into advanced/variants/.
+writeVariants(SEED, OUT_ROOT);

@@ -9,6 +9,7 @@ import { buildEvidence, ruleOutAlternatives, type EvidenceBundle, type RuledOut 
 import { lookupService, normaliseServiceId, classifyPrincipal } from "./identity";
 import { reporterSplit, saturationSignals, type Discriminator, type ReporterSplit, type SaturationSignal } from "./signals";
 import { FAILURE_MODES } from "./modes";
+import { analyseVariant, type MechanismVariant } from "./variants";
 
 /** One change source searched for candidates, with what it returned (K: "every source searched is listed"). */
 export interface SourceSearch {
@@ -126,6 +127,8 @@ export interface AttributionResult {
   /** Part II: leads worth a human's time that are NOT causes (e.g. live-vs-Git drift). */
   leads: string[];
   evidenceAssessment: EvidenceAssessment;
+  /** R10 variants: data plane (sidecar / ambient waypoint), upstream protocol, binding breaker, ejection scope. */
+  variant?: MechanismVariant | null;
 }
 
 export interface AttributionInput {
@@ -307,6 +310,7 @@ export function attribute(input: AttributionInput): AttributionResult {
   const mechanism: Mechanism = { ...primary, caller, upstream, segment, pod: crashedPod };
   const split = reporterSplit(input.metrics, upstream);
   const saturation = saturationSignals(input.metrics, upstream);
+  const variant = analyseVariant({ mode: primary.mode, caller, upstream, metrics: input.metrics, logs: input.logs, revisions: input.revisions, facts: input.facts, classification, split });
   const candidates = rankCandidates(input.revisions, {
     mode: primary.mode,
     caller,
@@ -316,6 +320,7 @@ export function attribute(input: AttributionInput): AttributionResult {
     split,
     saturation,
     services: input.services,
+    variant,
   });
   const evidence = buildEvidence({
     mode: primary.mode,
@@ -328,6 +333,7 @@ export function attribute(input: AttributionInput): AttributionResult {
     spans: input.spans,
   });
   addDiscriminatingEvidence(evidence, input.metrics, primary.mode, split, saturation);
+  addVariantEvidence(evidence, input.metrics, variant);
   const calleeErrors = calleesReportingErrors(input.spans, input.metrics);
   if (split && split.destination > 0 && upstream) calleeErrors.add(upstream);
   const ruledOut = ruleOutAlternatives({
@@ -396,11 +402,11 @@ export function attribute(input: AttributionInput): AttributionResult {
   if (input.spans.length < 3) unknowns.push(`Only ${input.spans.length} trace span(s) available; traces are sampled.`);
 
   // ---- Part II: discriminators, sources, blind spots, delayed effect, external dependency ----
-  const discriminators = nameDiscriminators(primary.mode, upstream, split, evidence, input.spans);
+  const discriminators = [...nameDiscriminators(primary.mode, upstream, split, evidence, input.spans), ...variant.discriminators];
   const sourcesSearched = listSourcesSearched(input.revisions, candidates, input.facts);
   const causeCandidate = causeRev ? candidates.find((c) => c.revision.id === causeRev.id) ?? null : null;
   ruledOut.push(...ruleOutCandidates(candidates, causeCandidate, input.evaluationMs, split));
-  const mechanismNotes = causeCandidate ? explainBinding(causeCandidate, input.metrics, onsetMs) : [];
+  const mechanismNotes = [...(causeCandidate ? explainBinding(causeCandidate, input.metrics, onsetMs) : []), ...variant.notes];
   const { blindSpots, leads } = findBlindSpots(input, primary.mode, onsetMs, flagsUnavailable, failing.length);
   if (kind === "declined" && blindSpots.length > 0) {
     // Specific blind spots replace the generic lines they explain.
@@ -417,6 +423,10 @@ export function attribute(input: AttributionInput): AttributionResult {
     if (flagged.length === 0) meshExonerated.push(`no mesh response flag (UO/UH/UT/RL) on any of ${classification.failingAttempts.toLocaleString("en-US")} failing attempts`);
     if (split) meshExonerated.push(`503 at both reporters (reporter=source ${split.source.toLocaleString("en-US")}, reporter=destination ${split.destination.toLocaleString("en-US")}): ${externalUpstream} itself answered`);
     for (const c of candidates) if (c.fit === "none") meshExonerated.push(`${c.revision.objectKind}/${c.revision.objectName} ${c.revision.field}: ${c.fitReason}`);
+    const ej = variant.ejection;
+    if (ej?.scope === "partial" && ej.failingHosts.length > 0) {
+      unknowns.push(`Why ${ej.failingHosts.length} ${externalUpstream} host(s) answer 503 (${ej.failingHosts.join(", ")}): needs ${externalUpstream}'s owner; outlier detection has ejected ${ej.ejected} of ${ej.hosts} hosts.`);
+    }
     if (externalDependency) unknowns.push(`Failing dependency inside ${externalUpstream}: ${externalDependency.resource} (${externalDependency.detail}).`);
   }
   const have = [
@@ -434,6 +444,11 @@ export function attribute(input: AttributionInput): AttributionResult {
   const amplifiers = candidates.filter((c) => c.fit === "amplifier");
   let summary = summarise(kind, mechanism, cause, externalUpstream, amplifiers, missingEvidence);
   if (kind === "external" && externalDependency) summary += ` Upstream dependency: ${externalDependency.resource} in ${externalDependency.service} (${externalDependency.detail}).`;
+  if (variant.labels.length > 0 && kind !== "declined") {
+    const b = variant.bindingLimit;
+    const dp = variant.dataPlane;
+    summary += ` Variant: ${variant.labels.join(", ")}${b ? ` — binding limit ${b.fieldPath} (${b.envoyThreshold})` : ""}${dp?.mode === "ambient" ? ` — enforced at ${dp.enforcedAt}` : ""}.`;
+  }
   if (kind === "declined" && blindSpots.length > 0) summary = `Insufficient evidence to attribute ${mechanism.attempts.toLocaleString("en-US")} failing attempts. Missing: ${blindSpots.join("; ")}.${leads.length ? ` Leads (not causes): ${leads.join("; ")}.` : ""} Requesting human review.`;
 
   return {
@@ -460,6 +475,7 @@ export function attribute(input: AttributionInput): AttributionResult {
     meshExonerated,
     leads,
     evidenceAssessment,
+    variant,
   };
 }
 
@@ -511,6 +527,19 @@ function addDiscriminatingEvidence(ev: EvidenceBundle, metrics: MetricSample[], 
   }
 }
 
+/** Add the series the variant readings rest on (breaker gauges, waypoint reports, ejection counts). */
+function addVariantEvidence(ev: EvidenceBundle, metrics: MetricSample[], v: MechanismVariant) {
+  const have = new Set(ev.metrics.map((m) => m.id));
+  const byId = new Map(metrics.map((m) => [m.id, m]));
+  for (const id of v.evidenceIds) {
+    const m = byId.get(id);
+    if (!m || have.has(id)) continue;
+    have.add(id);
+    const labels = ["reporter", "response_flags", "destination_pod"].map((k) => (m.labels[k] ? `${k}=${m.labels[k]}` : "")).filter(Boolean).join(" ");
+    ev.metrics.push({ kind: "metric", id, why: `${m.name} = ${n0(m.value)}${labels ? ` (${labels})` : ""}: ${v.labels.join(", ") || "variant"} reading` });
+  }
+}
+
 function nameDiscriminators(mode: FailureMode, upstream: string | null, split: ReporterSplit | null, ev: EvidenceBundle, spans: TraceSpan[]): Discriminator[] {
   const out: Discriminator[] = [];
   const up = upstream ?? "the upstream";
@@ -521,6 +550,13 @@ function nameDiscriminators(mode: FailureMode, upstream: string | null, split: R
         name: "503s by reporter (source vs destination sidecar)",
         observed,
         implies: `the caller's sidecar refused the calls before they reached ${up} — a configured limit (${split.sourceFlags.join("/") || "flagged"}), not an application regression in ${up}, which would show 503 at BOTH reporters`,
+        evidenceIds: split.metricIds,
+      });
+    } else if (mode === "host_ejection" && split.destination > 0 && split.source > split.destination) {
+      out.push({
+        name: "503s by reporter (source vs destination sidecar)",
+        observed,
+        implies: `only ${n0(split.destination)} 503s were answered by ${up} itself (the burst that tripped outlier detection); the other ${n0(split.source - split.destination)} were refused in the caller's sidecar with no healthy host to send to — the ejection, not ${up}, failed them`,
         evidenceIds: split.metricIds,
       });
     } else if (split.destination > 0) {

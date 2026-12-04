@@ -5,6 +5,7 @@ import type { ConfigRevision, ServiceInfo } from "../types";
 import type { FailureMode } from "./modes";
 import { classifyPrincipal, normaliseServiceId, type PrincipalClass } from "./identity";
 import type { ReporterSplit, SaturationSignal } from "./signals";
+import { variantFit, type MechanismVariant } from "./variants";
 
 /** direct: the change sets the thing that fails; possible: it changes the failing service's runtime but no
  *  evidence ties it to the mechanism; amplifier: it multiplies load without creating the failure. */
@@ -54,6 +55,8 @@ export interface MechanismContext {
   saturation?: SaturationSignal[];
   /** Part II (optional): service catalogue, to explain why an object on another service is not involved. */
   services?: ServiceInfo[];
+  /** R10 variants (optional): HTTP/2, ambient waypoint, partial vs full ejection — decides which field binds. */
+  variant?: MechanismVariant | null;
 }
 
 const FIT_SCORE: Record<MechanismFit, number> = { direct: 3, possible: 2, amplifier: 1, none: 0 };
@@ -105,6 +108,8 @@ function fitFor(rev: ConfigRevision, m: MechanismContext, target: string | null)
     const svc = t ? m.services?.find((s) => s.id === t) : undefined;
     return svc && !svc.edgePath ? ` (${t} is off the edge request path)` : "";
   };
+  const fromVariant = variantFit(rev, m.mode, m.upstream, onUpstream, m.variant);
+  if (fromVariant) return fromVariant;
   const MESH_KINDS = /^(DestinationRule|VirtualService|EnvoyFilter|Sidecar|PeerAuthentication|AuthorizationPolicy|ServiceEntry)$/;
 
   switch (m.mode) {
