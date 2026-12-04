@@ -1,0 +1,13 @@
+{
+  "name": "cha-bagan-ops-ai",
+  "private": true,
+  "description": "Agentic AI incident commander for a service mesh (MU AI Builders Hackathon 2026)",
+  "scripts": {
+    "dev": "pnpm --filter web dev",
+    "worker": "pnpm --filter worker dev",
+    "db:up": "docker compose up -d postgres",
+    "db:down": "docker compose down",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "packageManager": "pnpm@11.18.0"
+}
