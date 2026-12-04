@@ -17,6 +17,8 @@ An AI agent (Gemini or DeepSeek) helps by reading evidence and proposing steps, 
 
 ## Quick start
 
+> **New to the project?** Follow [docs/LOCAL-SETUP.md](docs/LOCAL-SETUP.md) (step by step, about 20 minutes) and read [docs/build-guide.pdf](docs/build-guide.pdf) to understand what was built and why.
+
 Requirements:
 
 - Node 24.
