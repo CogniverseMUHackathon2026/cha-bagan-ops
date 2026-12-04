@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  afterExecutionFailure,
   allowedCommands,
   detect,
   dispatch,
@@ -385,5 +386,60 @@ describe("lifecycle: return paths the API needs (decline after attribution, esca
       const replan = dispatch(planning, { kind: "plan", planId: "PLAN-004-2", summary: "retry storm: shed load" }, system, c);
       expect(replan.ok && replan.value[0].payload).toMatchObject({ replan: true, replaces: "PLAN-004-1" });
     });
+  });
+});
+
+describe("a failed execution never strands the incident in EXECUTING (Section 9 + 12)", () => {
+  const detail = "DestinationRule/ledger-service trafficPolicy.outlierDetection.consecutive5xxErrors is 2 on the cluster, expected 1; the world changed since the plan";
+
+  it("precondition failed after approval (EXECUTING) → escalate: ESCALATED from EXECUTING, reason recorded", () => {
+    const s = stateAt("EXECUTING");
+    const out = afterExecutionFailure({ status: "EXECUTING", actionId: "ACT-2-2", kind: "precondition_failed", detail });
+    expect(out.nextStatus).toBe("ESCALATED");
+    expect(out.command?.kind).toBe("escalate");
+    expect(out.command?.reason).toMatch(/Precondition failed for ACT-2-2/);
+    expect(out.explanation).toMatch(/left EXECUTING for ESCALATED/);
+    const r = dispatch(s, out.command!, system, eventCtx(NOW));
+    expect(r.ok).toBe(true);
+    const after = fold(ID, [...s.events, ...(r.ok ? r.value : [])]);
+    expect(after.status).toBe("ESCALATED");
+    expect(after.escalations.at(-1)).toMatchObject({ from: "EXECUTING" });
+    expect(after.escalations.at(-1)?.reason).toContain("expected 1");
+  });
+
+  it("…then a human resumes (→ PLANNING, escalating reason kept) and can re-plan", () => {
+    const s = stateAt("EXECUTING");
+    const out = afterExecutionFailure({ status: "EXECUTING", actionId: "ACT-2-2", kind: "precondition_failed", detail });
+    const ctx = eventCtx(NOW);
+    const esc = dispatch(s, out.command!, system, ctx);
+    const escalated = fold(ID, [...s.events, ...(esc.ok ? esc.value : [])]);
+    const resume = dispatch(escalated, { kind: "resume", note: "re-plan against the live value" }, human, ctx);
+    expect(resume.ok).toBe(true);
+    const planning = fold(ID, [...escalated.events, ...(resume.ok ? resume.value : [])]);
+    expect(planning.status).toBe("PLANNING");
+    expect(planning.escalations).toHaveLength(1);
+    expect(dispatch(planning, { kind: "plan", planId: "PLAN-006-3", summary: "re-plan" }, agentActor, ctx).ok).toBe(true);
+  });
+
+  it("an adapter failure in EXECUTING escalates too", () => {
+    const out = afterExecutionFailure({ status: "EXECUTING", actionId: "ACT-1-1", kind: "execution_failed", detail: "CI failed" });
+    expect(out.nextStatus).toBe("ESCALATED");
+    expect(out.command?.reason).toMatch(/Remediation ACT-1-1 failed: CI failed/);
+  });
+
+  it("from PLANNING (an autonomous action that never moved the incident) nothing changes: re-plan", () => {
+    const out = afterExecutionFailure({ status: "PLANNING", actionId: "ACT-1-2", kind: "precondition_failed", detail });
+    expect(out.command).toBeNull();
+    expect(out.nextStatus).toBe("PLANNING");
+    expect(out.explanation).toMatch(/stays PLANNING; re-plan/);
+  });
+
+  it("a human can always take over an EXECUTING incident (escalate), the agent cannot resume it", () => {
+    const s = stateAt("EXECUTING");
+    expect(dispatch(s, { kind: "escalate", reason: "execution stalled" }, human, eventCtx(NOW)).ok).toBe(true);
+    const esc = dispatch(s, { kind: "escalate", reason: "execution stalled" }, human, eventCtx(NOW));
+    const escalated = fold(ID, [...s.events, ...(esc.ok ? esc.value : [])]);
+    const byAgent = dispatch(escalated, { kind: "resume", note: "x" }, agentActor, eventCtx(NOW));
+    expect(!byAgent.ok && byAgent.error.code).toBe("HUMAN_REQUIRED");
   });
 });

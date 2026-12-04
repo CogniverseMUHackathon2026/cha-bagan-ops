@@ -27,6 +27,11 @@ export async function GET() {
       [{ result: "refused" }, c.eventsByType.action_refused ?? 0],
       [{ result: "replayed" }, c.eventsByType.action_replayed ?? 0],
     ]);
+    // 14B-3: platform actions a self-healing GitOps controller reverts (recorded on action_refused by the self_heal guard).
+    const [sh] = await ctx.sql`
+      SELECT count(*)::int AS n FROM incident_events
+      WHERE event_type = 'action_refused' AND (payload ? 'selfHealRevert' OR payload->>'blockedBy' = 'self_heal')`;
+    metric("chabagan_selfheal_reverts_total", "counter", "Platform actions reverted by a self-healing GitOps controller (from the event store)", [[{}, Number(sh?.n ?? 0)]]);
     metric("chabagan_transitions_refused_total", "counter", "Lifecycle transitions refused and recorded", [[{}, c.eventsByType.transition_refused ?? 0]]);
     metric("chabagan_agent_steps_total", "counter", "Bounded-agent trajectory steps recorded", [[{}, c.eventsByType.agent_step ?? 0]]);
     metric("chabagan_agent_runs_total", "counter", "Bounded-agent runs finished", [[{}, c.eventsByType.agent_run_finished ?? 0]]);

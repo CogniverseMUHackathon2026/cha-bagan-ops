@@ -244,6 +244,7 @@ async function main() {
 
   await lifecycleReturnPaths();
   await correctionsAndLeaseRecovery();
+  await selfHealRevertCounted();
 
   // Restore the operator's settings.
   if (before.json?.autonomy) {
@@ -399,6 +400,8 @@ async function correctionsAndLeaseRecovery() {
       console.log(`      (cleanup: removed ${removed.length} correction(s) recorded by ${X.id})`);
     }
 
+    await failedPreconditionNeverStrands(sql);
+
     section("Idempotency lease recovery: an expired in_progress reservation is taken over once");
     const Z = await fresh("lease");
     const d0 = await call("GET", `/api/incidents/${Z.id}`);
@@ -429,6 +432,97 @@ async function correctionsAndLeaseRecovery() {
       `executed=${executed?.length} state=${exe?.state} replays=${(exe?.replays ?? []).map((r: any) => r.kind ?? "replay").join(",")}`);
   } finally {
     await sql.end({ timeout: 5 });
+  }
+}
+
+/** 14B-3: scenario G's live patch is reverted by the self-healing controller → refused, escalated, and counted. */
+async function selfHealRevertCounted() {
+  section("Self-heal revert (scenario G) → refused, escalated, counted for the SelfHealReverted alert");
+  const metricVal = async (name: string) => Number(new RegExp(`^${name} (\\S+)$`, "m").exec((await call("GET", "/api/metrics")).text)?.[1] ?? NaN);
+  const before = await metricVal("chabagan_selfheal_reverts_total");
+  check("GET /api/metrics exposes chabagan_selfheal_reverts_total", Number.isFinite(before), `before=${before}`);
+  const r = await call("POST", "/api/incidents", { scenario_id: "G", actor: "sre-demo" });
+  const id: string = r.json?.incident?.id;
+  const d = await call("GET", `/api/incidents/${id}`);
+  const liveAct = d.json?.plan?.actions?.find((a: any) => a.channel === "live_cluster");
+  check(`[self-heal] fresh G incident ${id} with a live-cluster patch in its plan`, r.status === 201 && !!liveAct, `${brief(r)} ${liveAct?.id}`);
+  if (!liveAct) return;
+  const ex = await call("POST", `/api/incidents/${id}/actions`, { action_id: liveAct.id, actor: "auto-agent", idempotency_key: `selfheal-${id}` });
+  check("Live patch on a self-healed object → 409 GUARD_REFUSED by self_heal, naming the controller, escalated",
+    ex.status === 409 && ex.json?.blockedBy === "self_heal" && ex.json?.currentStatus === "ESCALATED" && !!ex.json?.selfHealRevert?.controller,
+    `${brief(ex)} · ${ex.json?.selfHealRevert?.note}`);
+  const h = (await call("GET", `/api/incidents/${id}`)).json?.history?.find((x: any) => x.type === "action_refused" && x.payload?.selfHealRevert);
+  check("…action_refused records the revert with the controller's own log evidence", (h?.payload?.selfHealRevert?.revertEvidence ?? []).length > 0, JSON.stringify(h?.payload?.selfHealRevert));
+  const after = await metricVal("chabagan_selfheal_reverts_total");
+  check("…chabagan_selfheal_reverts_total went up (the SelfHealReverted rule fires on its 10-minute increase)", after >= before + 1, `${before} → ${after}`);
+}
+
+/**
+ * Section 9: a failed precondition after approval must not strand the incident in EXECUTING. A fresh scenario H
+ * replay, its Git revert approved (→ EXECUTING), then someone changes the live object so the plan's `from` value no
+ * longer holds. Also: a human can always take an EXECUTING incident over (PATCH ESCALATED, then resume).
+ */
+async function failedPreconditionNeverStrands(sql: ReturnType<typeof createDb>) {
+  section("Failed precondition after approval → ESCALATED, never stuck in EXECUTING (scenario H)");
+  const freshH = async (label: string) => {
+    const r = await call("POST", "/api/incidents", { scenario_id: "H", actor: "sre-demo" });
+    const inc = r.json?.incident;
+    check(`[${label}] POST /api/incidents {scenario_id: H} → new incident`, r.status === 201 && r.json?.created === true && ["PLANNING", "AWAITING_APPROVAL"].includes(inc?.status), `${brief(r)} ${inc?.id} ${inc?.status}`);
+    const d = await call("GET", `/api/incidents/${inc?.id}`);
+    const act = d.json?.plan?.actions?.find((a: any) => a.channel === "git_pr" && a.args?.from !== undefined);
+    return { id: inc?.id as string, runId: inc?.runId as string, planId: d.json?.plan?.id as string, act };
+  };
+  const approveIt = async (id: string, actionId: string) => {
+    const ap = await call("POST", `/api/incidents/${id}/approvals`, { decision: "approve", action_id: actionId, actor: "rakib.hasan@kolapata.example", role: "platform-engineer", note: "check-api: precondition" });
+    check(`platform-engineer approves ${actionId} → EXECUTING`, ap.status === 200 && ap.json?.incident?.status === "EXECUTING", brief(ap));
+  };
+
+  {
+    const H = await freshH("precondition");
+    check("H plan has a Git revert with a precondition value (args.from)", !!H.act, JSON.stringify(H.act?.args));
+    if (H.act) {
+      const target = `${H.act.target.kind}/${H.act.target.name}`;
+      const field = H.act.target.field;
+      // A dry run seeds the simulated cluster for this run; then the world changes under the plan.
+      await call("POST", `/api/incidents/${H.id}/actions`, { action_id: H.act.id, actor: "auto-agent", idempotency_key: `dry-${H.id}`, dry_run: true });
+      await approveIt(H.id, H.act.id);
+      const drift = String(Number(H.act.args.from) + 7);
+      const updated = await sql`
+        UPDATE sim_cluster_objects SET value = ${drift}, version = version + 1, updated_by = 'check-api:out-of-band', updated_at = now()
+        WHERE run_id = ${H.runId} AND object_ref = ${target} AND field = ${field} RETURNING value`;
+      check(`Someone changes ${target} ${field.split(".").pop()} to ${drift} on the live cluster`, updated.length === 1, `${updated.length} row(s)`);
+
+      const ex = await call("POST", `/api/incidents/${H.id}/actions`, { plan_id: H.planId, action_id: H.act.id, actor: "auto-agent", idempotency_key: `pre-${H.id}` });
+      check("Execute → 409 PRECONDITION_FAILED that says what happened: EXECUTING → ESCALATED, with next steps",
+        ex.status === 409 && ex.json?.error === "PRECONDITION_FAILED" && ex.json?.previousStatus === "EXECUTING" && ex.json?.currentStatus === "ESCALATED" &&
+          ex.json?.escalated === true && /ESCALATED/.test(ex.json?.detail ?? "") && Array.isArray(ex.json?.nextSteps),
+        `${brief(ex)} · ${ex.json?.previousStatus} → ${ex.json?.currentStatus} · ${ex.json?.detail}`);
+      const d = await call("GET", `/api/incidents/${H.id}`);
+      const refused = d.json?.history?.find((h: any) => h.type === "action_refused" && h.payload?.code === "PRECONDITION_FAILED");
+      const esc = d.json?.history?.find((h: any) => h.type === "incident_escalated" && h.payload?.code === "PRECONDITION_FAILED");
+      check("…incident is ESCALATED (not EXECUTING); action_refused + incident_escalated from EXECUTING recorded with the reason",
+        d.json?.incident?.status === "ESCALATED" && !!refused && !!esc && esc.payload.from === "EXECUTING" && new RegExp(drift).test(esc.payload.reason ?? ""),
+        `status=${d.json?.incident?.status} · ${esc?.payload?.reason?.slice(0, 160)}`);
+      const again = await call("POST", `/api/incidents/${H.id}/actions`, { plan_id: H.planId, action_id: H.act.id, actor: "auto-agent", idempotency_key: `pre-${H.id}` });
+      check("…retrying the same request does not run it (409, incident stays ESCALATED)", again.status === 409 && again.json?.currentStatus === "ESCALATED", brief(again));
+      const resume = await call("PATCH", `/api/incidents/${H.id}`, { status: "PLANNING", actor: "sre-demo", reason: "re-plan against the live value" });
+      check("Human resumes → PLANNING (escalating reason preserved)", resume.status === 200 && resume.json?.incident?.status === "PLANNING", brief(resume));
+    }
+  }
+
+  {
+    const H = await freshH("stuck-executing");
+    if (H.act) {
+      await approveIt(H.id, H.act.id);
+      const agent = await call("PATCH", `/api/incidents/${H.id}`, { status: "ESCALATED", actor: "auto-agent", reason: "x" });
+      check("An incident in EXECUTING: the agent cannot take it over (403)", agent.status === 403, brief(agent));
+      const esc = await call("PATCH", `/api/incidents/${H.id}`, { status: "ESCALATED", actor: "sre-demo", reason: "execution stalled; taking it over" });
+      check("…a human PATCH status=ESCALATED from EXECUTING → 200 ESCALATED (the way out for an incident left in EXECUTING)", esc.status === 200 && esc.json?.incident?.status === "ESCALATED", brief(esc));
+      const resume = await call("PATCH", `/api/incidents/${H.id}`, { status: "PLANNING", actor: "sre-demo", reason: "re-plan" });
+      const d = await call("GET", `/api/incidents/${H.id}`);
+      check("…then resume → PLANNING, the escalation kept with its origin EXECUTING",
+        resume.status === 200 && resume.json?.incident?.status === "PLANNING" && d.json?.escalations?.some((e: any) => e.from === "EXECUTING"), brief(resume));
+    }
   }
 }
 

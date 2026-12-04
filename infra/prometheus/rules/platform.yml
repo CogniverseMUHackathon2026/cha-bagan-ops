@@ -86,11 +86,17 @@ groups:
           recovery: "worker heartbeat fresh and queue age under 120 s"
 
       # 14B (3): a self-healing controller reverted a platform action.
-      # ops_selfheal_reverts_total: counter, pushed over OTLP by recordSelfHealRevert() in
-      # apps/web/src/server/telemetry (and/or exposed on /api/metrics).
+      # Fires on either series:
+      #  - chabagan_selfheal_reverts_total: counter on /api/metrics (scraped as job chabagan-dev), counted from the
+      #    event store (action_refused carrying selfHealRevert, written when the self_heal guard detects that the
+      #    GitOps controller reverts the platform's change; scenario G). Survives API restarts; always exposed (0 when none).
+      #  - ops_selfheal_reverts_total: the same detections pushed over OTLP by recordSelfHealRevert() in
+      #    apps/web/src/server/telemetry (per process; resets on restart).
       - alert: SelfHealReverted
-        # The second arm catches the first revert: a counter series born at 1 has increase() == 0.
+        # The OTLP arm also catches its first revert: a counter series born at 1 has increase() == 0.
         expr: |
+          (sum(increase(chabagan_selfheal_reverts_total[10m])) > 0)
+          or
           (sum(increase(ops_selfheal_reverts_total[10m])) > 0)
           or
           (count(ops_selfheal_reverts_total unless ops_selfheal_reverts_total offset 10m) > 0)
@@ -99,7 +105,7 @@ groups:
           alert_set: 14b
         annotations:
           summary: "A GitOps/self-heal controller reverted a platform action in the last 10 minutes"
-          condition: "increase(ops_selfheal_reverts_total[10m]) > 0"
+          condition: "increase(chabagan_selfheal_reverts_total[10m]) > 0 or increase(ops_selfheal_reverts_total[10m]) > 0"
           window: "10 min"
           recovery: "no revert for 10 min"
 

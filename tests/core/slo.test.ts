@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import {
   EXCLUSION_RULES,
+  assignSeverity,
   UnknownExclusionRuleError,
   evaluateSlo,
   resolveRules,
@@ -40,6 +41,15 @@ describe("configuration (nothing hard-coded)", () => {
       [2, 360, 30, 6],
       [3, 1440, 120, 3],
       [4, 4320, 360, 1],
+    ]);
+  });
+
+  it("errata #11: tiers 1-2 page, tiers 3-4 (3× over 1 d / 2 h, 1× over 3 d / 6 h) open a ticket", () => {
+    expect(config.burnLadder.map((t) => [t.tier, t.action])).toEqual([
+      [1, "page"],
+      [2, "page"],
+      [3, "ticket"],
+      [4, "ticket"],
     ]);
   });
 
@@ -291,6 +301,31 @@ describe("burn ladder: both windows must burn together", () => {
     expect(ev.tiers[0].fires).toBe(false);
     expect(ev.tiers[1].fires).toBe(true);
     expect(ev.firing?.tier).toBe(2);
+  });
+
+  it("errata #11: a sustained 0.4% burn (4×) fires only the slow tiers → a ticket, not a page", () => {
+    const ev = run(rows((s) => s % 250 === 0));
+    expect(ev.tiers.map((t) => t.fires)).toEqual([false, false, true, true]);
+    expect(ev.firing?.tier).toBe(3);
+    expect(ev.decision).toBe("ticket");
+    expect(ev.firing?.explanation).toMatch(/TICKET/);
+  });
+
+  it("a page tier wins over the ticket tiers when both fire (decision follows the fastest firing tier)", () => {
+    const ev = run(rows((s) => s % 50 === 0));
+    expect(ev.tiers.filter((t) => t.fires).map((t) => t.action)).toEqual(["page", "page", "ticket", "ticket"]);
+    expect(ev.decision).toBe("page");
+  });
+
+  it("severity: a ticket-only burn is recorded but never SEV-1 (only a page tier pages)", () => {
+    const ticket = run(rows((s) => s % 250 === 0));
+    const page = run(rows((s) => s % 50 === 0));
+    const blast = (ev: typeof ticket) =>
+      ({ userVisible: ev.measured, internal: ev.measured, subset: null, pods: [] }) as unknown as Parameters<typeof assignSeverity>[0]["blast"];
+    expect(assignSeverity({ slo: page, blast: blast(page) }).severity).toBe("SEV-1");
+    const t = assignSeverity({ slo: ticket, blast: blast(ticket) });
+    expect(t.severity).not.toBe("SEV-1");
+    expect(t.severity).toBe("SEV-3");
   });
 
   it("a healthy service fires nothing", () => {

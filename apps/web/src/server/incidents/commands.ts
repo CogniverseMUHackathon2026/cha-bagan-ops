@@ -4,6 +4,7 @@
 
 import {
   actionDigest,
+  afterExecutionFailure,
   allowedCommands,
   digestOf,
   executeOnce,
@@ -30,6 +31,7 @@ import {
 import { ConcurrencyError, PgIdempotencyStore, type AppendOptions, type IncidentRow } from "@ops/adapters/src/db/incidentStore";
 import { SimulatedCluster, SimulatedClusterRemediation } from "@ops/adapters/src/remediation/simulatedCluster";
 import { GitPullRequestRemediation, GitPullRequestStore } from "@ops/adapters/src/remediation/gitPullRequest";
+import { recordSelfHealRevert } from "../telemetry";
 import { parseActor, requireHuman, holdersOf } from "./actors";
 import type { IncidentCtx } from "./context";
 import { HttpError, badRequest, conflict, forbidden, notFound, unprocessable } from "./errors";
@@ -512,6 +514,37 @@ export async function decideApproval(ctx: IncidentCtx, id: string, body: Body) {
 
 // ---------- actions ----------
 
+export interface SelfHealRevert {
+  controller: string;
+  target: string;
+  reconcileIntervalSeconds: number | null;
+  /** The controller's own log lines showing it re-applied Git over a live change to this object. */
+  revertEvidence: string[];
+  note: string;
+}
+
+/**
+ * 14B-3 / scenario G: a platform action on an object a self-healing GitOps controller owns is reverted by that
+ * controller (it re-applies Git within one reconcile). The self_heal guard refuses before the platform's change can
+ * flap; this names the controller and cites its revert log lines (e.g. "Self-heal: live state … re-applied desired state").
+ */
+function selfHealRevertOf(l: Loaded, action: ProposedAction): SelfHealRevert {
+  const g = l.analysis.gitops;
+  const t = action.target;
+  const target = t ? `${t.kind}/${t.name}` : "unknown";
+  const controller = g?.controller ?? "gitops-controller";
+  const evidence = t
+    ? l.analysis.logs.filter((x) => /self-?heal/i.test(x.message) && x.message.includes(t.kind) && x.message.includes(t.name)).map((x) => x.id)
+    : [];
+  return {
+    controller,
+    target,
+    reconcileIntervalSeconds: g?.reconcileIntervalSeconds ?? null,
+    revertEvidence: evidence,
+    note: `${controller} self-heals ${target}: a live change by the platform is reverted to the Git value within ~${g?.reconcileIntervalSeconds ?? "?"} s${evidence.length ? ` (seen in ${evidence.join(", ")})` : ""}`,
+  };
+}
+
 function remediationActionOf(action: ProposedAction): RemediationAction {
   const t = action.target;
   const objectRef = t ? `${t.kind}/${t.name}` : "none";
@@ -606,12 +639,25 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
   // 4. authorisation and approval (the safety chain; the model never runs this)
   const refuse = async (code: string, status: number, message: string, detail: string, extra: Record<string, unknown>, escalate = false): Promise<never> => {
     const ectx = eventCtx(l.nowMs);
-    const events: IncidentEvent[] = [makeEvent(ectx, id, "action_refused", actor, { actionId: action.id, idempotencyKey: key, code, reason: message, blockedBy: extra.blockedBy ?? null, heldBy: extra.heldBy ?? [] })];
+    const events: IncidentEvent[] = [
+      makeEvent(ectx, id, "action_refused", actor, {
+        actionId: action.id,
+        idempotencyKey: key,
+        code,
+        reason: message,
+        blockedBy: extra.blockedBy ?? null,
+        heldBy: extra.heldBy ?? [],
+        ...(extra.selfHealRevert ? { selfHealRevert: extra.selfHealRevert } : {}),
+      }),
+    ];
     if (escalate && ["PLANNING", "EXECUTING", "VERIFYING"].includes(l.state.status)) {
       const r = run(fold(id, [...l.state.events, ...events]), { kind: "escalate", reason: message }, PLATFORM, l.nowMs);
       if (r.ok) events.push(...r.value);
     }
     const row = await ctx.incidents.append(id, events);
+    // 14B-3: recorded once the contention is stored (also counted from the event store on /api/metrics).
+    const sh = extra.selfHealRevert as SelfHealRevert | undefined;
+    if (sh) recordSelfHealRevert(sh.target, sh.controller);
     throw new HttpError(status, code, message, detail, { ...extra, currentStatus: row.status, previousStatus: l.state.status, escalated: row.status === "ESCALATED" && l.state.status !== "ESCALATED" });
   };
 
@@ -624,7 +670,7 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
         409,
         gate.summary,
         gate.escalate ? "Automatic handling stopped and the incident was escalated; a human owns it now" : `Blocked by the ${blocked?.guardName ?? gate.blockedBy} guard; nothing was changed`,
-        { blockedBy: gate.blockedBy, trace: gate.trace },
+        { blockedBy: gate.blockedBy, trace: gate.trace, ...(gate.blockedBy === "self_heal" ? { selfHealRevert: selfHealRevertOf(l, action) } : {}) },
         gate.escalate,
       );
     }
@@ -696,10 +742,34 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
   const store = new PgIdempotencyStore(ctx.sql, id, action.channel === "git_pr" ? { leaseMs: 180_000 } : {});
   const result = await executeOnce(store, cmd, null, actor, { ...eventCtx(l.nowMs), incidentId: id });
   if (!result.ok) {
-    for (const e of result.error.events) Object.assign(e.payload, { idempotencyKey: key });
-    const row = await ctx.incidents.append(id, result.error.events);
-    throw conflict(result.error.code, result.error.message, result.error.code === "PRECONDITION_FAILED" ? `Re-plan against the current state (POST /plans). The incident stays ${row.status}.` : "Retry with the same key", {
+    for (const e of result.error.events) Object.assign(e.payload, { idempotencyKey: key, code: result.error.code });
+    if (result.error.code !== "PRECONDITION_FAILED") {
+      const row = await ctx.incidents.append(id, result.error.events);
+      throw conflict(result.error.code, result.error.message, "Retry with the same key", { currentStatus: row.status });
+    }
+    // The world changed since the plan. An approved action already moved the incident to EXECUTING: it must not be
+    // stranded there (Section 9: EXECUTING → ESCALATED when the platform cannot proceed); a human resumes and re-plans.
+    const after = afterExecutionFailure({ status: l.state.status, actionId: action.id, kind: "precondition_failed", detail: result.error.message });
+    const events: IncidentEvent[] = [...result.error.events];
+    if (after.command) {
+      const r = run(fold(id, [...l.state.events, ...events]), after.command, PLATFORM, l.nowMs);
+      if (r.ok) {
+        const escalated = r.value.find((e) => e.type === "incident_escalated");
+        if (escalated) Object.assign(escalated.payload, { actionId: action.id, planId: plan.id, code: "PRECONDITION_FAILED" });
+        events.push(...r.value);
+      }
+    }
+    const row = await ctx.incidents.append(id, events);
+    throw conflict("PRECONDITION_FAILED", result.error.message, after.explanation, {
+      actionId: action.id,
+      planId: plan.id,
+      previousStatus: l.state.status,
       currentStatus: row.status,
+      escalated: row.status === "ESCALATED" && l.state.status !== "ESCALATED",
+      nextSteps:
+        row.status === "ESCALATED"
+          ? [`PATCH /api/incidents/${id} {"status": "PLANNING", "reason": ...} to resume`, `POST /api/incidents/${id}/plans to re-plan against the cluster as it is now`]
+          : [`POST /api/incidents/${id}/plans to re-plan against the cluster as it is now`],
     });
   }
   if (result.value.replayed) {

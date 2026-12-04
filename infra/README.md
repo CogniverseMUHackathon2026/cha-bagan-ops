@@ -160,8 +160,8 @@ Without Alertmanager, firing and clearing show at <http://localhost:9090/alerts>
 | Alert | Condition (window) | Recovery | Input |
 |---|---|---|---|
 | **SLOPageBurn** (14B-1) | Edge burn > 14.4x on 5 m **and** 1 h, held for 1 m | Either window drops below 14.4x | `edge_requests_total`, excluding canary, retries and 429 (`ops:edge_burn_rate:*`) |
-| **WorkerStalledOrQueueAged** (14B-2) | Worker heartbeat older than 60 s, or oldest queued action older than 120 s, held for 30 s | Heartbeat fresh and queue age under 120 s | `/api/metrics`: `ops_worker_heartbeat_timestamp_seconds`, `ops_outbox_oldest_pending_age_seconds` |
-| **SelfHealReverted** (14B-3) | Any self-heal revert in the last 10 m | 10 m with no revert | `ops_selfheal_reverts_total`, pushed over OTLP by `recordSelfHealRevert()` and/or exposed on `/api/metrics` |
+| **WorkerStalledOrQueueAged** (14B-2) | Worker heartbeat older than 60 s, or oldest queued action older than 120 s, held for 30 s | Heartbeat fresh and queue age under 120 s | `/api/metrics`: `chabagan_worker_heartbeat_age_seconds` (seconds since the freshest worker heartbeat; `-1` = never, which also fires) and `chabagan_outbox_lag_seconds` (age of the oldest due, undispatched outbox message) |
+| **SelfHealReverted** (14B-3) | Any self-heal revert of a platform action in the last 10 m (either series) | 10 m with no revert | `/api/metrics`: `chabagan_selfheal_reverts_total` (counted from the event store: `action_refused` events carrying `selfHealRevert`, written when the self_heal guard finds the GitOps controller reverts the platform's change, scenario G). Also `ops_selfheal_reverts_total`, pushed over OTLP by `recordSelfHealRevert()` at the same moment |
 | PlatformSLOBurn | The platform's own 99% SLO burning > 14.4x on 5 m and 1 h | Either window below 14.4x | Spanmetrics of `cha-bagan-api` SERVER spans |
 | DeadMansSwitch | Always firing (watchdog) | n/a: it is wrong if it ever stops | `vector(1)` |
 | PlatformHeartbeatMissing | No `ops_platform_heartbeat_total` sample for 2 m | A heartbeat arrives | The OTel SDK in every API instance, every 15 s |
@@ -173,6 +173,7 @@ Without Alertmanager, firing and clearing show at <http://localhost:9090/alerts>
 - `TelemetryCollectorDown`: 07:35:34 → 07:36:59
 - `PlatformHeartbeatMissing`: cleared at 07:42:54 when the first heartbeat arrived
 - `SelfHealReverted` (simulated revert): fired 07:45:38
+- `SelfHealReverted` from the event-store counter: `pnpm check:api` refused scenario G's live patch (self_heal guard, evidence LOG-G081), `chabagan_selfheal_reverts_total` 1 → 2, alert fired 08:46:38 UTC; it clears 10 min after the last revert
 
 ## Platform self-telemetry (R13)
 

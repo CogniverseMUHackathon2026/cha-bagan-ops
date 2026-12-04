@@ -109,9 +109,16 @@ export function recordLlmTokens(adapter: string, input: number, output: number) 
   });
 }
 
-/** Counter behind the 14B alert "a self-healing controller reverts a platform action". */
-export function recordSelfHealRevert(target: string) {
-  safe(() => instruments().selfHealReverts.add(1, { target }));
+/**
+ * Counter behind the 14B alert "a self-healing controller reverts a platform action" (ops_selfheal_reverts_total
+ * over OTLP). Called by the actions command when the self_heal guard detects that the controller reverts a platform
+ * change to the object; /api/metrics also exposes chabagan_selfheal_reverts_total from the event store.
+ */
+export function recordSelfHealRevert(target: string, controller = "unknown") {
+  safe(() => {
+    instruments().selfHealReverts.add(1, { target, controller });
+    recordLog("warn", `self-heal: ${controller} reverts platform changes to ${target}`, { "ops.selfheal.target": target, "ops.selfheal.controller": controller });
+  });
 }
 
 const SEV: Record<string, SeverityNumber> = {

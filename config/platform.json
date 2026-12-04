@@ -27,8 +27,8 @@
   "burnLadder": [
     { "tier": 1, "longWindowMin": 60, "shortWindowMin": 5, "threshold": 14.4, "action": "page" },
     { "tier": 2, "longWindowMin": 360, "shortWindowMin": 30, "threshold": 6, "action": "page" },
-    { "tier": 3, "longWindowMin": 1440, "shortWindowMin": 120, "threshold": 3, "action": "page" },
-    { "tier": 4, "longWindowMin": 4320, "shortWindowMin": 360, "threshold": 1, "action": "page" }
+    { "tier": 3, "longWindowMin": 1440, "shortWindowMin": 120, "threshold": 3, "action": "ticket" },
+    { "tier": 4, "longWindowMin": 4320, "shortWindowMin": 360, "threshold": 1, "action": "ticket" }
   ],
   "safety": {
     "humanRecencyMinutes": 30,
