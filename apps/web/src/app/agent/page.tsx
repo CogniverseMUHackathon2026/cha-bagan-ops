@@ -55,6 +55,7 @@ async function AgentBody({ searchParams }: { searchParams: SP }) {
 
   const st = statusOf(d.run);
   const u = d.run.usage;
+  const reflections = d.run.trajectory.filter((t) => t.stage === "reflect").length;
   const cfg = d.configured;
 
   return (
@@ -138,7 +139,9 @@ async function AgentBody({ searchParams }: { searchParams: SP }) {
               Trajectory
             </h2>
             <span className="text-[12px] text-ink-3">
-              observe → plan → act → reflect, {d.run.trajectory.length} steps in {int(u.wallMs)} ms
+              {/* reflections are not budgeted steps: count them apart so this matches the Steps figure above */}
+              observe → plan → act → reflect, {int(u.steps)} steps
+              {reflections > 0 ? ` + ${reflections} reflection${reflections === 1 ? "" : "s"}` : ""} in {int(u.wallMs)} ms
             </span>
           </div>
           <Trajectory run={d.run} startedMs={d.startedMs} />

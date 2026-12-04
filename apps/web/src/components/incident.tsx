@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Ban,
   Check,
@@ -129,14 +129,14 @@ function TraceTree({ trace, why }: { trace: { traceId: string; spans: TraceSpan[
               />
               {orphan && (
                 <div
-                  className="grid grid-cols-[1fr_auto] items-center gap-3 border-t border-dashed border-crit/40 bg-[repeating-linear-gradient(135deg,transparent_0_7px,var(--crit-soft)_7px_8px)] px-4 py-2.5"
+                  className="border-t border-dashed border-crit/40 bg-[repeating-linear-gradient(135deg,transparent_0_7px,var(--crit-soft)_7px_8px)] px-4 py-2.5"
                   style={{ paddingLeft: 16 + (d + 1) * 22 }}
                 >
                   <div className="flex items-center gap-2.5">
-                    <CircleDashed size={15} className="text-crit" />
+                    <CircleDashed size={15} className="flex-none text-crit" />
                     <span className="text-[13px] font-semibold text-crit-ink">{String(peer ?? "upstream")} · SERVER span missing</span>
                   </div>
-                  <span className="text-[12px] text-ink-2">The call never reached it: the caller&apos;s sidecar refused it.</span>
+                  <div className="mt-0.5 pl-[25px] text-[12px] leading-snug text-ink-2">The call never reached it: the caller&apos;s sidecar refused it.</div>
                 </div>
               )}
             </div>
@@ -272,6 +272,7 @@ export function PlanPanel({
   autonomy,
   scenario,
   incidentId = null,
+  liveStatus = null,
 }: {
   actions: ProposedAction[];
   gates: { actionId: string; decision: GateDecision }[];
@@ -279,9 +280,14 @@ export function PlanPanel({
   scenario: string;
   /** The incident the API opened for this replay; the buttons act on it. */
   incidentId?: string | null;
+  /** Lifecycle status from the incident API: a resolved or escalated incident no longer invites running an action. */
+  liveStatus?: string | null;
 }) {
   const [sel, setSel] = useState(actions[0]?.id ?? null);
   const [confirm, setConfirm] = useState(false);
+  const [showArgs, setShowArgs] = useState(false);
+  const resolved = liveStatus === "RESOLVED" || liveStatus === "CLOSED";
+  const escalated = liveStatus === "ESCALATED";
   const action = actions.find((a) => a.id === sel) ?? null;
   const gate = gates.find((g) => g.actionId === sel)?.decision ?? null;
 
@@ -320,8 +326,13 @@ export function PlanPanel({
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-[13px] font-semibold leading-snug text-ink">{a.title}</span>
-                <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11.5px] text-ink-3">
-                  <span>{a.level.replace("_", " ")}</span>·<span>{a.reversible ? "reversible" : "not reversible"}</span>·<span>{a.channel.replace("_", " ")}</span>
+                <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11.5px] text-ink-3">
+                  {[a.level.replace(/_/g, " "), a.reversible ? "reversible" : "not reversible", a.channel.replace(/_/g, " ")].map((m, k) => (
+                    <span key={m} className="whitespace-nowrap">
+                      {k > 0 && <span className="mr-1.5 text-ink-4">·</span>}
+                      {m}
+                    </span>
+                  ))}
                 </span>
               </span>
               {g && <GateBadge g={g} />}
@@ -357,7 +368,7 @@ export function PlanPanel({
                       <span className="text-[12.5px] font-semibold text-ink">{t.guardName}</span>
                       <span
                         className={`text-[10.5px] font-bold uppercase tracking-wide ${
-                          t.outcome === "block" ? "text-crit" : t.outcome === "hold" ? "text-warn" : "text-accent"
+                          t.outcome === "block" ? "text-crit" : t.outcome === "hold" ? "text-warn-ink" : "text-accent-ink"
                         }`}
                       >
                         {t.outcome}
@@ -375,10 +386,37 @@ export function PlanPanel({
             )}
           </ol>
 
-          <Verdict gate={gate} />
+          {resolved ? (
+            <div className="mt-2 rounded-xl bg-accent-soft px-3.5 py-3 text-accent-ink ring-1 ring-accent/30" role="status">
+              <div className="text-[13px] font-semibold">Resolved: recovery was verified and the incident closed</div>
+              <div className="mt-1 text-[12px] leading-snug opacity-90">
+                This plan has run. The gate above shows what it checked; replay the scenario to open a fresh incident and act again.
+              </div>
+            </div>
+          ) : (
+            <Verdict gate={gate} />
+          )}
+
+          {showArgs && (
+            <div id="plan-args" className="mono mt-3 overflow-hidden rounded-xl bg-surface-2 p-3 text-[11.5px] leading-relaxed text-ink-2 ring-1 ring-line [overflow-wrap:anywhere]">
+              {Object.entries(action.args).map(([k, v]) => (
+                <div key={k}>
+                  <span className="text-ink-3">{k}:</span> <span className="font-semibold text-ink">{String(v)}</span>
+                </div>
+              ))}
+            </div>
+          )}
 
           <div className="mt-4 flex gap-2">
-            {gate.outcome === "execute" ? (
+            {escalated ? (
+              <div className="flex h-8 flex-1 items-center justify-center rounded-lg bg-surface-3 text-[12.5px] font-medium text-ink-3">
+                Read-only: a human owns this incident
+              </div>
+            ) : resolved ? (
+              <button className="btn btn-outline flex-1" onClick={() => setConfirm(true)}>
+                <RotateCcw size={15} /> Replay as a fresh incident
+              </button>
+            ) : gate.outcome === "execute" ? (
               <button className="btn btn-primary flex-1" onClick={() => setConfirm(true)}>
                 <ShieldCheck size={15} /> Run within guardrails
               </button>
@@ -391,12 +429,14 @@ export function PlanPanel({
                 <ShieldX size={15} /> Escalate to a human
               </button>
             )}
-            <button className="btn btn-outline">Edit</button>
+            <button className="btn btn-outline" aria-expanded={showArgs} aria-controls="plan-args" onClick={() => setShowArgs((x) => !x)}>
+              {showArgs ? "Hide arguments" : "Arguments"}
+            </button>
           </div>
         </div>
       )}
 
-      {confirm && action && gate && <ConfirmDialog action={action} gate={gate} onClose={() => setConfirm(false)} incidentId={incidentId} all={actions} scenario={scenario} />}
+      {confirm && action && gate && <ConfirmDialog action={action} gate={gate} onClose={() => setConfirm(false)} incidentId={incidentId} all={actions} scenario={scenario} liveStatus={liveStatus} />}
     </div>
   );
 }
@@ -480,7 +520,21 @@ function matchAction(api: ApiAction[], local: ProposedAction, localAll: Proposed
   return api.filter(same)[Math.max(0, nth)] ?? api.find((a) => a.title === local.title);
 }
 
-function useIncidentFlow(incidentId: string | null, action: ProposedAction, all: ProposedAction[], mode: "run" | "escalate", scenario: string) {
+const alreadyResolved = (incidentId: string | null) => ({
+  ok: true,
+  message: `${incidentId ?? "This incident"} is already resolved: its recovery was verified and closed. Replay the scenario to open a fresh incident.`,
+  canClose: false,
+  canReplay: true,
+});
+
+function useIncidentFlow(
+  incidentId: string | null,
+  action: ProposedAction,
+  all: ProposedAction[],
+  mode: "run" | "escalate",
+  scenario: string,
+  knownStatus: string | null = null,
+) {
   const router = useRouter();
   const [steps, setSteps] = useState<FlowStep[]>(() =>
     mode === "escalate"
@@ -492,8 +546,11 @@ function useIncidentFlow(incidentId: string | null, action: ProposedAction, all:
         ],
   );
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<null | { ok: boolean; message: string; canClose: boolean; canReplay?: boolean }>(null);
-  const [status, setStatus] = useState<string | null>(null);
+  // The page already knows a resolved status: start from it rather than offering to run the plan again.
+  const [done, setDone] = useState<null | { ok: boolean; message: string; canClose: boolean; canReplay?: boolean }>(() =>
+    knownStatus === "RESOLVED" || knownStatus === "CLOSED" ? alreadyResolved(incidentId) : null,
+  );
+  const [status, setStatus] = useState<string | null>(knownStatus);
 
   // Read the incident's lifecycle status as the dialog opens: a resolved incident cannot run actions again.
   useEffect(() => {
@@ -503,10 +560,9 @@ function useIncidentFlow(incidentId: string | null, action: ProposedAction, all:
       .then((r) => r.json())
       .then((d) => {
         if (!live) return;
-        const st = d?.incident?.status ?? null;
-        setStatus(st);
-        if (st === "RESOLVED" || st === "CLOSED")
-          setDone({ ok: true, message: `${incidentId} is already resolved: its recovery was verified and closed. Replay the scenario to open a fresh incident.`, canClose: false, canReplay: true });
+        const st: string | null = d?.incident?.status ?? null;
+        if (st) setStatus(st);
+        if (st === "RESOLVED" || st === "CLOSED") setDone(alreadyResolved(incidentId));
       })
       .catch(() => {});
     return () => {
@@ -626,6 +682,7 @@ function ConfirmDialog({
   incidentId,
   all,
   scenario,
+  liveStatus = null,
 }: {
   action: ProposedAction;
   gate: GateDecision;
@@ -633,16 +690,41 @@ function ConfirmDialog({
   incidentId: string | null;
   all: ProposedAction[];
   scenario: string;
+  liveStatus?: string | null;
 }) {
   const mode = gate.outcome === "refused" ? "escalate" : "run";
-  const flow = useIncidentFlow(incidentId, action, all, mode, scenario);
+  const flow = useIncidentFlow(incidentId, action, all, mode, scenario, liveStatus);
+  const box = useRef<HTMLDivElement>(null);
+  const { busy } = flow;
+  // Modal behaviour: focus lands inside, Esc cancels (not while a request is in flight), focus returns on close.
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    box.current?.querySelector<HTMLButtonElement>("[data-autofocus]")?.focus();
+    return () => before?.focus();
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !busy) onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [busy, onClose]);
   const started = flow.steps.some((s) => s.state !== "idle") || !!flow.done;
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-[rgb(6_20_14/0.4)] backdrop-blur-[3px]" onMouseDown={onClose}>
-      <div className="rise w-[520px] rounded-2xl bg-surface shadow-float" onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-50 grid place-items-center bg-[rgb(6_20_14/0.4)] backdrop-blur-[3px]" onMouseDown={() => !flow.busy && onClose()}>
+      <div
+        ref={box}
+        className="rise w-[520px] rounded-2xl bg-surface shadow-float"
+        onMouseDown={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="confirm-title"
+      >
         <div className="px-6 pt-6">
           <div className="eyebrow">{gate.outcome === "requires_approval" ? "Approval" : gate.outcome === "execute" ? "Run action" : "Escalation"}</div>
-          <h3 className="display mt-2 text-[22px] text-ink">{action.title}</h3>
+          <h3 id="confirm-title" className="display mt-2 text-[22px] text-ink">
+            {action.title}
+          </h3>
           <p className="mt-2 text-[13px] leading-relaxed text-ink-2">{action.description}</p>
           <div className="mono mt-4 overflow-hidden rounded-xl bg-surface-2 p-3.5 text-[11.5px] leading-relaxed text-ink-2 ring-1 ring-line">
             {Object.entries(action.args).map(([k, v]) => (
@@ -693,7 +775,7 @@ function ConfirmDialog({
               {flow.status && ` · ${flow.status.toLowerCase().replace(/_/g, " ")}`}
             </span>
           )}
-          <button className="btn btn-ghost" onClick={onClose} disabled={flow.busy}>
+          <button className="btn btn-ghost" onClick={onClose} disabled={flow.busy} data-autofocus>
             {flow.done ? "Done" : "Cancel"}
           </button>
           {flow.done?.canReplay ? (

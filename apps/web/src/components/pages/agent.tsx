@@ -1,6 +1,7 @@
 // Agent page building blocks (server-rendered): trajectory timeline, outcome, autonomy ladder, flags, faults.
 
 import Link from "next/link";
+import { Fragment } from "react";
 import {
   Ban,
   Check,
@@ -24,7 +25,7 @@ import { ObjRef, ValueChange } from "./badges";
 /* ------------------------------------------------------------------ trajectory */
 
 const STAGE: Record<string, { label: string; icon: React.ComponentType<{ size?: number; strokeWidth?: number }>; dot: string; text: string }> = {
-  observe: { label: "Observe", icon: Eye, dot: "bg-info-soft text-info", text: "text-info" },
+  observe: { label: "Observe", icon: Eye, dot: "bg-info-soft text-info-ink", text: "text-info-ink" },
   plan: { label: "Plan", icon: Sparkles, dot: "bg-surface-3 text-ink-2", text: "text-ink-2" },
   act: { label: "Act", icon: Hammer, dot: "bg-accent-soft text-accent-ink", text: "text-accent-ink" },
   reflect: { label: "Reflect", icon: RotateCcw, dot: "bg-warn-soft text-warn-ink", text: "text-warn-ink" },
@@ -202,11 +203,14 @@ export function Outcome({ d }: { d: AgentPageData }) {
           <ol className="mt-2 flex flex-col gap-2">
             {run.plan.actions.map((a, i) => (
               <li key={i} className="grid grid-cols-[22px_minmax(0,1fr)] gap-x-2">
-                <span className="num grid h-[22px] w-[22px] place-items-center rounded-md bg-surface-3 text-[11px] font-semibold text-ink-2" title="Recovery ladder level">
-                  {a.ladder_level}
-                </span>
+                <span className="num grid h-[22px] w-[22px] place-items-center rounded-md bg-surface-3 text-[11px] font-semibold text-ink-2">{i + 1}</span>
                 <div className="min-w-0">
-                  <div className="text-[12.5px] font-semibold text-ink">{a.kind.replace(/_/g, " ")}</div>
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-[12.5px] font-semibold text-ink">{a.kind.replace(/_/g, " ")}</span>
+                    <span className="num text-[11px] text-ink-4" title="Rung on the recovery ladder: lower is less invasive">
+                      ladder rung {a.ladder_level}
+                    </span>
+                  </div>
                   <div className="mono truncate text-[11px] text-ink-3" title={a.target}>
                     {a.target}
                     {a.to_value ? ` → ${a.to_value}` : ""}
@@ -233,7 +237,18 @@ export function Outcome({ d }: { d: AgentPageData }) {
               return (
                 <div key={i} className={`ln ${kind} !grid-cols-[18px_1fr] !text-[11.5px]`}>
                   <span className="!pr-0 !text-center">{kind === "add" ? "+" : kind === "del" ? "−" : ""}</span>
-                  <span className="break-all">{l.replace(/^[+-]\s?/, "")}</span>
+                  {/* break long dotted paths at segment boundaries, not mid-word */}
+                  <span className="[overflow-wrap:anywhere]">
+                    {l
+                      .replace(/^[+-]\s?/, "")
+                      .split(/(?<=\.)/)
+                      .map((seg, k) => (
+                        <Fragment key={k}>
+                          {k > 0 && <wbr />}
+                          {seg}
+                        </Fragment>
+                      ))}
+                  </span>
                 </div>
               );
             })}

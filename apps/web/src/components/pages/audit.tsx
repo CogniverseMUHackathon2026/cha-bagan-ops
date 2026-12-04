@@ -69,6 +69,21 @@ function summarize(e: AuditEvent): string {
       return `Agent run at ${s(p.autonomy)} with ${s(p.adapter)}`;
     case "incident_detected":
       return s(p.summary);
+    case "incident_resolved": {
+      const b = p.budget as { consumedFraction?: number } | undefined;
+      return `Resolved${p.recovery ? `: ${s(p.recovery)}` : ""}${b?.consumedFraction !== undefined ? ` · ${pct(b.consumedFraction)} of budget spent` : ""}`;
+    }
+    case "action_replayed":
+      return `${s(p.actionId) || "Action"} not run twice: same idempotency key${p.originalOutcome ? `, original outcome ${s(p.originalOutcome)}` : p.state ? `, original still ${s(p.state).replace(/_/g, " ")}` : ""}`;
+    case "transition_refused":
+      return `${s(p.command) || "Transition"} refused in ${s(p.status) || "this state"}: ${s(p.reason) || s(p.code).replace(/_/g, " ").toLowerCase()}`;
+    case "action_refused":
+      return `${s(p.actionId) ? `${s(p.actionId)} refused: ` : ""}${s(p.reason ?? p.code)}`;
+    case "action_executed": {
+      const saga = Array.isArray(p.saga) ? (p.saga as { step?: string; detail?: string }[]) : [];
+      const pr = saga.find((x) => x.step === "open_revert_pr");
+      return pr?.detail ? s(pr.detail) : `${s(p.actionId)} executed${saga.length ? ` · ${saga.map((x) => s(x.step).replace(/_/g, " ")).join(" → ")}` : ""}`;
+    }
   }
   return s(p.reason ?? p.summary ?? p.note ?? p.detail ?? "") || Object.keys(p).slice(0, 5).join(", ");
 }
@@ -254,7 +269,7 @@ export function AuditLog({ events, nowMs, initial }: { events: AuditEvent[]; now
                     <span className="flex min-w-0 items-center gap-2">
                       <span
                         className={`grid h-5 w-5 flex-none place-items-center rounded-full text-[9px] font-bold ${
-                          kind === "agent" ? "bg-info-soft text-info" : kind === "system" ? "bg-surface-3 text-ink-3" : "bg-accent-soft text-accent-ink"
+                          kind === "agent" ? "bg-info-soft text-info-ink" : kind === "system" ? "bg-surface-3 text-ink-3" : "bg-accent-soft text-accent-ink"
                         }`}
                         aria-hidden="true"
                       >
@@ -416,7 +431,7 @@ function Json({ text }: { text: string }) {
       parts.push(<span key={k++} className="text-ink-4">{m[2]}</span>);
     } else if (m[1]) parts.push(<span key={k++} className="text-accent-ink">{m[1]}</span>);
     else if (m[3]) parts.push(<span key={k++} className="text-warn-ink">{m[3]}</span>);
-    else parts.push(<span key={k++} className="text-info">{m[4]}</span>);
+    else parts.push(<span key={k++} className="text-info-ink">{m[4]}</span>);
     last = m.index + m[0].length;
   }
   if (last < text.length) parts.push(<span key={k++} className="text-ink-4">{text.slice(last)}</span>);

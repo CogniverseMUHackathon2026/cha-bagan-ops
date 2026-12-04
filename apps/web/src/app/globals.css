@@ -17,8 +17,9 @@
   --sunken: #f1f5f3;
   --ink: #0a2018;
   --ink-2: #3c5449;
-  --ink-3: #6a8077;
-  --ink-4: #98aaa2;
+  /* ink-3 holds 4.5:1 on canvas, surface and surface-3; ink-4 is for hints and meta (>= 3:1 on surface). */
+  --ink-3: #5d7369;
+  --ink-4: #80948b;
   --line: #e1e9e4;
   --line-2: #edf2ef;
   --line-strong: #cfdcd5;
@@ -37,6 +38,7 @@
   --warn-ink: #9a5f08;
   --warn-soft: #fdf3e1;
   --info: #2f6fd6;
+  --info-ink: #2560c4;
   --info-soft: #e9f0fc;
   --violet: #6b4fd8;
 
@@ -64,7 +66,7 @@
   --ink: #e4efe9;
   --ink-2: #a8bcb2;
   --ink-3: #76908a;
-  --ink-4: #4f665d;
+  --ink-4: #5f786e;
   --line: #1a2c24;
   --line-2: #14241d;
   --line-strong: #25392f;
@@ -83,6 +85,7 @@
   --warn-ink: #f6c96f;
   --warn-soft: rgb(242 181 68 / 0.12);
   --info: #6ea2ff;
+  --info-ink: #8db6ff;
   --info-soft: rgb(110 162 255 / 0.12);
   --violet: #a08bff;
 
@@ -124,6 +127,7 @@
   --color-warn-ink: var(--warn-ink);
   --color-warn-soft: var(--warn-soft);
   --color-info: var(--info);
+  --color-info-ink: var(--info-ink);
   --color-info-soft: var(--info-soft);
   --color-violet: var(--violet);
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
@@ -254,7 +258,7 @@ body {
 }
 .pill-info {
   background: var(--info-soft);
-  color: var(--info);
+  color: var(--info-ink);
 }
 .pill-mute {
   background: var(--surface-3);

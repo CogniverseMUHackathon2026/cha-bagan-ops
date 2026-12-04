@@ -164,7 +164,7 @@ function Fig({ label, value, sub, tone }: { label: string; value: string; sub: s
     <div className="min-w-0 px-5 py-3.5">
       <div className="label">{label}</div>
       <div className={`num mt-1 text-[20px] font-semibold leading-none tracking-[-0.02em] ${tone === "crit" ? "text-crit-ink" : "text-ink"}`}>{value}</div>
-      <div className="num mt-1.5 truncate text-[11.5px] text-ink-3">{sub}</div>
+      <div className="num mt-1.5 text-[11.5px] leading-snug text-ink-3">{sub}</div>
     </div>
   );
 }

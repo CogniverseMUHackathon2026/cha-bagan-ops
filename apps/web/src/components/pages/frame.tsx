@@ -131,7 +131,7 @@ export function Avatar({ name, kind, size = 22 }: { name: string; kind?: string;
   const parts = name.split("@")[0].split(/[._-]/).filter(Boolean);
   const ini = ((parts[0]?.[0] ?? "?") + (parts[1]?.[0] ?? "")).toUpperCase();
   const tone =
-    kind === "bot" ? "bg-info-soft text-info" : kind === "service_account" ? "bg-warn-soft text-warn-ink" : "bg-accent-soft text-accent-ink";
+    kind === "bot" ? "bg-info-soft text-info-ink" : kind === "service_account" ? "bg-warn-soft text-warn-ink" : "bg-accent-soft text-accent-ink";
   return (
     <span
       className={`grid flex-none place-items-center rounded-full text-[10px] font-bold ${tone}`}

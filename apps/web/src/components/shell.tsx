@@ -5,7 +5,6 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   Activity,
-  ArrowRight,
   BookOpenCheck,
   Check,
   ChevronDown,
@@ -41,6 +40,17 @@ const WORKSPACE = [
   { href: "/audit", label: "Audit log", icon: History, hint: "R6" },
 ];
 
+/**
+ * Where "replay scenario X" should land from the current page: stay on the same page (keeping its other
+ * query params, e.g. the agent's mode) with the new scenario; an incident page moves to that scenario's incident.
+ */
+function scenarioHref(path: string, search: string, id: string) {
+  if (path.startsWith("/incidents/")) return `/incidents/${id}`;
+  const q = new URLSearchParams(search);
+  q.set("s", id);
+  return `${path}?${q.toString()}`;
+}
+
 function useScenario() {
   const sp = useSearchParams();
   const path = usePathname();
@@ -72,7 +82,11 @@ export function ThemeToggle() {
 }
 
 /* ---------------- sidebar ---------------- */
-/** Open incidents: the newest incident of each scenario that is not resolved yet (older replays are history). */
+/**
+ * Open incidents: per scenario, the incident of its latest replay run (the one the list and the detail page show)
+ * that is not resolved yet; older replays are history. Run ids embed a timestamp (RUN-A-20261204075025-559a), so
+ * within one scenario comparing them as strings orders runs by time. Incident numbers do not follow run order.
+ */
 function useOpenIncidents(path: string) {
   const [n, setN] = useState<number | null>(null);
   useEffect(() => {
@@ -81,12 +95,12 @@ function useOpenIncidents(path: string) {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!live || !d) return;
-        const newest = new Map<string, { number: number; status: string }>();
-        for (const i of (d.incidents ?? []) as { scenarioId: string; number: number; status: string }[]) {
-          const cur = newest.get(i.scenarioId);
-          if (!cur || i.number > cur.number) newest.set(i.scenarioId, i);
+        const latest = new Map<string, { runId: string; number: number; status: string }>();
+        for (const i of (d.incidents ?? []) as { scenarioId: string; runId: string; number: number; status: string }[]) {
+          const cur = latest.get(i.scenarioId);
+          if (!cur || i.runId > cur.runId || (i.runId === cur.runId && i.number > cur.number)) latest.set(i.scenarioId, i);
         }
-        setN([...newest.values()].filter((i) => i.status !== "RESOLVED").length);
+        setN([...latest.values()].filter((i) => i.status !== "RESOLVED").length);
       })
       .catch(() => {});
     return () => {
@@ -183,10 +197,12 @@ export function Sidebar() {
 export function Topbar({ catalog }: { catalog: CatalogItem[] }) {
   const s = useScenario();
   const path = usePathname();
+  const search = useSearchParams().toString();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [palette, setPalette] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const current = catalog.find((c) => c.id === s);
 
   useEffect(() => {
@@ -213,17 +229,19 @@ export function Topbar({ catalog }: { catalog: CatalogItem[] }) {
 
   const go = (id: string) => {
     setOpen(false);
-    router.push(path.startsWith("/incidents") ? `/incidents/${id}` : `/?s=${id}`);
+    router.push(scenarioHref(path, search, id));
   };
 
   return (
     <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-canvas/80 px-6 backdrop-blur-md">
       <button
         onClick={() => setPalette(true)}
+        aria-keyshortcuts="Control+K Meta+K"
+        aria-haspopup="dialog"
         className="flex h-8 w-[340px] items-center gap-2 rounded-lg bg-surface px-2.5 text-left text-[13px] text-ink-3 shadow-card transition-shadow hover:shadow-pop"
       >
         <Search size={15} />
-        Search services, commits, incidents…
+        Jump to a page, incident or replay…
         <span className="ml-auto flex gap-0.5">
           <span className="kbd">Ctrl</span>
           <span className="kbd">K</span>
@@ -232,6 +250,7 @@ export function Topbar({ catalog }: { catalog: CatalogItem[] }) {
 
       <div className="relative ml-auto" ref={ref}>
         <button
+          ref={trigger}
           onClick={() => setOpen((o) => !o)}
           className="flex h-8 items-center gap-2 rounded-lg bg-surface pl-2 pr-2.5 text-[13px] shadow-card hover:shadow-pop"
           aria-haspopup="listbox"
@@ -245,7 +264,20 @@ export function Topbar({ catalog }: { catalog: CatalogItem[] }) {
         {open && (
           <div
             role="listbox"
+            aria-label="Replay a recorded incident window"
             className="rise absolute right-0 top-10 w-[380px] overflow-hidden rounded-xl bg-surface p-1.5 shadow-pop"
+            ref={(el) => {
+              // Opening the menu moves focus to the current scenario so the arrow keys work straight away.
+              if (el && !el.contains(document.activeElement)) el.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") return trigger.current?.focus();
+              if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+              e.preventDefault();
+              const opts = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+              const at = opts.indexOf(document.activeElement as HTMLButtonElement);
+              opts[(at + (e.key === "ArrowDown" ? 1 : -1) + opts.length) % opts.length]?.focus();
+            }}
           >
             <div className="px-2.5 pb-1.5 pt-1 label">Replay a recorded incident window</div>
             {catalog.map((c) => (
@@ -254,7 +286,7 @@ export function Topbar({ catalog }: { catalog: CatalogItem[] }) {
                 role="option"
                 aria-selected={c.id === s}
                 onClick={() => go(c.id)}
-                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-surface-3"
+                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left outline-none hover:bg-surface-3 focus-visible:bg-surface-3"
               >
                 <span
                   className={`grid h-6 w-6 flex-none place-items-center rounded-md text-[11.5px] font-bold ${
@@ -282,32 +314,59 @@ export function Topbar({ catalog }: { catalog: CatalogItem[] }) {
 }
 
 /* ---------------- command palette ---------------- */
+interface PaletteItem {
+  group: string;
+  label: string;
+  hint?: string;
+  icon: React.ComponentType<{ size?: number; className?: string }>;
+  href: string;
+}
+
 function CommandPalette({ catalog, scenario, onClose }: { catalog: CatalogItem[]; scenario: string; onClose: () => void }) {
   const router = useRouter();
+  const path = usePathname();
+  const search = useSearchParams().toString();
   const [q, setQ] = useState("");
   const [i, setI] = useState(0);
   const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   useEffect(() => input.current?.focus(), []);
 
   const items = useMemo(() => {
-    const all = [
-      { group: "Go to", label: "Overview — edge health", icon: LayoutDashboard, run: () => router.push(`/?s=${scenario}`) },
-      { group: "Go to", label: `Incident INC-${scenario} — cause, evidence, safe next step`, icon: Siren, run: () => router.push(`/incidents/${scenario}`) },
+    const all: PaletteItem[] = [
+      { group: "Go to", label: "Overview", hint: "edge health", icon: LayoutDashboard, href: `/?s=${scenario}` },
+      { group: "Go to", label: "Incidents", hint: "ranked by what users felt", icon: Siren, href: `/incidents?s=${scenario}` },
+      ...WORKSPACE.map((w) => ({ group: "Go to", label: w.label, hint: w.hint, icon: w.icon, href: `${w.href}?s=${scenario}` })),
       ...catalog.map((c) => ({
-        group: "Replay scenario",
-        label: `${c.id} · ${c.title}`,
-        icon: Play,
-        run: () => router.push(`/?s=${c.id}`),
+        group: "Open incident",
+        label: `INC-${c.id} · ${c.title}`,
+        hint: "cause, evidence, safe next step",
+        icon: Siren,
+        href: `/incidents/${c.id}`,
       })),
-      { group: "Learn", label: "How the user-visible SLI is measured", icon: BookOpenCheck, run: () => router.push(`/?s=${scenario}#sli`) },
-      { group: "Learn", label: "Burn-rate ladder: which window pages", icon: Activity, run: () => router.push(`/?s=${scenario}#burn`) },
+      ...catalog.map((c) => ({
+        group: "Replay scenario on this page",
+        label: `${c.id} · ${c.title}`,
+        hint: c.id === scenario ? "current" : undefined,
+        icon: Play,
+        href: scenarioHref(path, search, c.id),
+      })),
+      { group: "Learn", label: "How the user-visible SLI is measured", icon: BookOpenCheck, href: `/?s=${scenario}#sli` },
+      { group: "Learn", label: "Burn-rate ladder: which window pages", icon: Activity, href: `/?s=${scenario}#burn` },
     ];
-    const t = q.trim().toLowerCase();
-    return t ? all.filter((x) => x.label.toLowerCase().includes(t)) : all;
-  }, [q, catalog, scenario, router]);
+    const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return terms.length ? all.filter((x) => terms.every((t) => `${x.group} ${x.label} ${x.hint ?? ""}`.toLowerCase().includes(t))) : all;
+  }, [q, catalog, scenario, path, search]);
+
+  // Keep the active row visible while moving with the arrow keys.
+  useEffect(() => {
+    list.current?.querySelector(`[data-k="${i}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [i]);
 
   const pick = (k: number) => {
-    items[k]?.run();
+    const it = items[k];
+    if (!it) return;
+    router.push(it.href);
     onClose();
   };
 
@@ -318,6 +377,7 @@ function CommandPalette({ catalog, scenario, onClose }: { catalog: CatalogItem[]
         className="rise mx-auto w-[600px] overflow-hidden rounded-2xl bg-surface shadow-float"
         onMouseDown={(e) => e.stopPropagation()}
         role="dialog"
+        aria-modal="true"
         aria-label="Command palette"
       >
         <div className="flex items-center gap-2.5 border-b border-line px-4">
@@ -325,6 +385,11 @@ function CommandPalette({ catalog, scenario, onClose }: { catalog: CatalogItem[]
           <input
             ref={input}
             value={q}
+            role="combobox"
+            aria-expanded="true"
+            aria-controls="palette-list"
+            aria-activedescendant={items.length ? `palette-${i}` : undefined}
+            aria-label="Search pages, incidents and replays"
             onChange={(e) => {
               setQ(e.target.value);
               setI(0);
@@ -332,42 +397,63 @@ function CommandPalette({ catalog, scenario, onClose }: { catalog: CatalogItem[]
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") {
                 e.preventDefault();
-                setI((v) => Math.min(items.length - 1, v + 1));
+                setI((v) => (items.length ? (v + 1) % items.length : 0));
               } else if (e.key === "ArrowUp") {
                 e.preventDefault();
-                setI((v) => Math.max(0, v - 1));
-              } else if (e.key === "Enter") pick(i);
+                setI((v) => (items.length ? (v - 1 + items.length) % items.length : 0));
+              } else if (e.key === "Enter") {
+                e.preventDefault();
+                pick(i);
+              } else if (e.key === "Tab") e.preventDefault();
             }}
-            placeholder="Jump to a page, replay a scenario, or learn a concept…"
-            className="h-14 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-ink-4"
+            placeholder="Jump to a page, open an incident, replay a scenario…"
+            className="h-14 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-ink-4 focus-visible:shadow-none"
           />
           <span className="kbd">Esc</span>
         </div>
-        <div className="max-h-[380px] overflow-y-auto p-2">
+        <div ref={list} id="palette-list" role="listbox" aria-label="Results" className="max-h-[380px] scroll-py-2 overflow-y-auto p-2">
           {items.length === 0 && <div className="px-3 py-8 text-center text-[13px] text-ink-3">Nothing matches “{q}”.</div>}
           {items.map((it, k) => {
             const head = it.group !== lastGroup ? it.group : null;
             lastGroup = it.group;
             return (
-              <div key={it.label}>
-                {head && <div className="px-3 pb-1 pt-2.5 label">{head}</div>}
+              <div key={`${it.group}-${it.label}`} role="presentation">
+                {head && (
+                  <div className="px-3 pb-1 pt-2.5 label" role="presentation">
+                    {head}
+                  </div>
+                )}
                 <button
-                  onMouseEnter={() => setI(k)}
+                  id={`palette-${k}`}
+                  data-k={k}
+                  role="option"
+                  aria-selected={k === i}
+                  tabIndex={-1}
+                  onMouseMove={() => k !== i && setI(k)}
                   onClick={() => pick(k)}
                   data-on={k === i}
                   className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-[13.5px] text-ink-2 data-[on=true]:bg-accent-soft data-[on=true]:text-ink"
                 >
                   <it.icon size={16} className="flex-none text-ink-3" />
                   <span className="truncate">{it.label}</span>
-                  {k === i ? (
-                    <CornerDownLeft size={14} className="ml-auto text-accent" />
-                  ) : (
-                    <ArrowRight size={14} className="ml-auto opacity-0" />
-                  )}
+                  {it.hint && <span className="flex-none truncate text-[12px] text-ink-4">{it.hint}</span>}
+                  <CornerDownLeft size={14} className={`ml-auto flex-none text-accent ${k === i ? "" : "opacity-0"}`} />
                 </button>
               </div>
             );
           })}
+        </div>
+        <div className="flex items-center gap-3 border-t border-line bg-surface-2 px-4 py-2 text-[11.5px] text-ink-3">
+          <span className="flex items-center gap-1">
+            <span className="kbd">↑</span>
+            <span className="kbd">↓</span> move
+          </span>
+          <span className="flex items-center gap-1">
+            <span className="kbd">Enter</span> open
+          </span>
+          <span className="ml-auto num">
+            {items.length} result{items.length === 1 ? "" : "s"}
+          </span>
         </div>
       </div>
     </div>

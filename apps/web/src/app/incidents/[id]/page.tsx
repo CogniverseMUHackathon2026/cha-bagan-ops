@@ -80,7 +80,7 @@ function IncidentBody({ v, live }: { v: RunView; live: Live }) {
       ? { tone: "pill-ok", text: "resolved" }
       : live?.status === "ESCALATED"
         ? { tone: "pill-warn", text: "escalated to a human" }
-        : att.status === "NEEDS_REVIEW"
+        : att.status === "NEEDS_REVIEW" || live?.status === "NEEDS_REVIEW"
           ? { tone: "pill-warn", text: "needs human review" }
           : { tone: "pill-info", text: STAGES[stage].toLowerCase() };
   const why: Record<string, string> = {};
@@ -170,7 +170,14 @@ function IncidentBody({ v, live }: { v: RunView; live: Live }) {
             <section className="card overflow-hidden">
               <div className="card-hd">
                 <div>
-                  <div className="eyebrow">Cause · {att.status === "ATTRIBUTED" ? "attributed, awaiting human confirmation" : att.status.toLowerCase()}</div>
+                  <div className="eyebrow">
+                    Cause ·{" "}
+                    {live?.status === "RESOLVED"
+                      ? "attributed, fix verified"
+                      : att.status === "ATTRIBUTED"
+                        ? "attributed, awaiting human confirmation"
+                        : att.status.toLowerCase().replace(/_/g, " ")}
+                  </div>
                   <div className="card-title mt-1">The change that did it</div>
                 </div>
                 {ce && (
@@ -198,7 +205,8 @@ function IncidentBody({ v, live }: { v: RunView; live: Live }) {
                   </div>
                 </div>
               )}
-              <div className="mx-5 mt-4 overflow-hidden rounded-xl ring-1 ring-line">
+              {/* the diff is the last block when there is no commit timeline and no intent note: keep the card padding */}
+              <div className={`mx-5 mt-4 overflow-hidden rounded-xl ring-1 ring-line ${!ce && att.intent.hints.length === 0 ? "mb-5" : ""}`}>
                 <div className="flex items-center gap-2 border-b border-line bg-surface-2 px-3.5 py-2 text-[12px]">
                   <GitPullRequestArrow size={13} className="text-ink-3" />
                   <span className="mono text-ink-2">
@@ -385,8 +393,23 @@ function IncidentBody({ v, live }: { v: RunView; live: Live }) {
                 <div className="eyebrow">Recommended plan</div>
                 <div className="mt-1 text-[14px] font-semibold tracking-[-0.01em] text-ink">Least invasive first. Never restart the victim.</div>
               </div>
+              {live?.status === "ESCALATED" && (
+                <div className="flex gap-2.5 border-b border-line bg-warn-soft px-5 py-3 text-[12.5px] leading-snug text-warn-ink" role="status">
+                  <AlertTriangle size={15} className="mt-[1px] flex-none" />
+                  <span>
+                    <b className="font-semibold">Escalated:</b> a human owns this incident; the agent is read-only.
+                  </span>
+                </div>
+              )}
               {v.plan && v.plan.actions.length ? (
-                <PlanPanel actions={v.plan.actions} gates={v.gates} autonomy={v.autonomy} scenario={v.run.scenarioId} incidentId={incidentId} />
+                <PlanPanel
+                  actions={v.plan.actions}
+                  gates={v.gates}
+                  autonomy={v.autonomy}
+                  scenario={v.run.scenarioId}
+                  incidentId={incidentId}
+                  liveStatus={live?.status ?? null}
+                />
               ) : (
                 <div className="px-5 py-6 text-[13px] leading-relaxed text-ink-3">
                   No plan yet: the cause is not established. A human reviews the evidence gaps first.
@@ -429,7 +452,7 @@ function Mini({ k, v, sub, tone }: { k: string; v: string; sub?: string; tone?: 
     <div className="rounded-xl bg-surface-2 px-3 py-2.5 ring-1 ring-line-2">
       <div className="text-[11px] font-medium text-ink-3">{k}</div>
       <div className={`mt-0.5 truncate text-[13.5px] font-semibold ${tone === "crit" ? "text-crit-ink" : "text-ink"}`}>{v}</div>
-      {sub && <div className="mt-0.5 truncate text-[11.5px] text-ink-4">{sub}</div>}
+      {sub && <div className="mt-0.5 text-[11.5px] leading-snug text-ink-3">{sub}</div>}
     </div>
   );
 }
@@ -444,7 +467,7 @@ function Avatar({ email }: { email?: string }) {
 
 function KindTag({ k }: { k?: string }) {
   if (!k) return null;
-  const tone = k === "human" ? "bg-info-soft text-info" : k === "bot" ? "bg-violet/10 text-violet" : "bg-surface-3 text-ink-3";
+  const tone = k === "human" ? "bg-info-soft text-info-ink" : k === "bot" ? "bg-violet/10 text-violet" : "bg-surface-3 text-ink-3";
   return <span className={`ml-1.5 rounded px-1 py-[1px] text-[10.5px] font-semibold ${tone}`}>{k.replace("_", " ")}</span>;
 }
 
@@ -562,11 +585,11 @@ function IncidentSkeleton() {
         </div>
       </section>
       <div className="mx-auto grid max-w-[1120px] grid-cols-12 gap-6 px-8 pt-7">
-        <div className="col-span-8 flex flex-col gap-6">
+        <div className="col-span-7 flex flex-col gap-6">
           <div className="skeleton h-[360px] !rounded-2xl" />
           <div className="skeleton h-[240px] !rounded-2xl" />
         </div>
-        <div className="skeleton col-span-4 h-[520px] !rounded-2xl" />
+        <div className="skeleton col-span-5 h-[520px] !rounded-2xl" />
       </div>
     </div>
   );

@@ -63,6 +63,10 @@ export async function loadTopology(scenarioId: string): Promise<TopologyView | n
     const m = s.evaluation.measured;
     if (m.total) healthOf.set(s.id, { total: m.total, bad: m.bad, errorRate: m.errorRate, scope: "user-visible" });
   }
+  // The edge gateway is where the user-visible indicator is measured: its health is the edge evaluation itself.
+  const edgeId = config.services.find((s) => s.id === "gateway-edge")?.id;
+  const em = v.health.edge.measured;
+  if (edgeId && !healthOf.has(edgeId) && em.total) healthOf.set(edgeId, { total: em.total, bad: em.bad, errorRate: em.errorRate, scope: "user-visible" });
   for (const s of v.health.internal) {
     if (s.counts.total) healthOf.set(s.id, { total: s.counts.total, bad: s.counts.bad, errorRate: s.counts.errorRate, scope: "internal" });
   }
