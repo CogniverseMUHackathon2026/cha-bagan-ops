@@ -38,12 +38,18 @@ import { ConcurrencyError, PgIdempotencyStore, type AppendOptions, type Incident
 import { SimulatedCluster, SimulatedClusterRemediation } from "@ops/adapters/src/remediation/simulatedCluster";
 import { GitPullRequestRemediation, GitPullRequestStore, gitRevertDryRun } from "@ops/adapters/src/remediation/gitPullRequest";
 import type { LiveRemediation } from "@ops/adapters/src/db/liveRemediationStore";
+import type { GitOpsRemediationRecord } from "@ops/core";
+import { routeFor } from "../gitops/route";
+import { activeFor, brief as gitopsBrief, createRemediation, driveInline, gitopsVerificationFacts, prepareGitOps, settleGitOpsVerification, type GitOpsPrep } from "../gitops/remediations";
 import { recordSelfHealRevert } from "../telemetry";
 import { isLiveFeed } from "../scenarios";
+import { liveTargetProblem } from "../liveTargets";
 import { assertKnownFields } from "../http";
-import { HUMAN_ROLES, parseActor, requireHuman, holdersOf } from "./actors";
+import { HUMAN_ROLES, parseActor, requireHuman, requireKnownActor, holdersOf } from "./actors";
+import { VERIFICATION_HOLD, parseHoldMs, requireSnapshotReporter } from "./verificationPolicy";
 import type { IncidentCtx } from "./context";
 import { HttpError, badRequest, conflict, forbidden, notFound, unprocessable } from "./errors";
+import { appendCompletion, completionMissing, recoverableOutcome } from "./completion";
 import {
   PLATFORM,
   approvalGrantFor,
@@ -544,6 +550,7 @@ function validateEdit(action: ProposedAction, args: Record<string, unknown>, i: 
 export async function createPlan(ctx: IncidentCtx, id: string, body: Body) {
   assertKnownFields(body, FIELDS.plans);
   const actor = parseActor(body, { required: false, fallback: "planner" });
+  requireKnownActor(actor, "Creating a plan");
   const rawEdits = body?.edits;
   let edits: { actionId: string; args: Record<string, unknown> }[] = [];
   if (rawEdits !== undefined) {
@@ -814,6 +821,7 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
   const actionId = str(body, "action_id", { required: true, max: 200 })!;
   const key = str(body, "idempotency_key", { required: true, max: 200 })!;
   const actor = parseActor(body);
+  requireKnownActor(actor, "Executing an action");
   const planId = str(body, "plan_id");
   const level = str(body, "action");
   const targetRef = str(body, "target");
@@ -853,7 +861,22 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
       approvedStrategy: isForwardFix(action) ? "field_forward_fix" : "commit_revert",
     });
   const live = () => new SimulatedClusterRemediation(cluster, action.channel === "mesh_runtime" ? "mesh_runtime" : "live_cluster", actor.id);
+  // ADR 0006: a git_pr action on an enabled, connected repository becomes a real remediation PR; a live write on an
+  // object such a connection owns is refused. Everything else (every replay) keeps the simulated adapter.
+  const route = action.level === "escalate" ? ({ kind: "simulated", reason: "escalation" } as const) : await routeFor(ctx, l, action);
 
+  if (dryRun && route.kind === "gitops") {
+    const p = await prepareGitOps(ctx, route.connection, action, l.analysis.revisions);
+    const preview = p.ok
+      ? { route: "gitops", connection: route.connection.id, repository: route.connection.repositoryId, branch: route.connection.targetBranch, baseSha: p.prep.baseSha, path: p.prep.path, changes: p.prep.changes, note: `Would open a PR on ${route.connection.repositoryId} (${route.connection.targetBranch} @ ${p.prep.baseSha.slice(0, 10)}) changing only ${p.prep.changes.map((c) => c.field).join(", ")}; nothing reaches the live system until ${route.connection.controller} syncs the merge` }
+      : { route: "gitops", connection: route.connection.id, error: p.error };
+    return { status: 200, body: { dryRun: true, actionId: action.id, preview, gate: gate0, incident: listItem(l.row) } };
+  }
+  if (dryRun && route.kind === "refused") {
+    // What a real execute would answer (409 route.code), without touching the incident.
+    const preview = { route: "refused", code: route.code, message: route.message, detail: route.detail, connectionId: route.connectionId, controller: route.controller };
+    return { status: 200, body: { dryRun: true, actionId: action.id, preview, gate: gate0, incident: listItem(l.row) } };
+  }
   if (dryRun) {
     const preview = action.channel === "git_pr" ? await git().dryRun(ra) : action.channel === "none" ? null : await live().dryRun(ra);
     const revertConflict = revertAnalysis && !revertAnalysis.revertApplies ? revertConflictEvidence(revertAnalysis) : null;
@@ -878,17 +901,74 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
   // A replay of a live-feed execution answers with the order the first execution recorded.
   const replayedOrder = async () => {
     const o = isLiveFeed(l.row.scenarioId) ? await ctx.liveRemediations.byIdempotencyKey(scopedKey) : null;
-    return o ? { liveRemediation: { id: o.id, status: o.status } } : {};
+    const g = route.kind === "gitops" ? await ctx.gitops.byIdempotencyKey(scopedKey) : null;
+    return { ...(o ? { liveRemediation: { id: o.id, status: o.status } } : {}), ...(g ? { gitopsRemediation: gitopsBrief(g) } : {}) };
+  };
+  // A delayed Git-PR saga continues on the worker (CI → merge → sync), queued with the completion.
+  const sagaContinuation = (prNumber: number): NonNullable<AppendOptions["outbox"]> => [
+    { topic: "saga_step", aggregateId: id, dedupeKey: `saga:${scopedKey}`, payload: { kind: "git_pr.continue", incidentId: id, runId: l.row.runId, prNumber, actionId: action.id, idempotencyKey: scopedKey, controller: a.gitops?.controller ?? null }, delayMs: ciDelayMs },
+  ];
+  // R17 ("killed after the effect, before the incident is updated"): the executor died after the idempotency record was
+  // DONE with an applied outcome, before step 7 appended the completion. A replay of the key then records step 7 from the
+  // RECORDED outcome (the side effect is never re-run), in the same append as its action_replayed, exactly once.
+  // GitOps ("accepted") completions come from the sync driver and are never recovered here; nor are escalations.
+  const recoverCompletion = async (replayEvents: IncidentEvent[], record: { outcome?: ExecutionOutcome; firstAtMs: number; actor: Actor }) => {
+    const outcome = record.outcome;
+    if (!recoverableOutcome(outcome, { level: action.level, route: route.kind, planCurrent: l.plan?.id === plan.id })) return null;
+    // An autonomous action records execute_auto in the same append: lost with it, the incident is still PLANNING.
+    const planning = l.state.status === "PLANNING" && gate0.outcome === "execute" && gate0.mode === "autonomous";
+    if (!completionMissing(l, action.id, planning)) return null;
+    const pr = action.channel === "git_pr" ? await new GitPullRequestStore(ctx.sql).byKey(scopedKey) : null;
+    const order = isLiveFeed(l.row.scenarioId) ? await ctx.liveRemediations.byIdempotencyKey(scopedKey) : null;
+    const original = record.actor;
+    return appendCompletion(
+      ctx.incidents,
+      l,
+      () => loadIncident(ctx, id),
+      {
+        incidentId: id,
+        key,
+        action,
+        actor: original,
+        platform: PLATFORM,
+        outcome,
+        pre: planning ? [[{ kind: "execute_auto", actionId: action.id }, original]] : [],
+        failureEvents: [],
+        executed: {
+          idempotencyKey: key,
+          detail: outcome.detail,
+          channel: action.channel,
+          planId: plan.id,
+          level: action.level,
+          prNumber: pr?.number ?? null,
+          saga: null,
+          leaseRecovered: null,
+          ...(order ? { liveRemediationId: order.id } : {}),
+          recovered: "idempotency_record",
+          recoveredFrom: {
+            source: "idempotency_record",
+            originalAtMs: record.firstAtMs,
+            originalActor: original.id,
+            recoveredBy: actor.id,
+            note: `Completion recovered from the idempotency record of key ${key}: the executor recorded the applied outcome but died before the incident was updated; the side effect was not re-run`,
+          },
+        },
+        // A delayed saga whose continuation was lost with the completion: queue it again (deduped by key).
+        outbox: pr && pr.status === "open" ? sagaContinuation(pr.number) : [],
+      },
+      { lead: replayEvents, stillNeeded: (cur) => completionMissing(cur, action.id, planning) },
+    );
   };
   if (existing && !(existing.state === "in_progress" && existing.leaseExpired)) {
     const r = await executeOnce(idem, noopCmd, null, actor, { ...eventCtx(l.nowMs), incidentId: id });
     const events = r.ok ? r.value.events : r.error.events;
     for (const e of events) Object.assign(e.payload, { idempotencyKey: key });
-    const row = await ctx.incidents.append(id, events);
+    const recovered = r.ok ? await recoverCompletion(events, existing) : null;
+    const row = recovered ? recovered.row : await ctx.incidents.append(id, events);
     if (r.ok) {
       return {
         status: 200,
-        body: { replayed: true, outcome: r.value.outcome, originalAt: new Date(existing.firstAtMs).toISOString(), originalActor: existing.actor, actionId: action.id, idempotencyKey: key, ...(await replayedOrder()), incident: listItem(row) },
+        body: { replayed: true, outcome: r.value.outcome, originalAt: new Date(existing.firstAtMs).toISOString(), originalActor: existing.actor, actionId: action.id, idempotencyKey: key, ...(recovered?.recorded ? { completionRecovered: true } : {}), ...(await replayedOrder()), incident: listItem(row) },
       };
     }
     throw conflict(r.error.code, r.error.message, r.error.code === "IN_PROGRESS" ? "Retry shortly with the same key; the side effect is applied once" : "Use a new idempotency key for different arguments", {
@@ -955,6 +1035,10 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
       );
     }
   }
+  // ADR 0006: the platform never writes GitOps-owned live state, and a Git change goes only to a usable connection.
+  if (route.kind === "refused") {
+    await refuse(route.code, 409, route.message, route.detail, { blockedBy: "gitops_route", connectionId: route.connectionId, controller: route.controller });
+  }
 
   // 5. state preconditions (each refusal recorded as action_refused, the incident left as it was)
   const pre: [LifecycleCommand, Actor][] = [];
@@ -977,6 +1061,13 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
   }
   if (l.plan && plan.id !== l.plan.id) {
     await refuse("PLAN_SUPERSEDED", 409, `${action.id} belongs to ${plan.id}, which was replaced by ${l.plan.id}`, "Execute an action of the current plan", { currentPlanId: l.plan.id });
+  }
+  // One active remediation PR per exact change: a different key for the same change is not a second PR.
+  if (route.kind === "gitops") {
+    const inFlight = await activeFor(ctx, id, argsDigest);
+    if (inFlight) {
+      await refuse("REMEDIATION_IN_FLIGHT", 409, `${inFlight.id} already carries this change (PR ${inFlight.pr ? `#${inFlight.pr.number}` : "opening"}, ${inFlight.state})`, "Follow it on the incident's GitOps card, or replay with its original idempotency key", { remediationId: inFlight.id, gitopsRemediation: gitopsBrief(inFlight) });
+    }
   }
 
   // 5b. R11 revert conflict: the core's conflict-aware saga runs its first steps (safety_check → revert_conflict_check,
@@ -1075,12 +1166,18 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
   // real files and reports back (demo-mesh/runtime/PROTOCOL.md, "Real remediation"). Recorded inside execute, keyed by
   // the idempotency key, so a replay or a lease recovery never creates a second order.
   let liveOrder: LiveRemediation | null = null;
+  let gitopsPrep: GitOpsPrep | null = null;
+  let gitopsRecord: GitOpsRemediationRecord | null = null;
+  let gitopsPendingEffects: Parameters<typeof driveInline>[2] = {};
   const recordLiveOrder = async (outcome: ExecutionOutcome): Promise<ExecutionOutcome> => {
     if (outcome.status !== "applied" || !isLiveFeed(l.row.scenarioId) || !action.target) return outcome;
     const forward = isForwardFix(action) && typeof action.args.field === "string";
     const field = forward ? String(action.args.field) : ra.field!;
     const fromValue = action.args.from !== undefined ? String(action.args.from) : outcome.before !== undefined ? String(outcome.before) : "";
     const toValue = action.args.to !== undefined ? String(action.args.to) : ra.toValue!;
+    // Never an order a live system could turn into a path outside its own config (also checked in the precondition).
+    const refused = liveTargetProblem(action.target.kind, action.target.name, field);
+    if (refused) return { ...outcome, status: "failed", detail: `${outcome.detail}; no order sent to ${l.row.scenarioId}: ${refused}` };
     liveOrder = await ctx.liveRemediations.create({
       feed: l.row.scenarioId,
       incidentId: id,
@@ -1105,6 +1202,17 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
     idempotencyKey: scopedKey,
     argsDigest,
     precondition: async () => {
+      if (action.level !== "escalate" && action.target && isLiveFeed(l.row.scenarioId)) {
+        const refused = liveTargetProblem(action.target.kind, action.target.name, typeof action.args.field === "string" ? action.args.field : ra.field);
+        if (refused) return { ok: false, error: `${action.target.kind}/${action.target.name} cannot be changed on ${l.row.scenarioId}: ${refused}` };
+      }
+      // GitOps route: Git (the target branch's head) is the source of truth; the file must still declare each `from`.
+      if (route.kind === "gitops") {
+        const p = await prepareGitOps(ctx, route.connection, action, l.analysis.revisions);
+        if (!p.ok) return { ok: false, error: p.error };
+        gitopsPrep = p.prep;
+        return { ok: true, value: undefined };
+      }
       if (action.level === "escalate" || action.args.from === undefined) return { ok: true, value: undefined };
       // A forward-fix may restore several fields of one commit: args.field / args.from are comma-joined, in order.
       const fields = typeof action.args.field === "string" && isForwardFix(action) ? action.args.field.split(",") : [ra.field!];
@@ -1119,6 +1227,24 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
     },
     execute: async (): Promise<ExecutionOutcome> => {
       if (action.level === "escalate") return { status: "applied", detail: `Escalated to ${String(action.args.to ?? "sre-on-call")} with the evidence bundle` };
+      // GitOps route (ADR 0006): nothing is written live and no order is sent; the remediation PR is created and the
+      // incident stays EXECUTING until the controller confirms the sync (the driver dispatches complete_execution).
+      if (route.kind === "gitops") {
+        const prep = gitopsPrep ?? (await prepareGitOps(ctx, route.connection, action, l.analysis.revisions).then((p) => (p.ok ? p.prep : null)));
+        if (!prep) return { status: "failed", detail: "Git changed since the plan; no PR was opened" };
+        const r = await createRemediation(ctx, { l, plan, action, conn: route.connection, prep, scopedKey, argsDigest, approvedBy: approvalGrantFor(l.events, action.id)?.approvedBy ?? null });
+        gitopsRecord = r.record;
+        gitopsPendingEffects = { pendingEffects: r.pendingEffects };
+        const what = prep.changes.map((c) => `${c.field} ${c.from} → ${c.to}`).join(", ");
+        return {
+          status: "accepted",
+          detail: r.conflictId
+            ? `${r.conflictId} already carries this change on ${route.connection.repositoryId}; no second PR`
+            : `Remediation ${r.record.id}: PR on ${r.record.branch} → ${route.connection.repositoryId}:${route.connection.targetBranch} (${what}); awaiting CI and a merge approval, then ${route.connection.controller}'s sync. Nothing was written to the live system.`,
+          before: prep.changes.map((c) => c.from).join(","),
+          after: prep.changes.map((c) => c.to).join(","),
+        };
+      }
       if (action.channel === "git_pr") {
         gitAdapter = git();
         const res = await gitAdapter.apply(ra, scopedKey);
@@ -1167,8 +1293,11 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
     });
   }
   if (result.value.replayed) {
-    const row = await ctx.incidents.append(id, result.value.events);
-    return { status: 200, body: { replayed: true, outcome: result.value.outcome, actionId: action.id, idempotencyKey: key, ...(await replayedOrder()), incident: listItem(row) } };
+    // Lost a race to a concurrent submission whose record is done: the same completion recovery as the replay above.
+    const record = await idem.get(scopedKey);
+    const recovered = record ? await recoverCompletion(result.value.events, record) : null;
+    const row = recovered ? recovered.row : await ctx.incidents.append(id, result.value.events);
+    return { status: 200, body: { replayed: true, outcome: result.value.outcome, actionId: action.id, idempotencyKey: key, ...(recovered?.recorded ? { completionRecovered: true } : {}), ...(await replayedOrder()), incident: listItem(row) } };
   }
 
   // 7. record: lifecycle events + outbox, in one transaction; retried on a concurrent append (the effect is already keyed).
@@ -1181,58 +1310,82 @@ export async function executeAction(ctx: IncidentCtx, id: string, body: Body) {
   const revertCheckView = ga?.lastCheck
     ? { strategy: ga.lastCheck.chosen, approved: isForwardFix(action) ? "field_forward_fix" : "commit_revert", gitDryRun: ga.lastCheck.dryRun.detail, conflicts: ga.lastCheck.analysis.conflicts.length, preserved: ga.lastCheck.analysis.patch.preserved }
     : null;
-  for (let attempt = 0; ; attempt++) {
-    const cur = attempt === 0 ? l : await loadIncident(ctx, id);
-    const steps: [LifecycleCommand, Actor][] = [...(attempt === 0 || cur.state.status === "PLANNING" ? pre : [])];
-    let extraEvents: IncidentEvent[] = [];
-    if (action.level === "escalate") {
-      steps.push([{ kind: "escalate", reason: `${actor.id} ran ${action.id}: ${action.title}` }, actor]);
-    } else if (outcome.status === "applied") {
-      steps.push([{ kind: "complete_execution", actionId: action.id, before: outcome.before, after: outcome.after }, actor]);
-    } else {
-      extraEvents = result.value.events.map((e) => ({ ...e, payload: { ...e.payload, idempotencyKey: key, saga: saga?.log } }));
-      steps.push([{ kind: "escalate", reason: `Remediation ${action.id} failed: ${outcome.detail}` }, PLATFORM]);
+  // GitOps route: the PR was started, nothing is complete. Only remediation_started + gitops_remediation are recorded
+  // (no complete_execution): the incident stays EXECUTING until the controller confirms the sync. 202 Accepted.
+  if (outcome.status === "accepted") {
+    const rec0 = gitopsRecord as GitOpsRemediationRecord | null;
+    let row: IncidentRow | undefined;
+    for (let attempt = 0; ; attempt++) {
+      const cur = attempt === 0 ? l : await loadIncident(ctx, id);
+      const events: IncidentEvent[] = [];
+      let s = cur.state;
+      for (const [c, who] of attempt === 0 || cur.state.status === "PLANNING" ? pre : []) {
+        const r = run(s, c, who, cur.nowMs);
+        if (!r.ok) break;
+        events.push(...r.value);
+        s = fold(id, [...s.events, ...r.value]);
+      }
+      const ref = { idempotencyKey: key, planId: plan.id, channel: action.channel, level: action.level, route: "gitops", gitopsRemediationId: rec0?.id ?? null, connectionId: route.kind === "gitops" ? route.connection.id : null };
+      events.push(...result.value.events.map((e) => ({ ...e, payload: { ...e.payload, ...ref } })));
+      if (rec0) events.push(makeEvent(eventCtx(cur.nowMs), id, "gitops_remediation", actor, { ...ref, to: rec0.state, trigger: "execute", detail: outcome.detail, branch: rec0.branch, changes: rec0.changes, baseSha: rec0.baseSha, diffDigest: rec0.diffDigest }));
+      try {
+        row = await ctx.incidents.append(id, events, { expectedVersion: cur.row.version });
+        break;
+      } catch (e) {
+        if (e instanceof ConcurrencyError && attempt < 3) continue;
+        throw e;
+      }
     }
-    let s = cur.state;
-    const events: IncidentEvent[] = [...extraEvents];
-    s = fold(id, [...s.events, ...events]);
-    for (const [c, who] of steps) {
-      const r = run(s, c, who, cur.nowMs);
-      if (!r.ok) break; // the effect is recorded in idempotency_keys; the lifecycle reflects what is still valid
-      events.push(...r.value);
-      s = fold(id, [...s.events, ...r.value]);
-    }
-    const executed = events.find((e) => e.type === "action_executed");
-    if (executed) Object.assign(executed.payload, { idempotencyKey: key, detail: outcome.detail, channel: action.channel, planId: plan.id, level: action.level, prNumber: pr?.number ?? null, ...(revertCheckView ? { revertCheck: revertCheckView } : {}), saga: saga?.log ?? null, leaseRecovered: (result.value.events[0]?.payload as Record<string, unknown> | undefined)?.leaseRecovered ?? null, ...(order ? { liveRemediationId: order.id } : {}) });
-    const outbox: AppendOptions["outbox"] =
-      ciDelayMs > 0 && pr && outcome.status === "applied"
-        ? [{ topic: "saga_step", aggregateId: id, dedupeKey: `saga:${scopedKey}`, payload: { kind: "git_pr.continue", incidentId: id, runId: l.row.runId, prNumber: pr.number, actionId: action.id, idempotencyKey: scopedKey, controller: a.gitops?.controller ?? null }, delayMs: ciDelayMs }]
-        : [];
-    try {
-      const row = await ctx.incidents.append(id, events, { expectedVersion: cur.row.version, outbox });
-      return {
-        status: 201,
-        body: {
-          replayed: false,
-          leaseRecovered: result.value.leaseRecovered === true,
-          outcome,
-          actionId: action.id,
-          planId: plan.id,
-          idempotencyKey: key,
-          mode: action.level === "escalate" ? "escalation" : gate0.mode,
-          pullRequest: pr ?? null,
-          revertCheck: revertCheckView,
-          saga: saga ?? null,
-          queued: outbox.length > 0,
-          ...(order ? { liveRemediation: { id: order.id, status: order.status } } : {}),
-          incident: listItem(row),
-        },
-      };
-    } catch (e) {
-      if (e instanceof ConcurrencyError && attempt < 3) continue;
-      throw e;
-    }
+    // One driver step now opens the PR and requests CI; the worker drives it on every 5 s from here.
+    const driven = rec0 ? await driveInline(ctx, rec0, gitopsPendingEffects) : null;
+    const latest = (await ctx.incidents.get(id)) ?? row!;
+    return {
+      status: 202,
+      body: {
+        replayed: false,
+        leaseRecovered: result.value.leaseRecovered === true,
+        outcome: driven?.pr ? { ...outcome, detail: `PR #${driven.pr.number} opened: ${outcome.detail}` } : outcome,
+        actionId: action.id,
+        planId: plan.id,
+        idempotencyKey: key,
+        mode: gate0.mode,
+        route: "gitops",
+        gitopsRemediation: driven ? gitopsBrief(driven) : null,
+        incident: listItem(latest),
+      },
+    };
   }
+  const outbox = ciDelayMs > 0 && pr && outcome.status === "applied" ? sagaContinuation(pr.number) : [];
+  const { row } = await appendCompletion(ctx.incidents, l, () => loadIncident(ctx, id), {
+    incidentId: id,
+    key,
+    action,
+    actor,
+    platform: PLATFORM,
+    outcome,
+    pre,
+    failureEvents: result.value.events.map((e) => ({ ...e, payload: { ...e.payload, idempotencyKey: key, saga: saga?.log } })),
+    executed: { idempotencyKey: key, detail: outcome.detail, channel: action.channel, planId: plan.id, level: action.level, prNumber: pr?.number ?? null, ...(revertCheckView ? { revertCheck: revertCheckView } : {}), saga: saga?.log ?? null, leaseRecovered: (result.value.events[0]?.payload as Record<string, unknown> | undefined)?.leaseRecovered ?? null, ...(order ? { liveRemediationId: order.id } : {}) },
+    outbox,
+  });
+  return {
+    status: 201,
+    body: {
+      replayed: false,
+      leaseRecovered: result.value.leaseRecovered === true,
+      outcome,
+      actionId: action.id,
+      planId: plan.id,
+      idempotencyKey: key,
+      mode: action.level === "escalate" ? "escalation" : gate0.mode,
+      pullRequest: pr ?? null,
+      revertCheck: revertCheckView,
+      saga: saga ?? null,
+      queued: outbox.length > 0,
+      ...(order ? { liveRemediation: { id: order.id, status: order.status } } : {}),
+      incident: listItem(row),
+    },
+  };
 }
 
 // ---------- verification ----------
@@ -1256,16 +1409,18 @@ export async function recordVerification(ctx: IncidentCtx, id: string, body: Bod
       return { atMs: at, errorRate: er, total };
     });
   }
-  const holdIn = body?.hold_ms === undefined ? undefined : num(body.hold_ms);
-  if (holdIn !== undefined && (!Number.isFinite(holdIn) || holdIn < 0 || holdIn > 24 * 3_600_000)) throw unprocessable("INVALID_FIELD", "hold_ms must be a number 0..86400000", "e.g. 300000 for 5 minutes", { field: "hold_ms" });
+  // R6: a recovery holds over time; a caller may lengthen the hold, never shorten it below the policy floor.
+  const holdIn = parseHoldMs(body);
   let nowIn: number | undefined;
   if (body?.now_ms !== undefined) {
     if (!snapshots) throw unprocessable("INVALID_FIELD", "now_ms is only meaningful with snapshots", "Send snapshots with it, or omit both for a platform-measured verification", { field: "now_ms" });
     nowIn = num(body.now_ms);
     if (!Number.isFinite(nowIn)) throw unprocessable("INVALID_FIELD", "now_ms must be a finite number (epoch ms)", `Got ${JSON.stringify(body.now_ms)}`, { field: "now_ms" });
   }
-  // Reported measurements are a human's (or the platform's own) statement: the agent may only ask the platform to measure.
-  if (snapshots && actor.kind !== "system") requireHuman(actor, "Reporting measured snapshots for a verification", undefined, { verified: true });
+  // Reported measurements are a directory person's statement: no HTTP caller is a system actor, and the agent (or the
+  // platform's default "verifier") may only ask the platform to measure.
+  if (snapshots) requireSnapshotReporter(actor);
+  else requireKnownActor(actor, "Requesting a verification");
 
   const l = await loadIncident(ctx, id);
   await guardStatus(ctx, l, actor, ["VERIFYING"], "record a verification", "record_verification");
@@ -1292,7 +1447,7 @@ export async function recordVerification(ctx: IncidentCtx, id: string, body: Bod
   // A live feed (demo-mesh) is a real system: without reported snapshots the platform measures its own published
   // telemetry after the change, and the cause counts as removed once the live system reported the order applied.
   const liveFeed = !snapshots && isLiveFeed(l.row.scenarioId);
-  const holdMs = holdIn ?? (liveFeed ? 120_000 : 5 * 60_000);
+  const holdMs = holdIn ?? (liveFeed ? VERIFICATION_HOLD.liveMs : VERIFICATION_HOLD.simulatedMs);
   const orders = liveFeed ? await ctx.liveRemediations.list({ incidentId: id, limit: 500 }) : [];
   const appliedOrder = orders.filter((o) => o.status === "applied").at(-1) ?? null;
   const latestOrder = orders.at(-1) ?? null;
@@ -1301,7 +1456,10 @@ export async function recordVerification(ctx: IncidentCtx, id: string, body: Bod
   // feed, the live system reported an order of this incident applied to the real system.
   const cause = l.state.processing.attribution?.cause;
   const live = cause ? await cluster.get(`${cause.objectKind}/${cause.objectName}`, cause.field) : null;
-  const causeRemoved = orders.length ? appliedOrder !== null : cause ? live === cause.previousValue : !!l.state.processing.lastExecution;
+  // GitOps route (ADR 0006): the cause is removed only when the controller confirmed the merged fix synced (the reported
+  // fields equal the fix) and nothing re-applied the bad value since; a PR, CI or merge alone is never recovery.
+  const gitopsV = liveFeed || process.env.GITOPS_REPLAY === "1" ? await gitopsVerificationFacts(ctx, id, l.state.processing.lastExecution?.actionId) : null;
+  const causeRemoved = gitopsV ? gitopsV.causeRemoved : orders.length ? appliedOrder !== null : cause ? live === cause.previousValue : !!l.state.processing.lastExecution;
   const prs = await new GitPullRequestStore(ctx.sql).forIncident(id);
   const pendingSync = prs.filter((p) => ["open", "ci_passed", "merged"].includes(p.status));
 
@@ -1341,19 +1499,22 @@ export async function recordVerification(ctx: IncidentCtx, id: string, body: Bod
   // The live system has not applied the order yet: the symptom cannot have gone, and that is not a failed fix.
   const awaitingLive = liveFeed && latestOrder?.status === "pending" && !v.recovered;
   if (awaitingLive) v.reason = `Waiting for ${latestOrder!.feed} to apply ${latestOrder!.id} to the real system; ${v.reason}`;
+  const awaitingSync = !!gitopsV?.pending && !v.recovered;
+  if (awaitingSync) v.reason = `Waiting for ${gitopsV!.rec.controller} to sync ${gitopsV!.rec.id} (${gitopsV!.rec.state}); ${v.reason}`;
+  if (gitopsV?.regressed) v.reason = `${gitopsV.rec.objectRef} regressed after the sync of ${gitopsV.rec.id} (a later apply set the bad value again); ${v.reason}`;
 
   const steps: [LifecycleCommand, Actor][] = [
     [{ kind: "record_verification", verification: { causeRemoved: v.causeRemoved, symptomResolved: v.symptomResolved, recovered: v.recovered, heldForMs: v.heldForMs, reason: v.reason } }, actor],
   ];
   let next = v.next ?? (v.recovered ? "close" : undefined);
-  if (!v.recovered && (pendingSync.length || awaitingLive)) {
+  if (!v.recovered && (pendingSync.length || awaitingLive || awaitingSync)) {
     next = "keep_watching";
   } else if (!v.recovered && v.next !== "keep_watching") {
     steps.push([{ kind: "not_recovered", reason: v.reason }, actor]);
   }
   const { events, state } = await dispatchAll(ctx, l, steps);
   const recorded = events.find((e) => e.type === "recovery_verified" || (e.type === "verification_failed" && (e.payload as Record<string, unknown>).causeRemoved !== undefined));
-  if (recorded) Object.assign(recorded.payload, { observation, next, liveValue: live, expectedValue: cause?.previousValue ?? null, snapshots: snapshots.length, holdMs, pendingSync: pendingSync.map((p) => p.number), ...(liveFeed ? { measuredRunId, liveRemediationId: latestOrder?.id ?? null } : {}) });
+  if (recorded) Object.assign(recorded.payload, { observation, next, liveValue: live, expectedValue: cause?.previousValue ?? null, snapshots: snapshots.length, holdMs, pendingSync: pendingSync.map((p) => p.number), ...(liveFeed ? { measuredRunId, liveRemediationId: latestOrder?.id ?? null } : {}), ...(gitopsV ? { gitopsRemediationId: gitopsV.rec.id, gitopsState: gitopsV.rec.state, syncRevision: gitopsV.rec.sync?.revision ?? null } : {}) });
 
   // Loop guard: the same failed plan is not tried again; too many failures escalate.
   if (state.status === "PLANNING" && l.plan) {
@@ -1364,8 +1525,16 @@ export async function recordVerification(ctx: IncidentCtx, id: string, body: Bod
     }
   }
   const row = await commit(ctx, l, events);
+  // The remediation's own verdict follows the incident's measured one (final verdicts only; keep_watching stays synced).
+  let gitopsAfter = gitopsV?.rec ?? null;
+  if (gitopsV && (gitopsV.rec.state === "synced" || gitopsV.rec.state === "regressed") && (v.recovered || next !== "keep_watching")) {
+    const last = snapshots.at(-1);
+    const worseThanBefore = !!last && last.errorRate > a.health.edge.measured.errorRate;
+    gitopsAfter = await settleGitOpsVerification(ctx, gitopsV.rec, { recovered: v.recovered, symptomResolved: v.symptomResolved, causeRemoved: v.causeRemoved, worseThanBefore }).catch(() => gitopsV.rec);
+  }
   return {
     ...summaryOf(row, events),
+    ...(gitopsAfter ? { gitopsRemediation: gitopsBrief(gitopsAfter) } : {}),
     verification: { ...v, next, observation, holdMs, liveValue: live, expectedValue: cause?.previousValue ?? null, pendingSync: pendingSync.map((p) => ({ number: p.number, status: p.status })),
       ...(liveFeed ? { measuredRunId, liveRemediation: latestOrder ? { id: latestOrder.id, status: latestOrder.status, revertRevisionId: latestOrder.revertRevisionId } : null } : {}),
     },

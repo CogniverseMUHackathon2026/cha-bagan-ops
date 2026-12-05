@@ -7,6 +7,7 @@ import { migrate } from "@ops/adapters";
 import { PgHeartbeat, PgIdempotencyStore, PgIncidentStore, PgOutbox, PgSettingsStore } from "@ops/adapters/src/db/incidentStore";
 import { PgCorrectionStore } from "@ops/adapters/src/db/correctionStore";
 import { PgLiveRemediationStore } from "@ops/adapters/src/db/liveRemediationStore";
+import { PgGitOpsStore } from "@ops/adapters/src/db/gitopsStore";
 import { getCtx, type Ctx } from "../context";
 import { repoPath } from "../paths";
 
@@ -20,9 +21,11 @@ export interface IncidentCtx extends Ctx {
   corrections: PgCorrectionStore;
   /** Remediation orders for live feeds (demo-mesh applies them to the real system and reports back). */
   liveRemediations: PgLiveRemediationStore;
+  /** Real GitOps remediation (ADR 0006): connections, remediation PRs and controller reports. */
+  gitops: PgGitOpsStore;
 }
 
-const g = globalThis as unknown as { __opsIncidentMigrated?: Promise<Ctx> };
+const g = globalThis as unknown as { __opsIncidentMigrated?: Promise<Ctx>; __opsGitopsMigrated?: Promise<unknown> };
 
 export async function getIncidentCtx(): Promise<IncidentCtx> {
   if (!g.__opsIncidentMigrated) {
@@ -36,6 +39,12 @@ export async function getIncidentCtx(): Promise<IncidentCtx> {
     });
   }
   const base = await g.__opsIncidentMigrated;
+  // A server started before the GitOps migration (010) existed applies it once on a hot reload.
+  g.__opsGitopsMigrated ??= migrate(base.sql, repoPath("packages/adapters/src/db/migrations")).catch((err) => {
+    g.__opsGitopsMigrated = undefined;
+    throw err;
+  });
+  await g.__opsGitopsMigrated;
   return {
     ...base,
     incidents: new PgIncidentStore(base.sql),
@@ -45,5 +54,6 @@ export async function getIncidentCtx(): Promise<IncidentCtx> {
     heartbeat: new PgHeartbeat(base.sql),
     corrections: new PgCorrectionStore(base.sql),
     liveRemediations: new PgLiveRemediationStore(base.sql),
+    gitops: new PgGitOpsStore(base.sql),
   };
 }

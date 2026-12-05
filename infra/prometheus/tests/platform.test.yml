@@ -1,0 +1,192 @@
+# promtool unit tests for infra/prometheus/rules/platform.yml (R13 / Section 14B): every alert is shown
+# FIRING on a synthetic series and CLEARING once the condition goes away (recovery condition).
+# Lives outside rules/ so Prometheus' rule_files glob (/etc/prometheus/rules/*.yml) never loads it.
+#
+#   docker run --rm --entrypoint promtool -v "$PWD/infra/prometheus:/p:ro" prom/prometheus:v3.1.0 test rules /p/tests/platform.test.yml
+#   (or: CHAOS_DOCKER=1 pnpm exec vitest run tests/observability/alert-rules.test.ts)
+#
+# Synthetic series (input_series) are test data, not measurements: this proves the rule logic. The same rules
+# firing and clearing on the running stack is shown by scripts/telemetry/check-alerts.ts.
+
+rule_files:
+  - ../rules/platform.yml
+
+evaluation_interval: 15s
+
+tests:
+  # ------------------------------------------------------------------ 14B (1) SLOPageBurn
+  # 15% edge errors for 20 min (burn 150x against 99.9%), then errors stop; traffic continues.
+  - interval: 15s
+    input_series:
+      - series: 'edge_requests_total{service="payments-api", ops_run="t", rollout="stable", attempt="1", status_code="200", outcome="ok"}'
+        values: '0+85x160'
+      - series: 'edge_requests_total{service="payments-api", ops_run="t", rollout="stable", attempt="1", status_code="503", outcome="error"}'
+        values: '0+15x80 1200+0x80'
+      # Excluded traffic must not page: canary errors and 429s only.
+      - series: 'edge_requests_total{service="fx-rates", ops_run="t", rollout="canary", attempt="1", status_code="503", outcome="error"}'
+        values: '0+50x160'
+      - series: 'edge_requests_total{service="fx-rates", ops_run="t", rollout="stable", attempt="1", status_code="200", outcome="ok"}'
+        values: '0+100x160'
+      - series: 'edge_requests_total{service="fx-rates", ops_run="t", rollout="stable", attempt="1", status_code="429", outcome="error"}'
+        values: '0+50x160'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: SLOPageBurn
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: SLOPageBurn
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              alert_set: 14b
+              service: payments-api
+              ops_run: t
+            exp_annotations:
+              summary: "payments-api burning error budget at 150.0x (page threshold 14.4x on 1h and 5m)"
+              condition: "edge burn rate > 14.4 on both the 1 h and the 5 min window, sustained 1 min"
+              window: "1h long / 5m short"
+              recovery: "either window below 14.4x"
+              query: "ops:edge_burn_rate:5m and ops:edge_burn_rate:1h"
+      # Errors stopped at 20 m: the 5 min window is clean by 25 m, so the AND clears (1 h is still high).
+      - eval_time: 30m
+        alertname: SLOPageBurn
+        exp_alerts: []
+    promql_expr_test:
+      # ...while the 1 h window alone is still above the threshold (the short window is what resets the page).
+      - expr: ops:edge_burn_rate:1h{service="payments-api"} > bool 14.4
+        eval_time: 30m
+        exp_samples:
+          - labels: '{service="payments-api", ops_run="t"}'
+            value: 1
+
+  # ------------------------------------------------------------------ 14B (2) WorkerStalledOrQueueAged
+  # Heartbeat fresh, then no beat for ~2 min (age climbs past 60 s), then the worker is back.
+  - interval: 15s
+    input_series:
+      - series: 'chabagan_worker_heartbeat_age_seconds{instance="api", job="chabagan-dev"}'
+        values: '1x8 75 90 105 120 135 150 165 1x20'
+      - series: 'chabagan_outbox_lag_seconds{instance="api", job="chabagan-dev"}'
+        values: '0x36'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: WorkerStalledOrQueueAged
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: WorkerStalledOrQueueAged
+        exp_alerts:
+          - exp_labels: { severity: page, alert_set: 14b }
+            exp_annotations: &worker_annotations
+              summary: "Worker stalled (no heartbeat > 60 s) or oldest queued action older than 120 s"
+              condition: "time() - last worker heartbeat > 60 s, or oldest pending outbox action > 120 s"
+              window: "instant, sustained 30 s"
+              recovery: "worker heartbeat fresh and queue age under 120 s"
+      - eval_time: 4m30s
+        alertname: WorkerStalledOrQueueAged
+        exp_alerts: []
+  # The queue-age arm: worker alive, but the oldest due action ages past 120 s, then drains.
+  - interval: 15s
+    input_series:
+      - series: 'chabagan_worker_heartbeat_age_seconds{instance="api", job="chabagan-dev"}'
+        values: '1x40'
+      - series: 'chabagan_outbox_lag_seconds{instance="api", job="chabagan-dev"}'
+        values: '0x4 30 60 90 120 135 150 165 180 195 210 0x24'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: WorkerStalledOrQueueAged
+        exp_alerts:
+          - exp_labels: { severity: page, alert_set: 14b }
+            exp_annotations: *worker_annotations
+      - eval_time: 5m
+        alertname: WorkerStalledOrQueueAged
+        exp_alerts: []
+  # The "never beat" arm (-1): no worker has ever registered a heartbeat.
+  - interval: 15s
+    input_series:
+      - series: 'chabagan_worker_heartbeat_age_seconds{instance="api", job="chabagan-dev"}'
+        values: '-1x10 1x10'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: WorkerStalledOrQueueAged
+        exp_alerts:
+          - exp_labels: { severity: page, alert_set: 14b }
+            exp_annotations: *worker_annotations
+      - eval_time: 4m
+        alertname: WorkerStalledOrQueueAged
+        exp_alerts: []
+
+  # ------------------------------------------------------------------ 14B (3) SelfHealReverted
+  # Event-store counter (always exposed, 0 when none): one revert at 5 m; quiet for 10 min clears it.
+  - interval: 15s
+    input_series:
+      - series: 'chabagan_selfheal_reverts_total{instance="api", job="chabagan-dev"}'
+        values: '0x20 1x80'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: SelfHealReverted
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: SelfHealReverted
+        exp_alerts:
+          - exp_labels: { severity: page, alert_set: 14b }
+            exp_annotations: &selfheal_annotations
+              summary: "A GitOps/self-heal controller reverted a platform action in the last 10 minutes"
+              condition: "increase(chabagan_selfheal_reverts_total[10m]) > 0 or increase(ops_selfheal_reverts_total[10m]) > 0"
+              window: "10 min"
+              recovery: "no revert for 10 min"
+      - eval_time: 16m
+        alertname: SelfHealReverted
+        exp_alerts: []
+  # OTLP counter born at 1 (first revert of a process): increase() is 0, the "unless offset" arm catches it.
+  - interval: 15s
+    input_series:
+      - series: 'ops_selfheal_reverts_total{job="cha-bagan-api", instance="api-3000", controller="argocd-mesh", target="DestinationRule/ledger-service"}'
+        values: '_x20 1x80'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SelfHealReverted
+        exp_alerts:
+          - exp_labels: { severity: page, alert_set: 14b }
+            exp_annotations: *selfheal_annotations
+      - eval_time: 17m
+        alertname: SelfHealReverted
+        exp_alerts: []
+
+  # ------------------------------------------------------------------ R13 dead-man's switch, R7 collector outage
+  - interval: 15s
+    input_series:
+      - series: 'up{job="otel-collector", instance="otel-collector:8888"}'
+        values: '1x8 0x6 1x10'
+      - series: 'ops_platform_heartbeat_total{job="cha-bagan-api", instance="api-3000"}'
+        values: '1+1x8 _x16 10+1x12'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: TelemetryCollectorDown
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: TelemetryCollectorDown
+        exp_alerts:
+          - exp_labels: { severity: warning, job: otel-collector, instance: "otel-collector:8888" }
+            exp_annotations:
+              summary: "OpenTelemetry Collector down: platform analysis is in labelled degraded mode; data for this window is a gap, not zero"
+              recovery: "collector scrape succeeds again"
+      - eval_time: 4m
+        alertname: TelemetryCollectorDown
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: PlatformHeartbeatMissing
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: PlatformHeartbeatMissing
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: "No platform heartbeat for 2 min (API down, or the telemetry path is broken)"
+      - eval_time: 7m
+        alertname: PlatformHeartbeatMissing
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: DeadMansSwitch
+        exp_alerts:
+          - exp_labels: { severity: none }
+            exp_annotations:
+              summary: "Watchdog: always firing while rule evaluation works"

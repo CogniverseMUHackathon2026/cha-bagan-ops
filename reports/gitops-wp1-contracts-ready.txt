@@ -1,0 +1,96 @@
+WP1 CONTRACTS READY — AND IMPLEMENTED (packages/core/src/gitops/*, exported from @ops/core via packages/core/src/index.ts)
+Status: STEP 2 done; all functions are implemented (no "not implemented" stubs remain). `pnpm --filter @ops/core typecheck` passes.
+Evidence: reports/test-evidence/gitops/wp1.txt
+
+provider.ts  (§2a, verbatim)
+  GitProviderKind, RepoRef, GitFile, CommitInfo, OpenPullRequestInput, PullRequestRef, PullRequestState, CheckResult,
+  MergeResult, ValidationCheckId, ConnectionValidation, GitProvider
+
+patch.ts  (§5)
+  FieldChange, PatchResult, flattenMeshObject, patchMeshObject, invertChanges, diffDigestOf
+  + ABSENT = "(absent)", leafPathOf(obj, field), quoteUntrusted(text, maxLen?) (PR bodies, spec 1481),
+    GitOpsChangePlan, planGitOpsChange({analysis: RevertAnalysis, dryRun: provider.revertDryRun result | null, headContent})
+      -> {ok:true, strategy:"commit_revert"|"field_forward_fix", changes, causeCommit, untouched, title, body, evidence}
+       | {ok:false, code:"NO_FIELD_CHANGE"|"HUMAN_DECISION_REQUIRED"|"PRECONDITION_FAILED", message, proposal?, evidence}
+    (WP4 step 5b: computes the exact FieldChange[] from the REAL head file; the revert is "clean" only when analyseRevert
+     AND the git dry-run agree; a conflict becomes a field-level forward-fix; a later commit that changed a causing field
+     itself -> HUMAN_DECISION_REQUIRED with an explicit proposal; nothing is resolved by hand.)
+    patchMeshObject keeps every untouched byte for scalar edits; add/delete re-serialise with the file's indent/EOL/BOM.
+    requireFrom defaults to false (pass {requireFrom:true} as §6 says).
+
+sync.ts  (§5, verbatim)
+  ControllerStatus, ControllerSyncReport, SyncVerdict, confirmSync, detectRegression
+  + findConfirmation(i) (earliest confirming report), detectSelfHealFlap({objectRef, reports, sinceMs, minReverts?}),
+    controllerStatusFromWire(rawBody, receivedAtMs) -> {ok, status: ControllerStatus, report: ControllerSyncReport|null}
+    (maps the §7 POST /api/gitops/controllers/status JSON; WP4 may use it; reportedAtMs = server receive time)
+
+machine.ts  (§10 WP1 contract block)
+  GitOpsState, GITOPS_TERMINAL, GitOpsApproval, GitOpsCi, GitOpsPolicy, GitOpsRemediationRecord, GitOpsObservation,
+  GitOpsEffect, GitOpsStepEvent, GitOpsDecision, newRemediationRecord, decideGitOpsStep, applyMergeDecision,
+  cancelRemediation, policyFrom
+  + NewRemediationInput (the parameter type of newRemediationRecord), isTerminal(state), PLATFORM_GIT_AUTHOR,
+    materializeOpenPrInput, beginCompensation, settleCompensation, evaluateChecks(checks, headSha, requiredChecks),
+    LATE_SYNC_WATCH_MS (1 h), HELD_RECHECK_MS (30 s), LATE_SYNC_POLL_MS (60 s)
+
+connection.ts  (§5 "validateConnectionInput(raw) and pathManaged")
+  validateConnectionInput(raw, opts?: {requireMergeConsent?: boolean /*default true*/}) -> {ok:true,value:GitOpsConnectionInput} |
+     {ok:false, code:"SECRET_IN_BODY"|"INVALID_INPUT", errors:ConnectionInputError[]}   (accepts snake_case API bodies, camelCase too)
+  pathManaged(path, managedPaths)
+  + GitOpsAuthRef (structurally identical to WP2's GitAuthRef), GitOpsConnectionInput, ConnectionInputError,
+    ConnectionInputResult, OPS_BRANCH_PREFIX, OPS_BRANCH_RE, CI_TIMEOUT_RANGE_S, SYNC_TIMEOUT_RANGE_S,
+    looksLikeSecret, findSecretInBody, isSafeBranchName, isOpsBranch, isSafeRepoPath, normaliseAbsolutePath,
+    isUnderRoot(locator, root), isSafeLocator(provider, locator), remediationBranchName({incidentId, actionId, strategy, diffDigest})
+    (e.g. "ops/revert/inc-042/act-7-abcdef012345"; always passes isOpsBranch)
+
+Other core edits:
+  remediation/idempotency.ts: ExecutionOutcome.status = "applied" | "failed" | "accepted"; an accepted outcome emits
+    incident event "remediation_started" (instead of action_executed/action_refused). Replays carry originalOutcome "accepted".
+  lifecycle/types.ts: IncidentEventType += "remediation_started" | "gitops_remediation" (fold ignores both).
+
+=== DEVIATIONS / CLARIFICATIONS (all additive; nothing in the design contract was removed or renamed) ===
+1. open_pr effect has NO file bytes. decideGitOpsStep/newRemediationRecord emit
+     {kind:"open_pr", input:{..., files:[{path: rec.path, content:"", expectedBlobSha:""}]}}
+   DRIVER (WP2) MUST: file = provider.readFile(rec.baseSha, rec.path); r = materializeOpenPrInput(effect.input, rec, file);
+   if !r.ok -> feed lastEffect {kind:"open_pr", ok:false, transient:false, detail:r.message} (-> open_failed);
+   else provider.openPullRequest(r.input). Never call openPullRequest with the un-materialised input.
+   Commit message already carries trailers Incident:, Action:, Ops-Idempotency-Key: (= input.idempotencyKey =
+   "gitops:<rec.id>:<diffDigest>"), Reverts: / Forward-fix-of: / Compensates:. Author = PLATFORM_GIT_AUTHOR.
+2. lastEffect.data conventions: open_pr ok -> data:{pr: PullRequestRef}; merge -> data:{mergeSha?, mergedAtMs?, reason?: MergeResult["reason"]}
+   (merge ok=true requires data.mergeSha). Other effects need no data. transient=true only for retryable errors
+   (network/5xx/lock); retries are bounded by policy.maxAttempts (3) with policy.backoffMs (5/15/45 s) via deadlines.retryAt.
+   A step WITHOUT lastEffect in "opening"/"merging" (driver crashed before saving) re-issues the idempotent effect,
+   also bounded by attempts. Feed obs.pr (getPullRequest) whenever rec.pr exists — it detects external close/merge/head moves.
+3. GitOpsRemediationRecord.deadlines gains OPTIONAL bookkeeping keys: retryAt, syncWarnedAt, windowNotifiedAt,
+   heldNotifiedAt, lateWatchUntil. STORE (WP2) must persist `deadlines` as the whole JSON object (no key whitelist).
+4. ancestry convention: obs.ancestry[rev] === true iff rec.merge.sha is an ancestor of (or equal to) rev. Driver computes it
+   with provider.isAncestor(rec.merge.sha, rev) for each distinct revision in obs.reports and obs.controller.revision.
+   obs.reports should be controller reports for (rec.controller, rec.repositoryId, rec.targetBranch) since rec.merge.atMs - 60s.
+   obs.controller: undefined = not observed this step (only deadlines apply); null = no status row exists (=> stale -> sync_timeout).
+5. obs.verification is a FINAL verdict only (WP4 must not send it while the verdict is keep_watching).
+   verified requires recovered && causeRemoved (R12). Only this observation moves synced -> verified.
+   PR/CI/merge/sync success never sets verified. complete_execution is emitted exactly once, on awaiting_sync -> synced
+   (not for strategy "compensating", not for a forge_human non-human merge, not for a late sync after sync_timeout).
+6. Compensation: post-merge failure (regressed / verification_failed / cancel after merge / human request) is
+   beginCompensation(original, {id, baseSha, reason, by, branch?, title?, body?}, nowMs) ->
+   {original: decision (state "compensating"), compensation: decision (new record, strategy "compensating",
+   compensates=original.id, changes=invertChanges, opening + open_pr)}. The compensating record follows the same
+   machine and needs its own human merge approval; on sync it does NOT emit complete_execution.
+   settleCompensation(original, compensation, nowMs) -> original "compensated"/"compensation_failed" or null.
+   Allowed from any state with merge != null (incl. terminal verification_failed / cancelled), except an existing
+   compensating/compensated/compensation_failed or a record that is itself a compensation (ALREADY_COMPENSATING); NOT_MERGED before merge.
+7. cancelRemediation in state "merging" does not cancel (merge may be in flight): returns the record unchanged with
+   one event trigger "cancel_deferred"; WP4 should answer 409 and let the human retry after the merge result.
+   Cancel before merge -> "cancelled" + close_pr + delete_branch (if rec.pr is null the driver finds the PR by branch).
+   Cancel after merge -> "cancelled" + propose_compensation effect (with invertChanges).
+8. applyMergeDecision: approve only in awaiting_approval_and_ci / approval_timeout and only with mergeMode "platform"
+   (forge_human: the human merges on the forge -> NOT_AWAITING); reject also allowed in merge_ready.
+   Role check is exact equality with policy.approverRole. Validation order: NOT_AWAITING, NOT_HUMAN, WRONG_ROLE, STALE_HEAD, DIFF_CHANGED
+   (STALE_HEAD/DIFF_CHANGED apply to approvals only; a rejection is always allowed). Approval with CI green -> merge_ready,
+   nextCheckAtMs = now: the caller should run one driver step (merge_ready -> merging, kill switch / L0 checked there).
+9. nextCheckAtMs = null only while waiting for a human alone (platform mode, CI decided, approval_timeout), in regressed
+   (waiting for the verification verdict), compensating, or terminal.
+10. VERSION: the core never bumps record.version (newRemediationRecord sets 1). The store owns optimistic concurrency:
+   saveDecision(d, expectedVersion = record version before the step) must increment it.
+11. Events: every decision's `events` are the transition log rows (from/to/trigger/actor/detail/data); same-state notes
+   have from === to (e.g. ci_passed, head_changed, approval_cleared, merge_held, sync_delayed, sync_window_closed,
+   synced_late, cancel_deferred, open_retry_scheduled). Escalations also emit notify{eventType:"gitops_escalated"}.

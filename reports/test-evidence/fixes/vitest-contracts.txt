@@ -1,0 +1,88 @@
+
+ RUN  v5.1.2 D:/CODING/MU-hackathon
+
+ ❯ tests/contracts/gitprovider.local.contract.test.ts (15 tests | 5 failed) 254408ms
+   ❯ GitProvider contract: local bare repository (real git) (15)
+     × requestChecks runs the real validate-mesh.mjs on the PR head: a valid change passes, a planted bad value fails; once per head 30414ms
+     × merge: wrong expected head → head_changed; then a real --no-ff merge commit moves main; replay → already_merged 30073ms
+     × merge: the base moved with a conflicting edit → not_mergeable (never resolved by hand); a non-conflicting move still merges 30050ms
+     × merge CAS under concurrency: two instances merging different PRs both land (no lost update); the same PR twice makes exactly one merge commit 30060ms
+     × revertDryRun: a real revert is clean onto a head with unrelated later commits and conflicts when a later commit changed the same lines; no ref moves 30005ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/contracts/gitprovider.local.contract.test.ts > GitProvider contract: local bare repository (real git) > requestChecks runs the real validate-mesh.mjs on the PR head: a valid change passes, a planted bad value fails; once per head
+TestTimeoutError: Test timed out in 30000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/contracts/gitprovider.local.contract.test.ts:245:3
+    243|   });
+    244|
+    245|   it("requestChecks runs the real validate-mesh.mjs on the PR head: a …
+       |   ^
+    246|     const store = new InMemoryLocalForgeStore();
+    247|     const p = makeProvider(store);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/5]⎯
+
+ FAIL  tests/contracts/gitprovider.local.contract.test.ts > GitProvider contract: local bare repository (real git) > merge: wrong expected head → head_changed; then a real --no-ff merge commit moves main; replay → already_merged
+TestTimeoutError: Test timed out in 30000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/contracts/gitprovider.local.contract.test.ts:273:3
+    271|   });
+    272|
+    273|   it("merge: wrong expected head → head_changed; then a real --no-ff m…
+       |   ^
+    274|     const p = makeProvider(new InMemoryLocalForgeStore());
+    275|     const pr = await p.openPullRequest(await prInput(p, LEDGER, setPoo…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/5]⎯
+
+ FAIL  tests/contracts/gitprovider.local.contract.test.ts > GitProvider contract: local bare repository (real git) > merge: the base moved with a conflicting edit → not_mergeable (never resolved by hand); a non-conflicting move still merges
+TestTimeoutError: Test timed out in 30000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/contracts/gitprovider.local.contract.test.ts:309:3
+    307|   });
+    308|
+    309|   it("merge: the base moved with a conflicting edit → not_mergeable (n…
+       |   ^
+    310|     const p = makeProvider(new InMemoryLocalForgeStore());
+    311|     const conflicting = await p.openPullRequest(await prInput(p, LEDGE…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/5]⎯
+
+ FAIL  tests/contracts/gitprovider.local.contract.test.ts > GitProvider contract: local bare repository (real git) > merge CAS under concurrency: two instances merging different PRs both land (no lost update); the same PR twice makes exactly one merge commit
+TestTimeoutError: Test timed out in 30000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/contracts/gitprovider.local.contract.test.ts:327:3
+    325|   });
+    326|
+    327|   it("merge CAS under concurrency: two instances merging different PRs…
+       |   ^
+    328|     const store = new InMemoryLocalForgeStore();
+    329|     const a = makeProvider(store);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/5]⎯
+
+ FAIL  tests/contracts/gitprovider.local.contract.test.ts > GitProvider contract: local bare repository (real git) > revertDryRun: a real revert is clean onto a head with unrelated later commits and conflicts when a later commit changed the same lines; no ref moves
+TestTimeoutError: Test timed out in 30000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/contracts/gitprovider.local.contract.test.ts:351:3
+    349|   });
+    350|
+    351|   it("revertDryRun: a real revert is clean onto a head with unrelated …
+       |   ^
+    352|     const p = makeProvider(new InMemoryLocalForgeStore());
+    353|     const cause = devCommit("destinationrules/kyc-service.json", (o) =…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯
+
+
+ Test Files  1 failed | 12 passed (13)
+      Tests  5 failed | 252 passed | 5 skipped | 1 todo (263)
+   Start at  06:09:11
+   Duration  322.07s (tests 93%, import 6%, transform 1%)
+
+    Isolate  13 workers spawned · ~1.59s startup each (spawn + environment, per file)
+             at least ~19.05s faster with isolate: false — reuses workers across files instead of one per file
+
+exit=1

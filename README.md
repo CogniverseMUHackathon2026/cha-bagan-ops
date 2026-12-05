@@ -60,6 +60,28 @@ The fix is real too. The whole loop, in five steps:
 
 The revert is a change to the file in your working tree, not a Git commit. Commit it yourself if you want it in history.
 
+#### GitOps mode (real PRs)
+
+Opt-in. Git is the source of truth: a controller inside demo-mesh (`demo-mesh-sync`, Argo CD style) syncs a real Git repository to the mesh, and **the platform never changes GitOps-owned live state**. A fix to a mesh object goes like this:
+
+1. The platform opens a real pull request on the connected repository (branch `ops/…`). It changes only the attributed field.
+2. Real CI runs on the PR head: `demo-mesh/ci/validate-mesh.mjs` (valid JSON, names, policy bounds). Missing CI is never treated as green.
+3. A human with the approver role approves the merge on the incident page. The approval is bound to the PR's head SHA; a new push clears it. Agents cannot approve a merge.
+4. The platform merges, then waits until the controller reports that it applied the merge. Only then does the incident move to VERIFYING.
+5. Verification measures recovery from fresh telemetry published after the sync. CI and the merge never close an incident; a human does.
+
+```bash
+pnpm mesh:gitops-init             # once: bare repo demo-mesh/.gitops/mesh.git + work clone demo-mesh/.gitops/work
+pnpm worker                       # required in this mode: it drives the PRs
+pnpm mesh --gitops --self-heal    # instead of `pnpm mesh`
+```
+
+Then open http://localhost:3000/settings/gitops, connect the bare repository as `platform-demo` (provider local), **Validate**, **Save connection**. Break the mesh with a commit and `git push` in `demo-mesh/.gitops/work`. `pnpm check:gitops` runs the whole loop end to end (8–12 min). Step-by-step: [docs/LOCAL-SETUP.md](docs/LOCAL-SETUP.md#8-optional-gitops-mode-real-pull-requests); flags and what to break: [demo-mesh/README.md](demo-mesh/README.md#gitops-mode-git-is-the-source-of-truth-fixes-are-pull-requests); the decision: [ADR 0006](docs/adr/0006-real-gitops-remediation.md).
+
+Without an enabled connection (and always for the replays A–R), Git fixes use the simulated adapter as before. `REMEDIATION_GIT_ADAPTER=simulated` forces that.
+
+**GitHub (optional).** Off by default. Set `GITOPS_GITHUB_ENABLED=1` on the platform, put a fine-grained token for **one** repository in an environment variable named `GITOPS_*` or `GITHUB_*` (for example `GITOPS_GITHUB_TOKEN`), and enter only that **name** in the connection form; the token itself is never stored. Minimal permissions: Contents read & write, Pull requests read & write, Checks read, Commit statuses read. Nothing else. (A GitHub App flow also exists; it needs `OPS_SECRET_KEY`.) Push the mesh there with `pnpm mesh:gitops-init --push-to <url>`, run `pnpm mesh --gitops <url> --self-heal`, and use the same repository id on both sides (`--gitops-repo-id`). For CI on GitHub, copy `docs/gitops/validate-mesh.github-actions.yml`.
+
 > **Windows note:** if your shell sets `NODE_ENV=development` globally, `next build` fails. Clear it for build commands, for example `env -u NODE_ENV pnpm --filter web build`.
 
 ### URLs
@@ -76,6 +98,7 @@ The revert is a change to the file in your working tree, not a Git commit. Commi
 | Live feed (demo-mesh) | http://localhost:3000/?s=LIVE and `/incidents/LIVE` |
 | Live snapshots | `POST /api/live/runs` (the mesh publishes), `GET /api/live/runs?feed=LIVE` (latest snapshot runs) |
 | Live remediation orders | `GET /api/live/remediations?feed=LIVE&status=pending` (the mesh pulls), `POST /api/live/remediations/{id}` (the mesh reports `applied` / `failed`) |
+| GitOps connections and controller status | http://localhost:3000/settings/gitops; the controller reports to `POST /api/gitops/controllers/status`; an incident's PRs: `GET /api/incidents/{id}/gitops` |
 
 ### Two API instances behind nginx (R17)
 
@@ -112,9 +135,18 @@ All variables live in one `.env` at the repo root. The web app and the worker bo
 | `WORKER_POLL_MS`, `WORKER_BATCH`, `WORKER_ID` | `1000`, `25`, host-pid | Worker tuning |
 | `APPROVAL_TIMEOUT_MS` | unset (15 min from the safety policy) | The worker escalates an approval left undecided this long. It never auto-approves. |
 | `APPROVAL_SWEEP_MS` | `15000` | How often the worker looks for timed-out approvals; `0` turns the sweep off |
-| `LIVE_INGEST_TOKEN` | unset | When set, the live routes (`/api/live/runs`, `/api/live/remediations`) require `Authorization: Bearer <token>`. Start `pnpm mesh` with the same value. Unset: any local caller may post. |
+| `LIVE_INGEST_TOKEN` | unset | When set, the live routes (`/api/live/runs`, `/api/live/remediations`) require `Authorization: Bearer <token>`. Start `pnpm mesh` with the same value. Unset: only callers on this machine (loopback address and `localhost` Host) are accepted; the dev server listens on every interface and a determined client can forge those headers, so **set it whenever the platform is reachable from other machines**. |
+
+GitOps and worker variables (`GITOPS_LOCAL_ROOT`, `GITOPS_DRIVER_MS`, `GITOPS_GITHUB_ENABLED`, `REMEDIATION_GIT_ADAPTER`, `STALL_TIMEOUT_MS`) are listed in [docs/LOCAL-SETUP.md](docs/LOCAL-SETUP.md#new-environment-variables).
 
 To swap an adapter live, change `REASONING_ADAPTER` (for example `gemini` → `deepseek` or `rules`) or `TELEMETRY_ADAPTER`, restart, and run the same incident again. Nothing else changes.
+
+### Security notes
+
+- **Set `LIVE_INGEST_TOKEN`** (the same value for the platform and `pnpm mesh`). It protects the live routes and the GitOps controller's status route. Without it, those routes accept only callers on this machine: a guard for the local demo, not access control.
+- **Mutating requests are JSON and same-origin only.** A body needs `Content-Type: application/json` (else `415 UNSUPPORTED_MEDIA_TYPE`). A browser request from another site gets `403 CROSS_ORIGIN`. curl and the scripts send no `Origin` and are not affected.
+- **No real login.** Production identity is out of scope in the spec. The caller names itself in `actor`, and the role comes from the demo directory (see [Demo roles](#demo-roles)); the console's **Acting as** switch is a demo feature. An id outside the directory gets `403 UNKNOWN_ACTOR`, and the platform's own ids (`platform`, `verifier`, `scheduler` …) cannot be claimed (`403 RESERVED_ACTOR`).
+- **Git credentials are referenced, never stored.** A GitHub token is named by its environment variable. Local repositories must live under `GITOPS_LOCAL_ROOT`. The CI command comes from the environment, never from the API.
 
 ## Checks and tests
 
@@ -133,6 +165,8 @@ pnpm check:api-security       # 95 checks: body parsing, directory roles, valida
 pnpm check:replay             # replays scenarios I–R through the API and compares each attribution with the core's
 pnpm check:live               # the live loop end to end: needs `pnpm dev` and `pnpm mesh`; breaks demo-mesh, approves,
                               #   lets the mesh revert the real file, verifies the measured recovery, closes
+pnpm check:gitops             # the GitOps loop end to end: needs `pnpm dev`, `pnpm worker` and `pnpm mesh --gitops --self-heal`;
+                              #   a real PR, CI, merge approval, controller sync, measured recovery, close, then self-heal
 ```
 
 `BASE_URL=http://localhost:8088` points the three API checks at nginx instead of :3000.
@@ -141,7 +175,7 @@ The API checks open many incidents, replay scenarios and change settings (they s
 
 `pnpm check` runs seven scripts: `check-attribution`, `check-safety`, `check-agent`, `check-r8`, `check-advanced`, `check-variants`, `check-spec-columns`. Fixture generators: `pnpm fixtures` (A–H), `pnpm fixtures:advanced` (I–R and the 72 h data), `pnpm fixtures:variants` (R10/R11 variants).
 
-`pnpm test` runs every file in `tests/`. The Postgres-backed tests use a separate database (`chabagan_test`), so test runs never show up in the demo. If Postgres is down, those tests are skipped with the reason printed. Opt-in runs: `RUN_LIVE_LLM=1` (live Gemini and DeepSeek, real keys needed) and `LIVE_TELEMETRY_RUN=<run>` (live Prometheus/Loki/Tempo contract against a replayed run).
+`pnpm test` runs every file in `tests/`. The Postgres-backed tests use a separate database (`chabagan_test`), so test runs never show up in the demo. If Postgres is down, those tests are skipped with the reason printed. Opt-in runs: `RUN_LIVE_LLM=1` (live Gemini and DeepSeek, real keys needed) and `LIVE_TELEMETRY_RUN=<run>` (live Prometheus/Loki/Tempo contract against a replayed run). The suites that need the running stack or Docker (`OBS_LIVE`, `CHAOS_DOCKER`, `OBS_DOCKER`, `CHAOS_LB`, `GITOPS_E2E`) are listed in [docs/LOCAL-SETUP.md](docs/LOCAL-SETUP.md#gated-test-suites).
 
 | Folder | What it proves |
 |---|---|
@@ -153,6 +187,9 @@ The API checks open many incidents, replay scenarios and change settings (they s
 | `tests/worker` | The approval-timeout sweep escalates exactly once and never approves |
 | `tests/replay` | Folding the event stream rebuilds the incident at every point; the Postgres store agrees |
 | `tests/chaos` | The model dies mid-run, the agent is killed, 20 submissions race across two pools, the worker is killed mid-delivery. No action is lost or applied twice. |
+| `tests/gitops`, `tests/core/gitops-*`, `tests/contracts/git*` | GitOps routing (replays stay simulated; a live write on an owned object is refused), the PR state machine, sync confirmation, the local and (mocked) GitHub providers, the driver |
+| `tests/demo-mesh` | The demo-mesh GitOps controller (sync, self-heal, drift); the remediator refuses targets outside its folders |
+| `tests/web` | Identity (directory actors, reserved ids) and the live routes' token / loopback rule |
 
 ## Demo (10 minutes)
 
@@ -167,7 +204,7 @@ The timed script, with who says what, exact clicks, expected numbers, backup pla
 
 ### Demo roles
 
-Identity is demo-grade: the caller names itself in `actor`, and the server takes the role from a small directory of fictional people (a role sent in the request must match it, or the call gets `403 ROLE_MISMATCH`). Ids outside the directory are unverified: they cannot close incidents, edit plans or change policy.
+Identity is demo-grade: the caller names itself in `actor`, and the server takes the role from a small directory of fictional people (a role sent in the request must match it, or the call gets `403 ROLE_MISMATCH`). Ids outside the directory are refused with `403 UNKNOWN_ACTOR` wherever a human acts.
 
 | Actor | Role | Used in the demo for |
 |---|---|---|
@@ -203,7 +240,7 @@ curl localhost:3000/api/settings                    # autonomy, kill switch, who
 
 ### Known limitations
 
-Every requirement and scenario is mapped to code, tests and demo steps in [`docs/requirements-map.md`](docs/requirements-map.md), with the gaps listed honestly. In short: the HTTP command routes call the core lifecycle functions directly rather than through the `IncidentCommand` handler (the analysis does run through the core stage `Pipeline`); the R11 revert conflict needs the RC variant, which is not in the scenario picker; the R10 variants have no page; the Collector-outage and API-instance-kill drills are scripts, not automated tests; and for the fixture scenarios the mesh, cluster and Git remote are simulated. The `LIVE` feed is different: its fixes are applied to demo-mesh's real files, but as file changes, not Git commits or pull requests.
+Every requirement and scenario is mapped to code, tests and demo steps in [`docs/requirements-map.md`](docs/requirements-map.md), with the gaps listed honestly. In short: the HTTP command routes call the core lifecycle functions directly rather than through the `IncidentCommand` handler (the analysis does run through the core stage `Pipeline`); the R11 revert conflict needs the RC variant, which is not in the scenario picker; the R10 variants have no page; the Collector-outage and API-instance-kill drills are scripts, not automated tests; and for the fixture scenarios the mesh, cluster and Git remote are simulated. The `LIVE` feed is different: by default its fixes are applied to demo-mesh's real files as file changes; in [GitOps mode](#gitops-mode-real-prs) mesh fixes are real pull requests on a real Git repository, synced by demo-mesh's controller. YAML manifests are not supported by the GitOps path yet (JSON mesh objects only).
 
 ## Architecture in one page
 
@@ -224,6 +261,7 @@ Diagrams (C4 context and container), the ports map and the pattern map are in [`
 3. [Guardrails enforced outside the model](docs/adr/0003-guardrails-enforced-outside-the-model.md)
 4. [Event-sourced incidents, outbox and idempotency in Postgres](docs/adr/0004-event-sourced-incidents-outbox-idempotency.md)
 5. [Reasoning adapters with rules fallback and circuit breaker](docs/adr/0005-reasoning-adapters-with-rules-fallback.md)
+6. [Real GitOps remediation: a PR the controller syncs, not a live write](docs/adr/0006-real-gitops-remediation.md)
 
 ## Repository layout
 

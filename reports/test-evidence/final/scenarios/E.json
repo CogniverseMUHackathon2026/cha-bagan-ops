@@ -1,0 +1,1716 @@
+{
+  "play": {
+    "run": {
+      "id": "RUN-E-20261205010610-ee7e",
+      "scenarioId": "E",
+      "title": "One pod crashed",
+      "description": "One of six payments-api pods is in CrashLoopBackOff; the other five serve all traffic. Negligible user impact.",
+      "seed": 42,
+      "windowStartMs": 1796241600000,
+      "windowEndMs": 1796241900000,
+      "evaluationMs": 1796241900000,
+      "startedAtMs": 1796432770448
+    },
+    "counts": {
+      "requestObservations": 30000,
+      "metricSeries": 6,
+      "logLines": 1,
+      "traceSpans": 1,
+      "configRevisions": 0
+    },
+    "summary": {
+      "configVersion": 7,
+      "objective": 0.999,
+      "historyAssumption": "sustained",
+      "rawErrorRate": 0.0002,
+      "userVisibleErrorRate": 0.0002,
+      "removedByRule": {
+        "off_edge_path": 0,
+        "canary": 0,
+        "rate_limited": 0,
+        "retry_attempt": 0
+      },
+      "decision": "none",
+      "firingTier": null,
+      "singleWindowBurn": 0.19999999999999984,
+      "budgetConsumedFraction": 0.000023148148148148127,
+      "metricPathAgrees": true
+    },
+    "incident": {
+      "id": "INC-633",
+      "status": "PLANNING"
+    }
+  },
+  "detail": {
+    "incident": {
+      "id": "INC-633",
+      "number": 633,
+      "runId": "RUN-E-20261205010610-ee7e",
+      "scenarioId": "E",
+      "service": "payments-api",
+      "summary": "payments-api: 0.02% user-visible errors (6 of 30,000), SLO decision none; subset: pod payments-api-1273a-1d2d9",
+      "status": "PLANNING",
+      "severity": "SEV-2",
+      "severityReason": "Degradation confined to one pod, payments-api-1273a-1d2d9 (payments-api): payments-api-1273a-1d2d9 is CrashLoopBackOff; 6 of its 6 attempts failed while the other replicas carry the load. Burn 0.2× is below the 14.4× page threshold, so nobody is paged.",
+      "version": 8,
+      "attributedCause": {
+        "field": "status.containerStatuses[payments-api].state",
+        "objectKind": "Pod",
+        "objectName": "payments-api-1273a-1d2d9",
+        "changeEvent": "kubelet restarted the container; pod not Ready",
+        "currentValue": "CrashLoopBackOff (last termination: OOMKilled)",
+        "previousValue": "Running (Ready)"
+      },
+      "attributionConfirmedBy": null,
+      "pendingApproval": null,
+      "createdAt": "2026-12-05T01:06:13.814Z",
+      "updatedAt": "2026-12-05T01:06:13.814Z",
+      "allowedCommands": [
+        "confirm_attribution",
+        "request_review",
+        "plan",
+        "request_approval",
+        "execute_auto",
+        "escalate"
+      ],
+      "clock": {
+        "nowMs": 1796241905036,
+        "now": "2026-12-02T20:05:05.036Z",
+        "note": "incident time = scenario evaluation time + wall time since the replay"
+      }
+    },
+    "indicator": {
+      "configVersion": 7,
+      "objective": 0.999,
+      "historyAssumption": "sustained",
+      "rawErrorRate": 0.0002,
+      "userVisibleErrorRate": 0.0002,
+      "removedByRule": {
+        "off_edge_path": 0,
+        "canary": 0,
+        "rate_limited": 0,
+        "retry_attempt": 0
+      },
+      "decision": "none",
+      "firingTier": null,
+      "singleWindowBurn": 0.19999999999999984,
+      "budgetConsumedFraction": 0.000023148148148148127,
+      "metricPathAgrees": true,
+      "measured": {
+        "total": 30000,
+        "good": 29994,
+        "bad": 6,
+        "errorRate": 0.0002,
+        "sli": 0.9998,
+        "noData": false
+      },
+      "raw": {
+        "total": 30000,
+        "good": 29994,
+        "bad": 6,
+        "errorRate": 0.0002,
+        "sli": 0.9998,
+        "noData": false
+      },
+      "exclusions": [
+        {
+          "ruleId": "off_edge_path",
+          "label": "Off the edge request path",
+          "reason": "service is not on the edge request path (edgePath: false in the platform config)",
+          "removed": 0,
+          "samples": [],
+          "sliWithout": 0.9998,
+          "errorRateWithout": 0.0002,
+          "burnWithout": 0.19999999999999984,
+          "operatorNotes": []
+        },
+        {
+          "ruleId": "canary",
+          "label": "Active canary route",
+          "reason": "rollout = canary",
+          "removed": 0,
+          "samples": [],
+          "sliWithout": 0.9998,
+          "errorRateWithout": 0.0002,
+          "burnWithout": 0.19999999999999984,
+          "operatorNotes": []
+        },
+        {
+          "ruleId": "rate_limited",
+          "label": "Shed by mesh local rate limiter",
+          "reason": "mesh_rejected = true (429, response flag RL)",
+          "removed": 0,
+          "samples": [],
+          "sliWithout": 0.9998,
+          "errorRateWithout": 0.0002,
+          "burnWithout": 0.19999999999999984,
+          "operatorNotes": []
+        },
+        {
+          "ruleId": "retry_attempt",
+          "label": "Retried attempts of one user request",
+          "reason": "attempt_number > 1 of the same request; the user sees one outcome",
+          "removed": 0,
+          "samples": [],
+          "sliWithout": 0.9998,
+          "errorRateWithout": 0.0002,
+          "burnWithout": 0.19999999999999984,
+          "operatorNotes": []
+        }
+      ],
+      "exclusionNotesApplied": [],
+      "tiers": [
+        {
+          "tier": 1,
+          "threshold": 14.4,
+          "action": "page",
+          "long": {
+            "minutes": 60,
+            "coverage": 0.08333333333333333,
+            "counts": {
+              "total": 30000,
+              "good": 29994,
+              "bad": 6,
+              "errorRate": 0.0002,
+              "sli": 0.9998,
+              "noData": false
+            },
+            "errorRateSustained": 0.0002,
+            "errorRateCleanPrior": 0.000016666666666666667,
+            "errorRate": 0.0002,
+            "burn": 0.19999999999999984
+          },
+          "short": {
+            "minutes": 5,
+            "coverage": 1,
+            "counts": {
+              "total": 30000,
+              "good": 29994,
+              "bad": 6,
+              "errorRate": 0.0002,
+              "sli": 0.9998,
+              "noData": false
+            },
+            "errorRateSustained": 0.0002,
+            "errorRateCleanPrior": 0.0002,
+            "errorRate": 0.0002,
+            "burn": 0.19999999999999984
+          },
+          "fires": false,
+          "explanation": "Tier 1: 1h burn 0.2× and 5m burn 0.2× vs 14.4× → not both over threshold, no alert"
+        },
+        {
+          "tier": 2,
+          "threshold": 6,
+          "action": "page",
+          "long": {
+            "minutes": 360,
+            "coverage": 0.013888888888888888,
+            "counts": {
+              "total": 30000,
+              "good": 29994,
+              "bad": 6,
+              "errorRate": 0.0002,
+              "sli": 0.9998,
+              "noData": false
+            },
+            "errorRateSustained": 0.0002,
+            "errorRateCleanPrior": 0.000002777777777777778,
+            "errorRate": 0.0002,
+            "burn": 0.19999999999999984
+          },
+          "short": {
+            "minutes": 30,
+            "coverage": 0.16666666666666666,
+            "counts": {
+              "total": 30000,
+              "good": 29994,
+              "bad": 6,
+              "errorRate": 0.0002,
+              "sli": 0.9998,
+              "noData": false
+            },
+            "errorRateSustained": 0.0002,
+            "errorRateCleanPrior": 0.000033333333333333335,
+            "errorRate": 0.0002,
+            "burn": 0.19999999999999984
+          },
+          "fires": false,
+          "explanation": "Tier 2: 6h burn 0.2× and 30m burn 0.2× vs 6× → not both over threshold, no alert"
+        },
+        {
+          "tier": 3,
+          "threshold": 3,
+          "action": "ticket",
+          "long": {
+            "minutes": 1440,
+            "coverage": 0.003472222222222222,
+            "counts": {
+              "total": 30000,
+              "good": 29994,
+              "bad": 6,
+              "errorRate": 0.0002,
+              "sli": 0.9998,
+              "noData": false
+            },
+            "errorRateSustained": 0.0002,
+            "errorRateCleanPrior": 6.944444444444445e-7,
+            "errorRate": 0.0002,
+            "burn": 0.19999999999999984
+          },
+          "short": {
+            "minutes": 120,
+            "coverage": 0.041666666666666664,
+            "counts": {
+              "total": 30000,
+              "good": 29994,
+              "bad": 6,
+              "errorRate": 0.0002,
+              "sli": 0.9998,
+              "noData": false
+            },
+            "errorRateSustained": 0.0002,
+            "errorRateCleanPrior": 0.000008333333333333334,
+            "errorRate": 0.0002,
+            "burn": 0.19999999999999984
+          },
+          "fires": false,
+          "explanation": "Tier 3: 1d burn 0.2× and 2h burn 0.2× vs 3× → not both over threshold, no alert"
+        },
+        {
+          "tier": 4,
+          "threshold": 1,
+          "action": "ticket",
+          "long": {
+            "minutes": 4320,
+            "coverage": 0.0011574074074074073,
+            "counts": {
+              "total": 30000,
+              "good": 29994,
+              "bad": 6,
+              "errorRate": 0.0002,
+              "sli": 0.9998,
+              "noData": false
+            },
+            "errorRateSustained": 0.0002,
+            "errorRateCleanPrior": 2.3148148148148148e-7,
+            "errorRate": 0.0002,
+            "burn": 0.19999999999999984
+          },
+          "short": {
+            "minutes": 360,
+            "coverage": 0.013888888888888888,
+            "counts": {
+              "total": 30000,
+              "good": 29994,
+              "bad": 6,
+              "errorRate": 0.0002,
+              "sli": 0.9998,
+              "noData": false
+            },
+            "errorRateSustained": 0.0002,
+            "errorRateCleanPrior": 0.000002777777777777778,
+            "errorRate": 0.0002,
+            "burn": 0.19999999999999984
+          },
+          "fires": false,
+          "explanation": "Tier 4: 3d burn 0.2× and 6h burn 0.2× vs 1× → not both over threshold, no alert"
+        }
+      ],
+      "budget": {
+        "requestRatePerSec": 100,
+        "allowedFailures": 259200.00000000023,
+        "consumedFailures": 6,
+        "consumedFraction": 0.000023148148148148127,
+        "remainingFraction": 0.9999768518518518
+      },
+      "latency": null
+    },
+    "attribution": {
+      "processing": {
+        "cause": {
+          "field": "status.containerStatuses[payments-api].state",
+          "objectKind": "Pod",
+          "objectName": "payments-api-1273a-1d2d9",
+          "changeEvent": "kubelet restarted the container; pod not Ready",
+          "currentValue": "CrashLoopBackOff (last termination: OOMKilled)",
+          "previousValue": "Running (Ready)"
+        },
+        "evidence": [
+          "MET-E335",
+          "MET-E336",
+          "MET-E337",
+          "MET-E338",
+          "MET-E339",
+          "LOG-E476",
+          "SPN-E012"
+        ],
+        "ruledOut": [
+          "Requests timing out: no 504 / UT among 6 failing attempts",
+          "Mesh rate limiting: no 429 / RL responses in the window",
+          "A failing canary: no failing requests on a canary route"
+        ],
+        "by": {
+          "id": "attribution-engine",
+          "kind": "system",
+          "role": "platform"
+        },
+        "atMs": 1796241900000
+      },
+      "declined": null,
+      "confirmedBy": null,
+      "correctionsApplied": [],
+      "reviewRequests": [],
+      "corrections": [],
+      "analysis": {
+        "kind": "attributed",
+        "summary": "6 failing attempts are upstream connection failure (response flag UF). Cause: Pod/payments-api-1273a-1d2d9 status.containerStatuses[payments-api].state Running (Ready) → CrashLoopBackOff (last termination: OOMKilled) (kubelet restarted the container; pod not Ready). payments-api is the symptom, not the cause.",
+        "mechanism": {
+          "mode": "connect_failure",
+          "label": "Upstream connection failure",
+          "signal": "response flag UF",
+          "configuredLimit": false,
+          "restartHelps": false,
+          "attempts": 6,
+          "userVisible": 6,
+          "canaryAttempts": 0,
+          "statusCodes": [
+            503
+          ],
+          "flags": [
+            "UF"
+          ],
+          "services": [
+            "payments-api"
+          ],
+          "sampleIds": [
+            "REQ-00033",
+            "REQ-00075",
+            "REQ-00114",
+            "REQ-00171",
+            "REQ-00251"
+          ],
+          "caller": "payments-api",
+          "upstream": null,
+          "segment": "pod",
+          "pod": "payments-api-1273a-1d2d9"
+        },
+        "candidates": [],
+        "relatedChanges": [],
+        "intent": {
+          "reading": "not_applicable",
+          "declaredEmergency": false,
+          "recentHuman": false,
+          "hints": []
+        },
+        "ruledOut": [
+          {
+            "alternative": "Requests timing out",
+            "reason": "no 504 / UT among 6 failing attempts"
+          },
+          {
+            "alternative": "Mesh rate limiting",
+            "reason": "no 429 / RL responses in the window"
+          },
+          {
+            "alternative": "A failing canary",
+            "reason": "no failing requests on a canary route"
+          }
+        ],
+        "unknowns": [
+          "Why the container was OOMKilled: needs the owning team (TEAM-PAYMENTS).",
+          "Only 1 trace span(s) available; traces are sampled."
+        ],
+        "missingEvidence": [],
+        "sourcesSearched": [
+          {
+            "source": "git",
+            "name": "git (change-event port)",
+            "reachable": null,
+            "returned": 0,
+            "relevant": 0,
+            "revisionIds": [],
+            "note": "searched git (change-event port) (git): no change in the window"
+          },
+          {
+            "source": "gitops",
+            "name": "gitops (change-event port)",
+            "reachable": null,
+            "returned": 0,
+            "relevant": 0,
+            "revisionIds": [],
+            "note": "searched gitops (change-event port) (gitops): no change in the window"
+          },
+          {
+            "source": "k8s_audit",
+            "name": "k8s audit (change-event port)",
+            "reachable": null,
+            "returned": 0,
+            "relevant": 0,
+            "revisionIds": [],
+            "note": "searched k8s audit (change-event port) (k8s_audit): no change in the window"
+          },
+          {
+            "source": "feature_flag",
+            "name": "feature flag (change-event port)",
+            "reachable": null,
+            "returned": 0,
+            "relevant": 0,
+            "revisionIds": [],
+            "note": "searched feature flag (change-event port) (feature_flag): no change in the window"
+          }
+        ],
+        "changeSearch": {
+          "searched": [
+            {
+              "source": "git",
+              "name": "infra/services",
+              "reachable": true,
+              "returned": 0,
+              "revisionIds": [],
+              "rejected": [],
+              "note": "searched infra/services (git): 0 change(s)"
+            },
+            {
+              "source": "gitops",
+              "name": "argocd-services",
+              "reachable": true,
+              "returned": 0,
+              "revisionIds": [],
+              "rejected": [],
+              "note": "searched argocd-services (gitops): 0 change(s)"
+            },
+            {
+              "source": "k8s_audit",
+              "name": "kubernetes-audit",
+              "reachable": true,
+              "returned": 0,
+              "revisionIds": [],
+              "rejected": [],
+              "note": "searched kubernetes-audit (k8s_audit): 0 change(s)"
+            },
+            {
+              "source": "feature_flag",
+              "name": "feature-flags",
+              "reachable": true,
+              "returned": 0,
+              "revisionIds": [],
+              "rejected": [],
+              "note": "searched feature-flags (feature_flag): 0 change(s)"
+            }
+          ],
+          "duplicates": []
+        },
+        "discriminators": [],
+        "mechanismNotes": [],
+        "externalUpstream": null,
+        "externalDependency": null,
+        "meshExonerated": [],
+        "leads": []
+      }
+    },
+    "evidence": {
+      "refs": {
+        "metrics": [
+          {
+            "kind": "metric",
+            "id": "MET-E335",
+            "why": "gateway-edge reports 6 × 503 UF"
+          },
+          {
+            "kind": "metric",
+            "id": "MET-E336",
+            "why": "kube_pod_container_status_restarts_total = 9 (pod / connection health)"
+          },
+          {
+            "kind": "metric",
+            "id": "MET-E337",
+            "why": "kube_pod_status_ready = 0 (pod / connection health)"
+          },
+          {
+            "kind": "metric",
+            "id": "MET-E338",
+            "why": "kube_deployment_status_replicas_ready = 5 (pod / connection health)"
+          },
+          {
+            "kind": "metric",
+            "id": "MET-E339",
+            "why": "outlier_detection_ejections_active = 1 (pod / connection health)"
+          }
+        ],
+        "logs": [
+          {
+            "kind": "log",
+            "id": "LOG-E476",
+            "why": "kubelet: Back-off restarting failed container payments-api in pod payments-api-1273a-1d2d9 (CrashLoopBackOff); last state: Terminated, reason: OOM…"
+          }
+        ],
+        "spans": [
+          {
+            "kind": "span",
+            "id": "SPN-E012",
+            "why": "gateway-edge CLIENT → payments-api returned 503 UF, and no payments-api SERVER span exists: the call never reached it"
+          }
+        ],
+        "orphanClientSpans": [
+          "SPN-E012"
+        ]
+      },
+      "metrics": [
+        {
+          "id": "MET-E335",
+          "name": "http_requests_errors_total",
+          "labels": {
+            "status": "503",
+            "rollout": "stable",
+            "service": "payments-api",
+            "reporter": "gateway-edge",
+            "response_flags": "UF"
+          },
+          "windowStartMs": 1796241600000,
+          "windowEndMs": 1796241900000,
+          "value": 6
+        },
+        {
+          "id": "MET-E336",
+          "name": "kube_pod_container_status_restarts_total",
+          "labels": {
+            "pod": "payments-api-1273a-1d2d9",
+            "container": "payments-api"
+          },
+          "windowStartMs": 1796241600000,
+          "windowEndMs": 1796241900000,
+          "value": 9
+        },
+        {
+          "id": "MET-E337",
+          "name": "kube_pod_status_ready",
+          "labels": {
+            "pod": "payments-api-1273a-1d2d9"
+          },
+          "windowStartMs": 1796241600000,
+          "windowEndMs": 1796241900000,
+          "value": 0
+        },
+        {
+          "id": "MET-E338",
+          "name": "kube_deployment_status_replicas_ready",
+          "labels": {
+            "desired": "6",
+            "deployment": "payments-api"
+          },
+          "windowStartMs": 1796241600000,
+          "windowEndMs": 1796241900000,
+          "value": 5
+        },
+        {
+          "id": "MET-E339",
+          "name": "outlier_detection_ejections_active",
+          "labels": {
+            "cluster": "outbound|8080||payments-api.payments.svc.cluster.local",
+            "reporter": "gateway-edge"
+          },
+          "windowStartMs": 1796241600000,
+          "windowEndMs": 1796241900000,
+          "value": 1
+        }
+      ],
+      "logs": [
+        {
+          "id": "LOG-E476",
+          "tsMs": 1796241604000,
+          "service": "kubelet",
+          "level": "warning",
+          "message": "Back-off restarting failed container payments-api in pod payments-api-1273a-1d2d9 (CrashLoopBackOff); last state: Terminated, reason: OOMKilled, exit code 137"
+        }
+      ],
+      "spans": [
+        {
+          "id": "SPN-E012",
+          "traceId": "2e37888b80b86ddfc4acbc78e0723da6",
+          "spanId": "16abe6e4c91f6a90",
+          "parentSpanId": null,
+          "service": "gateway-edge",
+          "spanKind": "CLIENT",
+          "statusCode": 503,
+          "attributes": {
+            "peer.service": "payments-api",
+            "net.peer.name": "payments-api-1273a-1d2d9",
+            "envoy.response_flags": "UF"
+          }
+        }
+      ],
+      "revisions": []
+    },
+    "blastRadius": {
+      "userVisible": {
+        "total": 30000,
+        "good": 29994,
+        "bad": 6,
+        "errorRate": 0.0002,
+        "sli": 0.9998,
+        "noData": false
+      },
+      "internal": {
+        "total": 30000,
+        "good": 29994,
+        "bad": 6,
+        "errorRate": 0.0002,
+        "sli": 0.9998,
+        "noData": false
+      },
+      "amplification": {
+        "userRequests": 30000,
+        "attempts": 30000,
+        "retryAttempts": 0,
+        "failedUserRequests": 6,
+        "failedAttempts": 6,
+        "attemptsPerFailedRequest": 1,
+        "loadAmplification": 1,
+        "fromMetrics": null
+      },
+      "affectedServices": [
+        {
+          "service": "payments-api",
+          "owner": "TEAM-PAYMENTS",
+          "role": "subset",
+          "reason": "only pod payments-api-1273a-1d2d9 fails; payments-api as a service is not the cause"
+        }
+      ],
+      "excludedServices": [],
+      "routes": [
+        {
+          "route": "/v1/payments/charge",
+          "requests": 18025,
+          "failed": 4,
+          "errorRate": 0.00022191400832177532
+        },
+        {
+          "route": "/v1/payments/refund",
+          "requests": 6027,
+          "failed": 1,
+          "errorRate": 0.00016592002654720425
+        },
+        {
+          "route": "/v1/payments/status",
+          "requests": 5948,
+          "failed": 1,
+          "errorRate": 0.00016812373907195696
+        }
+      ],
+      "pods": [
+        {
+          "pod": "payments-api-1273a-1d2d9",
+          "attempts": 6,
+          "failed": 6,
+          "errorRate": 1,
+          "notReady": "CrashLoopBackOff"
+        },
+        {
+          "pod": "payments-api-1273a-b6871",
+          "attempts": 5872,
+          "failed": 0,
+          "errorRate": 0
+        },
+        {
+          "pod": "payments-api-1273a-30304",
+          "attempts": 6068,
+          "failed": 0,
+          "errorRate": 0
+        },
+        {
+          "pod": "payments-api-1273a-a98b3",
+          "attempts": 6072,
+          "failed": 0,
+          "errorRate": 0
+        },
+        {
+          "pod": "payments-api-1273a-ac012",
+          "attempts": 6019,
+          "failed": 0,
+          "errorRate": 0
+        },
+        {
+          "pod": "payments-api-1273a-01745",
+          "attempts": 5963,
+          "failed": 0,
+          "errorRate": 0
+        }
+      ],
+      "canary": null,
+      "shed": null,
+      "subset": {
+        "kind": "pod",
+        "name": "payments-api-1273a-1d2d9",
+        "service": "payments-api",
+        "reason": "payments-api-1273a-1d2d9 is CrashLoopBackOff; 6 of its 6 attempts failed while the other replicas carry the load"
+      }
+    },
+    "severity": {
+      "current": "SEV-2",
+      "reason": "Degradation confined to one pod, payments-api-1273a-1d2d9 (payments-api): payments-api-1273a-1d2d9 is CrashLoopBackOff; 6 of its 6 attempts failed while the other replicas carry the load. Burn 0.2× is below the 14.4× page threshold, so nobody is paged.",
+      "assessed": {
+        "severity": "SEV-2",
+        "reason": "Degradation confined to one pod, payments-api-1273a-1d2d9 (payments-api): payments-api-1273a-1d2d9 is CrashLoopBackOff; 6 of its 6 attempts failed while the other replicas carry the load. Burn 0.2× is below the 14.4× page threshold, so nobody is paged.",
+        "threshold": 14.4,
+        "basis": [
+          "user-visible error rate 0.020% (6 of 30,000)",
+          "internal attempt error rate 0.02%",
+          "burn 0.2× (60m) / 0.2× (5m)"
+        ],
+        "unattributed": false
+      }
+    },
+    "plan": {
+      "id": "PLAN-633-1",
+      "notes": [
+        "Not proposed: restarting or scaling payments-api; it shows the symptom but is not the cause.",
+        "1. Quarantine: Quarantine pod payments-api-1273a-1d2d9",
+        "2. Escalate to a human: Escalate to a human with the evidence bundle"
+      ],
+      "digest": "ecd36941b531561f",
+      "actions": [
+        {
+          "id": "ACT-1-1",
+          "args": {
+            "pod": "payments-api-1273a-1d2d9",
+            "action": "remove_from_endpoints"
+          },
+          "level": "quarantine",
+          "title": "Quarantine pod payments-api-1273a-1d2d9",
+          "target": {
+            "kind": "Pod",
+            "name": "payments-api-1273a-1d2d9"
+          },
+          "channel": "mesh_runtime",
+          "rationale": "One replica crashes; the service as a whole is healthy.",
+          "reversible": true,
+          "allowlisted": true,
+          "blastRadius": {
+            "scope": "single_pod",
+            "objects": [
+              "Pod/payments-api-1273a-1d2d9"
+            ],
+            "services": [
+              "payments-api"
+            ],
+            "description": "one replica"
+          },
+          "description": "Remove the crashing replica from load balancing; the other replicas carry the traffic",
+          "idempotency": "idempotent",
+          "ladderIndex": 5,
+          "reversibility": "re-add the pod to the endpoints"
+        },
+        {
+          "id": "ACT-1-2",
+          "args": {
+            "to": "sre-on-call"
+          },
+          "level": "escalate",
+          "title": "Escalate to a human with the evidence bundle",
+          "channel": "none",
+          "rationale": "Always available as the last step.",
+          "reversible": true,
+          "allowlisted": true,
+          "blastRadius": {
+            "scope": "none",
+            "objects": [],
+            "services": [],
+            "description": "no system change"
+          },
+          "description": "Hand ownership to the on-call engineer with the attribution, evidence and plan history",
+          "idempotency": "idempotent",
+          "ladderIndex": 6,
+          "reversibility": "a human may hand back at any time"
+        }
+      ],
+      "incidentId": "INC-633",
+      "recommendedActionId": "ACT-1-1",
+      "gates": [
+        {
+          "actionId": "ACT-1-1",
+          "argsDigest": "31cb4c3b6ec2814b",
+          "approverRole": "sre-on-call",
+          "approval": null,
+          "decision": {
+            "outcome": "requires_approval",
+            "approverRole": "sre-on-call",
+            "escalate": false,
+            "heldBy": [
+              "autonomy",
+              "approval"
+            ],
+            "trace": [
+              {
+                "outcome": "pass",
+                "reason": "No configuration change is being undone",
+                "guardId": "human_recency",
+                "guardName": "Recent human change",
+                "order": 1
+              },
+              {
+                "outcome": "pass",
+                "reason": "No configuration change is being undone",
+                "guardId": "emergency",
+                "guardName": "Declared emergency",
+                "order": 2
+              },
+              {
+                "outcome": "pass",
+                "reason": "argocd-services does not manage Pod/payments-api-1273a-1d2d9",
+                "guardId": "self_heal",
+                "guardName": "Self-healing controller ownership",
+                "order": 3
+              },
+              {
+                "outcome": "pass",
+                "reason": "No closed sync window applies",
+                "guardId": "sync_window",
+                "guardName": "Sync window",
+                "order": 4
+              },
+              {
+                "outcome": "pass",
+                "reason": "No live change to a GitOps-managed object",
+                "guardId": "silent_regression",
+                "guardName": "GitOps silent-regression prediction",
+                "order": 5
+              },
+              {
+                "outcome": "pass",
+                "reason": "Idempotent and reversible: re-add the pod to the endpoints",
+                "guardId": "idempotency",
+                "guardName": "Idempotency and reversibility",
+                "order": 6
+              },
+              {
+                "outcome": "pass",
+                "reason": "Limited to one replica",
+                "facts": {
+                  "objects": 1
+                },
+                "guardId": "blast_radius",
+                "guardName": "Blast radius",
+                "order": 7
+              },
+              {
+                "outcome": "hold",
+                "reason": "Autonomy L2: a named human must approve this exact action and its arguments",
+                "guardId": "autonomy",
+                "guardName": "Autonomy level",
+                "order": 8
+              },
+              {
+                "outcome": "hold",
+                "reason": "Needs approval from a sre-on-call: Autonomy level",
+                "approverRole": "sre-on-call",
+                "guardId": "approval",
+                "guardName": "Human approval",
+                "order": 9
+              }
+            ],
+            "summary": "Held for approval by a sre-on-call. Autonomy L2: a named human must approve this exact action and its arguments"
+          },
+          "exemptFromGate": false
+        },
+        {
+          "actionId": "ACT-1-2",
+          "argsDigest": "b5a1e46304f75ca9",
+          "approverRole": "sre-on-call",
+          "approval": null,
+          "decision": {
+            "outcome": "execute",
+            "mode": "autonomous",
+            "escalate": false,
+            "heldBy": [],
+            "trace": [
+              {
+                "outcome": "pass",
+                "reason": "escalation changes no system; always allowed, even with the kill switch",
+                "facts": {
+                  "escalationExempt": true
+                },
+                "guardId": "human_recency",
+                "guardName": "Recent human change",
+                "order": 1
+              },
+              {
+                "outcome": "pass",
+                "reason": "escalation changes no system; always allowed, even with the kill switch",
+                "facts": {
+                  "escalationExempt": true
+                },
+                "guardId": "emergency",
+                "guardName": "Declared emergency",
+                "order": 2
+              },
+              {
+                "outcome": "pass",
+                "reason": "escalation changes no system; always allowed, even with the kill switch",
+                "facts": {
+                  "escalationExempt": true
+                },
+                "guardId": "self_heal",
+                "guardName": "Self-healing controller ownership",
+                "order": 3
+              },
+              {
+                "outcome": "pass",
+                "reason": "escalation changes no system; always allowed, even with the kill switch",
+                "facts": {
+                  "escalationExempt": true
+                },
+                "guardId": "sync_window",
+                "guardName": "Sync window",
+                "order": 4
+              },
+              {
+                "outcome": "pass",
+                "reason": "No live change to a GitOps-managed object",
+                "guardId": "silent_regression",
+                "guardName": "GitOps silent-regression prediction",
+                "order": 5
+              },
+              {
+                "outcome": "pass",
+                "reason": "escalation changes no system; always allowed, even with the kill switch",
+                "facts": {
+                  "escalationExempt": true
+                },
+                "guardId": "idempotency",
+                "guardName": "Idempotency and reversibility",
+                "order": 6
+              },
+              {
+                "outcome": "pass",
+                "reason": "escalation changes no system; always allowed, even with the kill switch",
+                "facts": {
+                  "escalationExempt": true
+                },
+                "guardId": "blast_radius",
+                "guardName": "Blast radius",
+                "order": 7
+              },
+              {
+                "outcome": "pass",
+                "reason": "escalation changes no system; always allowed, even with the kill switch",
+                "facts": {
+                  "escalationExempt": true
+                },
+                "guardId": "autonomy",
+                "guardName": "Autonomy level",
+                "order": 8
+              },
+              {
+                "outcome": "pass",
+                "reason": "escalation changes no system; always allowed, even with the kill switch",
+                "facts": {
+                  "escalationExempt": true
+                },
+                "guardId": "approval",
+                "guardName": "Human approval",
+                "order": 9
+              }
+            ],
+            "summary": "Escalation changes no system: always allowed, at any autonomy level and with the kill switch on"
+          },
+          "exemptFromGate": true
+        }
+      ],
+      "autonomy": "L2",
+      "effectiveAutonomy": "L2"
+    },
+    "planHistory": [
+      {
+        "id": "PLAN-633-1",
+        "digest": "ecd36941b531561f",
+        "actions": 2
+      }
+    ],
+    "pendingApproval": null,
+    "decisions": {
+      "approvals": [],
+      "corrections": [],
+      "reviewRequests": []
+    },
+    "verification": null,
+    "postRemediation": null,
+    "correlation": null,
+    "processing": {
+      "failedVerifications": 0,
+      "attribution": {
+        "cause": {
+          "field": "status.containerStatuses[payments-api].state",
+          "objectKind": "Pod",
+          "objectName": "payments-api-1273a-1d2d9",
+          "changeEvent": "kubelet restarted the container; pod not Ready",
+          "currentValue": "CrashLoopBackOff (last termination: OOMKilled)",
+          "previousValue": "Running (Ready)"
+        },
+        "evidence": [
+          "MET-E335",
+          "MET-E336",
+          "MET-E337",
+          "MET-E338",
+          "MET-E339",
+          "LOG-E476",
+          "SPN-E012"
+        ],
+        "ruledOut": [
+          "Requests timing out: no 504 / UT among 6 failing attempts",
+          "Mesh rate limiting: no 429 / RL responses in the window",
+          "A failing canary: no failing requests on a canary route"
+        ],
+        "by": {
+          "id": "attribution-engine",
+          "kind": "system",
+          "role": "platform"
+        },
+        "atMs": 1796241900000
+      },
+      "planId": "PLAN-633-1"
+    },
+    "closures": [],
+    "reopenings": [],
+    "escalations": [],
+    "remediation": {
+      "executions": [],
+      "cluster": [],
+      "clusterChanges": [],
+      "pullRequests": []
+    },
+    "liveRemediations": [],
+    "settings": {
+      "autonomy": "L2",
+      "killSwitch": false,
+      "effectiveAutonomy": "L2",
+      "gitCiDelayMs": 0,
+      "updatedBy": "manager-demo",
+      "updatedAtMs": 1796432742154
+    },
+    "notifications": [
+      {
+        "id": "3469",
+        "outbox_id": "3470",
+        "channel": "incident",
+        "subject": "INC-633: cause attributed",
+        "body": "Pod/payments-api-1273a-1d2d9 status.containerStatuses[payments-api].state: Running (Ready) → CrashLoopBackOff (last termination: OOMKilled) (kubelet restarted the container; pod not Ready)",
+        "entity_id": "INC-633",
+        "created_at": "2026-12-05T01:06:14.144Z"
+      },
+      {
+        "id": "3468",
+        "outbox_id": "3469",
+        "channel": "incident",
+        "subject": "INC-633: severity changed",
+        "body": "Degradation confined to one pod, payments-api-1273a-1d2d9 (payments-api): payments-api-1273a-1d2d9 is CrashLoopBackOff; 6 of its 6 attempts failed while the other replicas carry the load. Burn 0.2× is below the 14.4× page threshold, so nobody is paged.",
+        "entity_id": "INC-633",
+        "created_at": "2026-12-05T01:06:14.144Z"
+      },
+      {
+        "id": "3467",
+        "outbox_id": "3468",
+        "channel": "oncall",
+        "subject": "INC-633: incident detected",
+        "body": "payments-api: 0.02% user-visible errors (6 of 30,000), SLO decision none; subset: pod payments-api-1273a-1d2d9",
+        "entity_id": "INC-633",
+        "created_at": "2026-12-05T01:06:14.144Z"
+      }
+    ],
+    "history": [
+      {
+        "version": 1,
+        "id": "EVT-5f238516-e7e3-47e6-a649-ac04529122f8",
+        "type": "incident_detected",
+        "actor": {
+          "id": "platform",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:06:13.814Z",
+        "lifecycle": true,
+        "payload": {
+          "summary": "payments-api: 0.02% user-visible errors (6 of 30,000), SLO decision none; subset: pod payments-api-1273a-1d2d9",
+          "severity": "SEV-2",
+          "severityReason": "Degradation confined to one pod, payments-api-1273a-1d2d9 (payments-api): payments-api-1273a-1d2d9 is CrashLoopBackOff; 6 of its 6 attempts failed while the other replicas carry the load. Burn 0.2× is below the 14.4× page threshold, so nobody is paged."
+        }
+      },
+      {
+        "version": 2,
+        "id": "EVT-d61bc9a8-946e-485b-92cc-da3a5165d0d5",
+        "type": "severity_changed",
+        "actor": {
+          "id": "platform",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:06:13.814Z",
+        "lifecycle": true,
+        "payload": {
+          "to": "SEV-2",
+          "reason": "Degradation confined to one pod, payments-api-1273a-1d2d9 (payments-api): payments-api-1273a-1d2d9 is CrashLoopBackOff; 6 of its 6 attempts failed while the other replicas carry the load. Burn 0.2× is below the 14.4× page threshold, so nobody is paged."
+        }
+      },
+      {
+        "version": 3,
+        "id": "EVT-67fc9095-1289-4fe5-92a4-d294126a6bb2",
+        "type": "indicator_computed",
+        "actor": {
+          "id": "platform",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:06:13.814Z",
+        "lifecycle": true,
+        "payload": {
+          "runId": "RUN-E-20261205010610-ee7e",
+          "latency": null,
+          "decision": "none",
+          "objective": 0.999,
+          "firingTier": null,
+          "scenarioId": "E",
+          "rawErrorRate": 0.0002,
+          "configVersion": 7,
+          "removedByRule": {
+            "canary": 0,
+            "rate_limited": 0,
+            "off_edge_path": 0,
+            "retry_attempt": 0
+          },
+          "metricPathAgrees": true,
+          "singleWindowBurn": 0.19999999999999984,
+          "historyAssumption": "sustained",
+          "userVisibleErrorRate": 0.0002,
+          "budgetConsumedFraction": 0.000023148148148148127
+        }
+      },
+      {
+        "version": 4,
+        "id": "EVT-94c0a74d-babd-4a77-9cb3-5bb727f08e38",
+        "type": "status_changed",
+        "actor": {
+          "id": "attribution-engine",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:06:13.814Z",
+        "lifecycle": true,
+        "payload": {
+          "to": "ATTRIBUTING",
+          "from": "DETECTED",
+          "command": "start_attribution"
+        }
+      },
+      {
+        "version": 5,
+        "id": "EVT-bd50494e-2371-49cd-b077-ba9666d4d562",
+        "type": "cause_attributed",
+        "actor": {
+          "id": "attribution-engine",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:06:13.814Z",
+        "lifecycle": true,
+        "payload": {
+          "kind": "attributed",
+          "cause": {
+            "field": "status.containerStatuses[payments-api].state",
+            "objectKind": "Pod",
+            "objectName": "payments-api-1273a-1d2d9",
+            "changeEvent": "kubelet restarted the container; pod not Ready",
+            "currentValue": "CrashLoopBackOff (last termination: OOMKilled)",
+            "previousValue": "Running (Ready)"
+          },
+          "intent": {
+            "hints": [],
+            "reading": "not_applicable",
+            "recentHuman": false,
+            "declaredEmergency": false
+          },
+          "summary": "6 failing attempts are upstream connection failure (response flag UF). Cause: Pod/payments-api-1273a-1d2d9 status.containerStatuses[payments-api].state Running (Ready) → CrashLoopBackOff (last termination: OOMKilled) (kubelet restarted the container; pod not Ready). payments-api is the symptom, not the cause.",
+          "evidence": [
+            "MET-E335",
+            "MET-E336",
+            "MET-E337",
+            "MET-E338",
+            "MET-E339",
+            "LOG-E476",
+            "SPN-E012"
+          ],
+          "ruledOut": [
+            "Requests timing out: no 504 / UT among 6 failing attempts",
+            "Mesh rate limiting: no 429 / RL responses in the window",
+            "A failing canary: no failing requests on a canary route"
+          ],
+          "unknowns": [
+            "Why the container was OOMKilled: needs the owning team (TEAM-PAYMENTS).",
+            "Only 1 trace span(s) available; traces are sampled."
+          ],
+          "mechanism": {
+            "pod": "payments-api-1273a-1d2d9",
+            "mode": "connect_failure",
+            "flags": [
+              "UF"
+            ],
+            "label": "Upstream connection failure",
+            "caller": "payments-api",
+            "signal": "response flag UF",
+            "segment": "pod",
+            "attempts": 6,
+            "services": [
+              "payments-api"
+            ],
+            "upstream": null,
+            "sampleIds": [
+              "REQ-00033",
+              "REQ-00075",
+              "REQ-00114",
+              "REQ-00171",
+              "REQ-00251"
+            ],
+            "statusCodes": [
+              503
+            ],
+            "userVisible": 6,
+            "restartHelps": false,
+            "canaryAttempts": 0,
+            "configuredLimit": false
+          },
+          "correlation": null,
+          "changeSearch": {
+            "searched": [
+              {
+                "name": "infra/services",
+                "note": "searched infra/services (git): 0 change(s)",
+                "source": "git",
+                "rejected": [],
+                "returned": 0,
+                "reachable": true,
+                "revisionIds": []
+              },
+              {
+                "name": "argocd-services",
+                "note": "searched argocd-services (gitops): 0 change(s)",
+                "source": "gitops",
+                "rejected": [],
+                "returned": 0,
+                "reachable": true,
+                "revisionIds": []
+              },
+              {
+                "name": "kubernetes-audit",
+                "note": "searched kubernetes-audit (k8s_audit): 0 change(s)",
+                "source": "k8s_audit",
+                "rejected": [],
+                "returned": 0,
+                "reachable": true,
+                "revisionIds": []
+              },
+              {
+                "name": "feature-flags",
+                "note": "searched feature-flags (feature_flag): 0 change(s)",
+                "source": "feature_flag",
+                "rejected": [],
+                "returned": 0,
+                "reachable": true,
+                "revisionIds": []
+              }
+            ],
+            "duplicates": []
+          },
+          "relatedChanges": [],
+          "postRemediation": null,
+          "sourcesSearched": [
+            {
+              "name": "git (change-event port)",
+              "note": "searched git (change-event port) (git): no change in the window",
+              "source": "git",
+              "relevant": 0,
+              "returned": 0,
+              "reachable": null,
+              "revisionIds": []
+            },
+            {
+              "name": "gitops (change-event port)",
+              "note": "searched gitops (change-event port) (gitops): no change in the window",
+              "source": "gitops",
+              "relevant": 0,
+              "returned": 0,
+              "reachable": null,
+              "revisionIds": []
+            },
+            {
+              "name": "k8s audit (change-event port)",
+              "note": "searched k8s audit (change-event port) (k8s_audit): no change in the window",
+              "source": "k8s_audit",
+              "relevant": 0,
+              "returned": 0,
+              "reachable": null,
+              "revisionIds": []
+            },
+            {
+              "name": "feature flag (change-event port)",
+              "note": "searched feature flag (change-event port) (feature_flag): no change in the window",
+              "source": "feature_flag",
+              "relevant": 0,
+              "returned": 0,
+              "reachable": null,
+              "revisionIds": []
+            }
+          ],
+          "correctionsApplied": []
+        }
+      },
+      {
+        "version": 6,
+        "id": "EVT-5ae1e9ea-faec-48b0-b2c4-b30a877977b9",
+        "type": "status_changed",
+        "actor": {
+          "id": "attribution-engine",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:06:13.814Z",
+        "lifecycle": true,
+        "payload": {
+          "to": "ATTRIBUTED",
+          "from": "ATTRIBUTING",
+          "command": "attribute"
+        }
+      },
+      {
+        "version": 7,
+        "id": "EVT-fac4d542-c510-41ae-9370-71e31185b56f",
+        "type": "plan_proposed",
+        "actor": {
+          "id": "planner",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:06:13.814Z",
+        "lifecycle": true,
+        "payload": {
+          "digest": "ecd36941b531561f",
+          "planId": "PLAN-633-1",
+          "replan": false,
+          "actions": [
+            {
+              "id": "ACT-1-1",
+              "level": "quarantine",
+              "title": "Quarantine pod payments-api-1273a-1d2d9",
+              "channel": "mesh_runtime"
+            },
+            {
+              "id": "ACT-1-2",
+              "level": "escalate",
+              "title": "Escalate to a human with the evidence bundle",
+              "channel": "none"
+            }
+          ],
+          "command": "plan",
+          "summary": "1. Quarantine: Quarantine pod payments-api-1273a-1d2d9 · 2. Escalate to a human: Escalate to a human with the evidence bundle",
+          "replaces": null
+        }
+      },
+      {
+        "version": 8,
+        "id": "EVT-df6e7c32-1ae3-4383-a176-460095d0a498",
+        "type": "status_changed",
+        "actor": {
+          "id": "planner",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:06:13.814Z",
+        "lifecycle": true,
+        "payload": {
+          "to": "PLANNING",
+          "from": "ATTRIBUTED",
+          "command": "plan"
+        }
+      }
+    ]
+  },
+  "plans": {
+    "incidentId": "INC-633",
+    "currentPlanId": "PLAN-633-1",
+    "autonomy": "L2",
+    "effectiveAutonomy": "L2",
+    "plans": [
+      {
+        "id": "PLAN-633-1",
+        "notes": [
+          "Not proposed: restarting or scaling payments-api; it shows the symptom but is not the cause.",
+          "1. Quarantine: Quarantine pod payments-api-1273a-1d2d9",
+          "2. Escalate to a human: Escalate to a human with the evidence bundle"
+        ],
+        "digest": "ecd36941b531561f",
+        "actions": [
+          {
+            "id": "ACT-1-1",
+            "args": {
+              "pod": "payments-api-1273a-1d2d9",
+              "action": "remove_from_endpoints"
+            },
+            "level": "quarantine",
+            "title": "Quarantine pod payments-api-1273a-1d2d9",
+            "target": {
+              "kind": "Pod",
+              "name": "payments-api-1273a-1d2d9"
+            },
+            "channel": "mesh_runtime",
+            "rationale": "One replica crashes; the service as a whole is healthy.",
+            "reversible": true,
+            "allowlisted": true,
+            "blastRadius": {
+              "scope": "single_pod",
+              "objects": [
+                "Pod/payments-api-1273a-1d2d9"
+              ],
+              "services": [
+                "payments-api"
+              ],
+              "description": "one replica"
+            },
+            "description": "Remove the crashing replica from load balancing; the other replicas carry the traffic",
+            "idempotency": "idempotent",
+            "ladderIndex": 5,
+            "reversibility": "re-add the pod to the endpoints"
+          },
+          {
+            "id": "ACT-1-2",
+            "args": {
+              "to": "sre-on-call"
+            },
+            "level": "escalate",
+            "title": "Escalate to a human with the evidence bundle",
+            "channel": "none",
+            "rationale": "Always available as the last step.",
+            "reversible": true,
+            "allowlisted": true,
+            "blastRadius": {
+              "scope": "none",
+              "objects": [],
+              "services": [],
+              "description": "no system change"
+            },
+            "description": "Hand ownership to the on-call engineer with the attribution, evidence and plan history",
+            "idempotency": "idempotent",
+            "ladderIndex": 6,
+            "reversibility": "a human may hand back at any time"
+          }
+        ],
+        "incidentId": "INC-633",
+        "current": true,
+        "gates": [
+          {
+            "actionId": "ACT-1-1",
+            "argsDigest": "31cb4c3b6ec2814b",
+            "approverRole": "sre-on-call",
+            "approval": null,
+            "decision": {
+              "outcome": "requires_approval",
+              "approverRole": "sre-on-call",
+              "escalate": false,
+              "heldBy": [
+                "autonomy",
+                "approval"
+              ],
+              "trace": [
+                {
+                  "outcome": "pass",
+                  "reason": "No configuration change is being undone",
+                  "guardId": "human_recency",
+                  "guardName": "Recent human change",
+                  "order": 1
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "No configuration change is being undone",
+                  "guardId": "emergency",
+                  "guardName": "Declared emergency",
+                  "order": 2
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "argocd-services does not manage Pod/payments-api-1273a-1d2d9",
+                  "guardId": "self_heal",
+                  "guardName": "Self-healing controller ownership",
+                  "order": 3
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "No closed sync window applies",
+                  "guardId": "sync_window",
+                  "guardName": "Sync window",
+                  "order": 4
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "No live change to a GitOps-managed object",
+                  "guardId": "silent_regression",
+                  "guardName": "GitOps silent-regression prediction",
+                  "order": 5
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "Idempotent and reversible: re-add the pod to the endpoints",
+                  "guardId": "idempotency",
+                  "guardName": "Idempotency and reversibility",
+                  "order": 6
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "Limited to one replica",
+                  "facts": {
+                    "objects": 1
+                  },
+                  "guardId": "blast_radius",
+                  "guardName": "Blast radius",
+                  "order": 7
+                },
+                {
+                  "outcome": "hold",
+                  "reason": "Autonomy L2: a named human must approve this exact action and its arguments",
+                  "guardId": "autonomy",
+                  "guardName": "Autonomy level",
+                  "order": 8
+                },
+                {
+                  "outcome": "hold",
+                  "reason": "Needs approval from a sre-on-call: Autonomy level",
+                  "approverRole": "sre-on-call",
+                  "guardId": "approval",
+                  "guardName": "Human approval",
+                  "order": 9
+                }
+              ],
+              "summary": "Held for approval by a sre-on-call. Autonomy L2: a named human must approve this exact action and its arguments"
+            },
+            "exemptFromGate": false
+          },
+          {
+            "actionId": "ACT-1-2",
+            "argsDigest": "b5a1e46304f75ca9",
+            "approverRole": "sre-on-call",
+            "approval": null,
+            "decision": {
+              "outcome": "execute",
+              "mode": "autonomous",
+              "escalate": false,
+              "heldBy": [],
+              "trace": [
+                {
+                  "outcome": "pass",
+                  "reason": "escalation changes no system; always allowed, even with the kill switch",
+                  "facts": {
+                    "escalationExempt": true
+                  },
+                  "guardId": "human_recency",
+                  "guardName": "Recent human change",
+                  "order": 1
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "escalation changes no system; always allowed, even with the kill switch",
+                  "facts": {
+                    "escalationExempt": true
+                  },
+                  "guardId": "emergency",
+                  "guardName": "Declared emergency",
+                  "order": 2
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "escalation changes no system; always allowed, even with the kill switch",
+                  "facts": {
+                    "escalationExempt": true
+                  },
+                  "guardId": "self_heal",
+                  "guardName": "Self-healing controller ownership",
+                  "order": 3
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "escalation changes no system; always allowed, even with the kill switch",
+                  "facts": {
+                    "escalationExempt": true
+                  },
+                  "guardId": "sync_window",
+                  "guardName": "Sync window",
+                  "order": 4
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "No live change to a GitOps-managed object",
+                  "guardId": "silent_regression",
+                  "guardName": "GitOps silent-regression prediction",
+                  "order": 5
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "escalation changes no system; always allowed, even with the kill switch",
+                  "facts": {
+                    "escalationExempt": true
+                  },
+                  "guardId": "idempotency",
+                  "guardName": "Idempotency and reversibility",
+                  "order": 6
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "escalation changes no system; always allowed, even with the kill switch",
+                  "facts": {
+                    "escalationExempt": true
+                  },
+                  "guardId": "blast_radius",
+                  "guardName": "Blast radius",
+                  "order": 7
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "escalation changes no system; always allowed, even with the kill switch",
+                  "facts": {
+                    "escalationExempt": true
+                  },
+                  "guardId": "autonomy",
+                  "guardName": "Autonomy level",
+                  "order": 8
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "escalation changes no system; always allowed, even with the kill switch",
+                  "facts": {
+                    "escalationExempt": true
+                  },
+                  "guardId": "approval",
+                  "guardName": "Human approval",
+                  "order": 9
+                }
+              ],
+              "summary": "Escalation changes no system: always allowed, at any autonomy level and with the kill switch on"
+            },
+            "exemptFromGate": true
+          }
+        ]
+      }
+    ]
+  }
+}

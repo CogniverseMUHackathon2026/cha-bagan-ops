@@ -1,0 +1,69 @@
+# WP3 demo-mesh GitOps controller: test evidence
+# date: 2026-12-05T00:10:50Z  node v24.0.2  git version 2.50.1.windows.1
+# command: npx vitest run tests/demo-mesh/ --reporter=verbose
+
+
+ RUN  v5.1.2 D:/CODING/MU-hackathon
+
+ ✓ tests/demo-mesh/gitops-controller.test.ts > GitOpsController: sync > first sync: the live dir equals Git, the report carries the full 40-hex revision 16549ms
+ ✓ tests/demo-mesh/gitops-controller.test.ts > GitOpsController: sync > a pushed commit is applied; one gitops revision per commit and field, full SHA, author kept 29613ms
+ ✓ tests/demo-mesh/gitops-controller.test.ts > GitOpsController: sync > a merged PR: the change is the bot's commit, merged_by the merger, commit/merge/sync times apart 26474ms
+ ✓ tests/demo-mesh/gitops-controller.test.ts > GitOpsController: sync > context.gitops and change_sources reflect the real controller 8003ms
+ ✓ tests/demo-mesh/gitops-controller.test.ts > GitOpsController: drift and self-heal > self-heal on: an out-of-band live edit is re-applied after the backoff and reported as a self-heal revert 18722ms
+ ✓ tests/demo-mesh/gitops-controller.test.ts > GitOpsController: drift and self-heal > self-heal reverting the platform's own live write names the platform service account (alert 3) 9883ms
+ ✓ tests/demo-mesh/gitops-controller.test.ts > GitOpsController: drift and self-heal > self-heal off: the drift stays and is reported in the status 13145ms
+ ✓ tests/demo-mesh/gitops-controller.test.ts > GitOpsController: drift and self-heal > formatting-only differences are not drift 6399ms
+ ✓ tests/demo-mesh/gitops-controller.test.ts > GitOpsController: sync window, pause, flux > a closed sync window defers both sync and self-heal; it opens on time and syncs 12289ms
+ ✓ tests/demo-mesh/gitops-controller.test.ts > GitOpsController: sync window, pause, flux > paused: nothing is fetched or applied; the heartbeat says degraded; resume syncs 15863ms
+ ✓ tests/demo-mesh/gitops-controller.test.ts > GitOpsController: sync window, pause, flux > flux: a new commit waits for the interval (10 min); a live patch is silently re-applied at the next interval 15557ms
+ ✓ tests/demo-mesh/gitops-controller.test.ts > GitOpsController: reporting > a platform without the route (404) is retried with backoff; reports arrive later, in order, with unique ids 27403ms
+ ✓ tests/demo-mesh/gitops-controller.test.ts > GitOpsController: reporting > platformReporter posts the wire JSON with the bearer token and throws with the HTTP status 496ms
+ ✓ tests/demo-mesh/gitops-controller.test.ts > GitOpsController: reporting > never prints URL credentials 5ms
+ ✓ tests/demo-mesh/gitops-controller.test.ts > remediator in GitOps mode > ownerOf: managed live files only 6438ms
+ ✓ tests/demo-mesh/gitops-controller.test.ts > remediator in GitOps mode > refuses a live write to a GitOps-owned object (self-heal: always; otherwise unless allowLivePatch); Deployments unaffected 4620ms
+ ✓ tests/demo-mesh/gitops-controller.test.ts > remediator in GitOps mode > the remediator loop reports the refusal and leaves the live file alone 6052ms
+ ✓ tests/demo-mesh/gitops-controller.test.ts > default (working-tree) mode is unchanged > collector without a controller publishes the same context.gitops and change_sources as before 1ms
+ ✓ tests/demo-mesh/gitops-controller.test.ts > default (working-tree) mode is unchanged > the change watcher records an edit as k8s_audit and a commit as git on demo-mesh/mesh, ids CFG-L… 5004ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > maps each known kind to its own folder 54ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "../../../etc/passwd" 2ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "..\\..\\Windows\\win.ini" 1ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "..%2f..%2fx" 1ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "/etc/passwd" 1ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "C:\\Windows\\win.ini" 1ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "\\\\server\\share\\x" 1ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "ledger-service/../../x" 1ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "ledger-service\u0000" 2ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "Ledger-Service" 3ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "-leading-dash" 2ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "" 1ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 1ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "name.with.dots" 1ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects an unknown or missing kind (no fallback folder) 1ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects a non-string name 1ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects a field that would reach an object's prototype 4ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > isInsideDir: inside, the dir itself, a sibling with the same prefix and a parent 1ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator loop: a hostile order is reported failed and nothing is written > refuses ../ in objectName, an unknown kind and a revision id pointing outside; files untouched 679ms
+
+ Test Files  2 passed (2)
+      Tests  38 passed (38)
+   Start at  06:11:15
+   Duration  235.53s (tests 97%, transform 2%, import 1%)
+
+# exit: 0
+
+# start.mjs flag handling (no pods started)
+$ node demo-mesh/start.mjs --self-heal
+demo-mesh: --self-heal needs --gitops
+$ node demo-mesh/start.mjs --gitops ./no-such-repo.git --no-publish
+demo-mesh: no Git repository at D:\CODING\MU-hackathon\no-such-repo.git: create the local one with `pnpm mesh:gitops-init` (or pass --gitops <path|url>)
+$ node demo-mesh/start.mjs --gitops --gitops-style kustomize
+demo-mesh: --gitops-style must be argocd or flux
+
+$ node demo-mesh/gitops-init.mjs   (idempotent re-run)
+gitops-init: demo-mesh/.gitops/mesh.git already exists (main at f38d9a3); nothing to seed
+gitops-init: demo-mesh/.gitops/work already exists; leaving it as it is
+
+next:
+  pnpm mesh --gitops --self-heal          # the mesh syncs demo-mesh/.gitops/mesh.git (main) to its live config
+  cd demo-mesh/.gitops/work
+  # edit destinationrules/ledger-service.json, then: git commit -am "lower ledger pool" && git push

@@ -1,0 +1,48 @@
+[alerts] 2026-12-04T23:50:59.986Z driving SLOPageBurn: scenario A live replay as ops_run=A-r13-mx9n04h8 at 2x
+[alerts] replay window on the wall clock: 2026-12-04T23:51:01.875Z .. 2026-12-04T23:53:31.875Z; 30000 requests, 4260 errors
+[alerts] alerts active before: DeadMansSwitch=firing
+[alerts] 2026-12-04T23:51:00.154Z  burn5m=absent burn1h=absent
+[alerts] 2026-12-04T23:51:30.402Z  burn5m=absent burn1h=absent
+[alerts] 2026-12-04T23:51:55.619Z  SLOPageBurn{ops_run=A-r13-mx9n04h8,service=payments-api}: inactive -> pending (activeAt 2026-12-04T23:51:38.75338818Z, value 1.4099999999999986e+02)
+[alerts] 2026-12-04T23:52:00.726Z  burn5m=139.2 burn1h=139.2
+[alerts] 2026-12-04T23:52:31.382Z  burn5m=142.7 burn1h=142.7
+[alerts] 2026-12-04T23:52:57.002Z  SLOPageBurn{ops_run=A-r13-mx9n04h8,service=payments-api}: pending -> firing (activeAt 2026-12-04T23:51:38.75338818Z, value 1.4266666666666654e+02)
+[alerts] 2026-12-04T23:53:02.043Z  burn5m=142.4 burn1h=142.4
+[alerts] 2026-12-04T23:53:32.058Z replay finished: 38/38 batches accepted by the collector
+[alerts] 2026-12-04T23:53:32.600Z  burn5m=143.2 burn1h=143.2
+[alerts] 2026-12-04T23:54:03.022Z  burn5m=142.2 burn1h=142.2
+[alerts] 2026-12-04T23:54:33.485Z  burn5m=142.2 burn1h=142.2
+[alerts] 2026-12-04T23:55:04.085Z  burn5m=142.2 burn1h=142.2
+[alerts] 2026-12-04T23:55:34.548Z  burn5m=142.2 burn1h=142.2
+[alerts] 2026-12-04T23:56:05.090Z  burn5m=142.2 burn1h=142.2
+[alerts] 2026-12-04T23:56:35.592Z  burn5m=142.7 burn1h=142.2
+[alerts] 2026-12-04T23:57:06.267Z  burn5m=143.3 burn1h=142.2
+[alerts] 2026-12-04T23:57:36.979Z  burn5m=141.7 burn1h=142.2
+[alerts] 2026-12-04T23:58:07.569Z  burn5m=140.9 burn1h=142.2
+[alerts] 2026-12-04T23:58:38.086Z  burn5m=134.5 burn1h=142.2
+[alerts] 2026-12-04T23:59:08.411Z  SLOPageBurn{ops_run=A-r13-mx9n04h8,service=payments-api}: firing -> inactive (cleared)
+[alerts] 2026-12-04T23:59:08.411Z  burn5m=absent burn1h=142.2
+
+== Timeline (polled /api/v1/alerts every 5 s) ==
+  2026-12-04T23:51:55.619Z  SLOPageBurn{ops_run=A-r13-mx9n04h8,service=payments-api}: inactive -> pending (activeAt 2026-12-04T23:51:38.75338818Z, value 1.4099999999999986e+02)
+  2026-12-04T23:52:57.002Z  SLOPageBurn{ops_run=A-r13-mx9n04h8,service=payments-api}: pending -> firing (activeAt 2026-12-04T23:51:38.75338818Z, value 1.4266666666666654e+02)
+  2026-12-04T23:59:08.411Z  SLOPageBurn{ops_run=A-r13-mx9n04h8,service=payments-api}: firing -> inactive (cleared)
+
+== ALERTS intervals stored by Prometheus, last 24 h ==
+  DeadMansSwitch[firing]: 2026-12-04T07:19:08Z .. 15:35:53Z | 2026-12-04T16:27:38Z .. 20:47:08Z | 2026-12-04T22:29:53Z .. 23:59:08Z
+  PlatformHeartbeatMissing[firing]: 2026-12-04T07:19:08Z .. 07:42:53Z | 2026-12-04T07:47:53Z .. 07:48:38Z | 2026-12-04T22:29:53Z .. 22:30:38Z
+  SelfHealReverted[firing]: 2026-12-04T07:45:53Z .. 07:50:38Z | 2026-12-04T08:46:53Z .. 09:00:23Z | 2026-12-04T09:14:23Z .. 09:38:53Z | 2026-12-04T09:39:23Z .. 09:48:53Z | 2026-12-04T10:06:38Z .. 10:32:53Z | 2026-12-04T15:10:08Z .. 15:19:38Z | 2026-12-04T16:27:38Z .. 16:37:23Z | 2026-12-04T23:34:38Z .. 23:47:23Z
+  SLOPageBurn[firing] ops_run=A-demo-verify service=payments-api: 2026-12-04T08:22:53Z .. 08:27:38Z
+  SLOPageBurn[firing] ops_run=A-live service=payments-api: 2026-12-04T07:39:23Z .. 07:44:08Z
+  SLOPageBurn[firing] ops_run=A-r13-mx9n04h8 service=payments-api: 2026-12-04T23:52:53Z .. 23:58:53Z
+  SLOPageBurn[pending] ops_run=A-demo-verify service=payments-api: 2026-12-04T08:21:53Z .. 08:22:38Z
+  SLOPageBurn[pending] ops_run=A-live service=payments-api: 2026-12-04T07:38:23Z .. 07:39:08Z
+  SLOPageBurn[pending] ops_run=A-r13-mx9n04h8 service=payments-api: 2026-12-04T23:51:53Z .. 23:52:38Z
+  TelemetryCollectorDown[firing]: 2026-12-04T07:35:38Z .. 07:36:53Z | 2026-12-04T09:28:08Z .. 09:28:38Z | 2026-12-04T15:14:23Z .. 15:15:23Z
+  TelemetryCollectorDown[pending]: 2026-12-04T07:35:23Z .. 07:35:23Z | 2026-12-04T09:27:53Z .. 09:27:53Z | 2026-12-04T15:14:08Z .. 15:14:08Z
+  WorkerStalledOrQueueAged[firing]: 2026-12-04T22:31:08Z .. 22:57:23Z | 2026-12-04T22:58:38Z .. 23:31:53Z | 2026-12-04T23:32:53Z .. 23:33:23Z
+  WorkerStalledOrQueueAged[pending]: 2026-12-04T22:30:38Z .. 22:30:53Z | 2026-12-04T22:58:08Z .. 22:58:23Z | 2026-12-04T23:32:23Z .. 23:32:38Z
+
+PASS  SLOPageBurn fired for ops_run=A-r13-mx9n04h8 at 2026-12-04T23:52:57.002Z (pending since 2026-12-04T23:51:55.619Z; replay started 2026-12-04T23:51:01.875Z)
+PASS  SLOPageBurn cleared for ops_run=A-r13-mx9n04h8 at 2026-12-04T23:59:08.411Z (371 s after firing; replay ended 2026-12-04T23:53:31.875Z)
+exit=0

@@ -1,0 +1,11 @@
+$ pnpm -r typecheck
+Scope: 4 of 5 workspace projects
+packages/core typecheck$ tsc -p .
+packages/core typecheck: Done
+packages/adapters typecheck$ tsc -p .
+packages/adapters typecheck: Done
+apps/web typecheck$ tsc --noEmit
+apps/worker typecheck$ tsc -p .
+apps/web typecheck: Done
+apps/worker typecheck: Done
+exit 0

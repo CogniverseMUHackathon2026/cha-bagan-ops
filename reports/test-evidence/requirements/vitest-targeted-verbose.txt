@@ -1,0 +1,633 @@
+2026-12-05T05:33:59+06:00
+
+ RUN  v5.1.2 D:/CODING/MU-hackathon
+
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > finds every shipped fixture 5ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario A: analysis (via the four change sources), plan and gates are identical 3229ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario B: analysis (via the four change sources), plan and gates are identical 3338ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario C: analysis (via the four change sources), plan and gates are identical 2142ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario D: analysis (via the four change sources), plan and gates are identical 1883ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario E: analysis (via the four change sources), plan and gates are identical 1788ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario F: analysis (via the four change sources), plan and gates are identical 2682ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario G: analysis (via the four change sources), plan and gates are identical 3922ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario H: analysis (via the four change sources), plan and gates are identical 3324ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario I: analysis (via the four change sources), plan and gates are identical 2447ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario J: analysis (via the four change sources), plan and gates are identical 2799ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario K: analysis (via the four change sources), plan and gates are identical 2421ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario L: analysis (via the four change sources), plan and gates are identical 1914ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario M: analysis (via the four change sources), plan and gates are identical 2758ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario N: analysis (via the four change sources), plan and gates are identical 2051ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario O: analysis (via the four change sources), plan and gates are identical 2772ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario P: analysis (via the four change sources), plan and gates are identical 3036ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario Q: analysis (via the four change sources), plan and gates are identical 2994ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario R: analysis (via the four change sources), plan and gates are identical 2999ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario AMB: analysis (via the four change sources), plan and gates are identical 2840ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario EJF: analysis (via the four change sources), plan and gates are identical 1990ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario EJP: analysis (via the four change sources), plan and gates are identical 2800ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario H2: analysis (via the four change sources), plan and gates are identical 2294ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario RC: analysis (via the four change sources), plan and gates are identical 3039ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario SR: analysis (via the four change sources), plan and gates are identical 3109ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario A: with the app's guard list the console gate is the incident API's gate (silent_regression included) 336ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario B: with the app's guard list the console gate is the incident API's gate (silent_regression included) 340ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario C: with the app's guard list the console gate is the incident API's gate (silent_regression included) 384ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario D: with the app's guard list the console gate is the incident API's gate (silent_regression included) 452ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario E: with the app's guard list the console gate is the incident API's gate (silent_regression included) 350ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario F: with the app's guard list the console gate is the incident API's gate (silent_regression included) 470ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario G: with the app's guard list the console gate is the incident API's gate (silent_regression included) 533ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario H: with the app's guard list the console gate is the incident API's gate (silent_regression included) 617ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario I: with the app's guard list the console gate is the incident API's gate (silent_regression included) 311ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario J: with the app's guard list the console gate is the incident API's gate (silent_regression included) 337ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario K: with the app's guard list the console gate is the incident API's gate (silent_regression included) 378ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario L: with the app's guard list the console gate is the incident API's gate (silent_regression included) 265ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario M: with the app's guard list the console gate is the incident API's gate (silent_regression included) 302ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario N: with the app's guard list the console gate is the incident API's gate (silent_regression included) 317ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario O: with the app's guard list the console gate is the incident API's gate (silent_regression included) 248ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario P: with the app's guard list the console gate is the incident API's gate (silent_regression included) 255ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario Q: with the app's guard list the console gate is the incident API's gate (silent_regression included) 267ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario R: with the app's guard list the console gate is the incident API's gate (silent_regression included) 456ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario AMB: with the app's guard list the console gate is the incident API's gate (silent_regression included) 319ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario EJF: with the app's guard list the console gate is the incident API's gate (silent_regression included) 403ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario EJP: with the app's guard list the console gate is the incident API's gate (silent_regression included) 330ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario H2: with the app's guard list the console gate is the incident API's gate (silent_regression included) 391ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario RC: with the app's guard list the console gate is the incident API's gate (silent_regression included) 282ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario SR: with the app's guard list the console gate is the incident API's gate (silent_regression included) 266ms
+ ✓ tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario K: the searched inventory is the declared one (all five sources), so facts.changeSources is what was searched 740ms
+ ✓ tests/core/pipeline.test.ts > incident pipeline (Pipes and Filters) equals today's view/analysis output > covers the eight baseline scenarios 7ms
+ ✓ tests/core/pipeline.test.ts > incident pipeline (Pipes and Filters) equals today's view/analysis output > scenario A: measure, attribute, blast radius, severity, plan and gates are identical 1800ms
+ ✓ tests/core/pipeline.test.ts > incident pipeline (Pipes and Filters) equals today's view/analysis output > scenario B: measure, attribute, blast radius, severity, plan and gates are identical 1515ms
+ ✓ tests/core/pipeline.test.ts > incident pipeline (Pipes and Filters) equals today's view/analysis output > scenario C: measure, attribute, blast radius, severity, plan and gates are identical 1092ms
+ ✓ tests/core/pipeline.test.ts > incident pipeline (Pipes and Filters) equals today's view/analysis output > scenario D: measure, attribute, blast radius, severity, plan and gates are identical 1788ms
+ ✓ tests/core/pipeline.test.ts > incident pipeline (Pipes and Filters) equals today's view/analysis output > scenario E: measure, attribute, blast radius, severity, plan and gates are identical 1084ms
+ ✓ tests/core/pipeline.test.ts > incident pipeline (Pipes and Filters) equals today's view/analysis output > scenario F: measure, attribute, blast radius, severity, plan and gates are identical 1363ms
+ ✓ tests/core/pipeline.test.ts > incident pipeline (Pipes and Filters) equals today's view/analysis output > scenario G: measure, attribute, blast radius, severity, plan and gates are identical 1207ms
+ ✓ tests/core/pipeline.test.ts > incident pipeline (Pipes and Filters) equals today's view/analysis output > scenario H: measure, attribute, blast radius, severity, plan and gates are identical 1513ms
+ ✓ tests/core/pipeline.test.ts > incident pipeline (Pipes and Filters) equals today's view/analysis output > scenario A with the kill switch on: the same gates as the view at that setting (every change refused) 950ms
+ ✓ tests/core/pipeline.test.ts > incident pipeline: stage records, timing and the onStage hook (R13 spans) > records one timed record per stage from the injected clock, in order, through onStageStart/onStage 541ms
+ ✓ tests/core/pipeline.test.ts > incident pipeline: stage records, timing and the onStage hook (R13 spans) > the plan stage ends the chain with a recorded reason when nothing failed; the gate is recorded as skipped 399ms
+ ✓ tests/core/pipeline.test.ts > incident pipeline: stage records, timing and the onStage hook (R13 spans) > a throwing observer never changes the outcome 375ms
+ ✓ tests/core/pipeline.test.ts > incident pipeline: stage records, timing and the onStage hook (R13 spans) > afterAttribute post-processes the attribution before blast radius and severity read it (the API adds live gaps) 636ms
+ ✓ tests/core/pipeline.test.ts > incident pipeline: stage records, timing and the onStage hook (R13 spans) > target-revision strategy: sameObjectTarget gates like the incident API (latest change to the action's object) 1136ms
+ ✓ tests/core/pipeline.test.ts > incident pipeline: stage records, timing and the onStage hook (R13 spans) > names its stages in order 1ms
+ ✓ tests/core/pipeline.test.ts > Pipeline (generic chain) > types each stage's input as the input plus earlier outputs, and accumulates state 1ms
+ ✓ tests/core/pipeline.test.ts > Pipeline (generic chain) > a stage that throws is recorded as error and surfaces as PipelineStageError with the records so far 1ms
+ ✓ tests/core/pipeline.test.ts > Pipeline (generic chain) > a stop keeps the stopping stage's output and skips the rest with the reason 1ms
+ ✓ tests/core/pipeline.test.ts > Pipeline (generic chain) > rejects duplicate stage names 2ms
+ ✓ tests/core/spec-columns.test.ts > flag votes from the evidence paths > reads an Envoy access-log line, a structured field, a labelled error counter and a span attribute 11ms
+ ✓ tests/core/spec-columns.test.ts > flag votes from the evidence paths > treats Envoy counters and reset wording as indirect votes; '-' and 2xx name nothing 2ms
+ ✓ tests/core/spec-columns.test.ts > inferFailureSignals > is a no-op when the rows carry the extra columns 2ms
+ ✓ tests/core/spec-columns.test.ts > inferFailureSignals > apportions flags by metric count and window, URX to final retry attempts, and leaves the rest unflagged 83ms
+ ✓ tests/core/spec-columns.test.ts > inferFailureSignals > scopes counted series to the canary or stable rollout 2ms
+ ✓ tests/core/spec-columns.test.ts > inferFailureSignals > with no counted series, applies the one mechanism that logs and spans agree on, naming both paths 5ms
+ ✓ tests/core/spec-columns.test.ts > inferFailureSignals > refuses to guess between two mechanisms when nothing counts them 1ms
+ ✓ tests/core/spec-columns.test.ts > inferFailureSignals > prefers direct flags over Envoy counters (a pod ejection counter does not override UF) 1ms
+ ✓ tests/core/spec-columns.test.ts > inferFailingPod > joins readiness metrics, a failing span and the kubelet log to the one not-ready replica 4ms
+ ✓ tests/core/spec-columns.test.ts > inferFailingPod > returns null when rows already carry a pod, when nothing ties the pod to the failures, or when two pods are not ready 1ms
+ ✓ tests/core/spec-columns.test.ts > retry chains without request_id (loader tolerance) > links attempt n to the open failed attempt n-1 on the same service and route 1ms
+ ✓ tests/core/spec-columns.test.ts > baseline fixtures cut down to the eight Appendix A columns > A: pool overflow attributed to the same commit, mode inferred from metrics+logs+spans 657ms
+ ✓ tests/core/spec-columns.test.ts > baseline fixtures cut down to the eight Appendix A columns > H: host ejection from the UH counter, access log and span 567ms
+ ✓ tests/core/spec-columns.test.ts > baseline fixtures cut down to the eight Appendix A columns > D: retry chains rebuilt, URX on the final attempts, mesh still exonerated 422ms
+ ✓ tests/core/spec-columns.test.ts > baseline fixtures cut down to the eight Appendix A columns > E with no context at all: the crashed pod is still named from readiness metrics, span and kubelet log 341ms
+ ✓ tests/core/spec-columns.test.ts > baseline fixtures cut down to the eight Appendix A columns > G with no author_kind: the [bot] author is still classified as a bot 498ms
+ ✓ tests/core/variants.test.ts > R10 variants (seed 42) > HTTP/2: names http2MaxRequests (max_requests breaker), not the more recent http1MaxPendingRequests change 117ms
+ ✓ tests/core/variants.test.ts > R10 variants (seed 42) > ambient: waypoint-reported UO attributed to the pool field; app release and caller scale-up ruled out 47ms
+ ✓ tests/core/variants.test.ts > R10 variants (seed 42) > full ejection: the maxEjectionPercent raise is the cause; the trigger-timing change is only possible 68ms
+ ✓ tests/core/variants.test.ts > R10 variants (seed 42) > partial ejection: not blamed on outlier detection; upstream hosts named; cap noted as mitigation 35ms
+ ✓ tests/core/variants.test.ts > R10 variants (seed 7) > HTTP/2: names http2MaxRequests (max_requests breaker), not the more recent http1MaxPendingRequests change 28ms
+ ✓ tests/core/variants.test.ts > R10 variants (seed 7) > ambient: waypoint-reported UO attributed to the pool field; app release and caller scale-up ruled out 45ms
+ ✓ tests/core/variants.test.ts > R10 variants (seed 7) > full ejection: the maxEjectionPercent raise is the cause; the trigger-timing change is only possible 63ms
+ ✓ tests/core/variants.test.ts > R10 variants (seed 7) > partial ejection: not blamed on outlier detection; upstream hosts named; cap noted as mitigation 41ms
+ ✓ tests/core/variants.test.ts > R10 variants never change the baseline answers > full ejection without a cap change still attributes the trigger field (scenario H shape) 1886ms
+ ✓ tests/core/variants.test.ts > R11 revert conflict > no later commit: the commit revert applies 3ms
+ ✓ tests/core/variants.test.ts > R11 revert conflict > later change in another block: revert still applies (no false conflict) 1ms
+ ✓ tests/core/variants.test.ts > R11 revert conflict > same block and same field: forward-fix of only the causing field, later change kept, decision raised 4ms
+ ✓ tests/core/variants.test.ts > R11 silent-regression prediction > Flux: a live fix regresses at the next reconciliation even with self_heal=false 3ms
+ ✓ tests/core/variants.test.ts > R11 silent-regression prediction > Flux without a known last reconcile: an upper bound of one interval 1ms
+ ✓ tests/core/variants.test.ts > R11 silent-regression prediction > a merged-but-unsynced commit carrying another value is predicted to reintroduce it 2ms
+ ✓ tests/core/variants.test.ts > R11 silent-regression prediction > sync window recognised: a Git fix is delayed until it opens 1ms
+ ✓ tests/core/variants.test.ts > R11 silent-regression prediction > Argo CD without self-heal: may regress on the next synced commit; through Git: none; unmanaged: none 1ms
+ ✓ tests/core/variants.test.ts > R11 silent-regression prediction > the guard is added after sync_window without changing the existing guards 1ms
+ ✓ tests/core/slo.test.ts > configuration (nothing hard-coded) > objective, window, exclusions and ladder come from config/platform.json 9ms
+ ✓ tests/core/slo.test.ts > configuration (nothing hard-coded) > errata #11: tiers 1-2 page, tiers 3-4 (3× over 1 d / 2 h, 1× over 3 d / 6 h) open a ticket 1ms
+ ✓ tests/core/slo.test.ts > configuration (nothing hard-coded) > validates an SLO patch field by field and rejects unknown exclusion rules 2ms
+ ✓ tests/core/slo.test.ts > configuration (nothing hard-coded) > an unknown rule in configuration fails loudly instead of being ignored 12ms
+ ✓ tests/core/slo.test.ts > scenario A: connection pool collapsed (R1) > raw and user-visible both 4,260 / 30,000 = 14.2% (no exclusion applies) 3ms
+ ✓ tests/core/slo.test.ts > scenario A: connection pool collapsed (R1) > burn 142× clears tier 1 on both windows and pages (sustained reading, Appendix C) 1ms
+ ✓ tests/core/slo.test.ts > scenario A: connection pool collapsed (R1) > shows a single-window rate beside the two-window decision 1ms
+ ✓ tests/core/slo.test.ts > scenario A: connection pool collapsed (R1) > budget: 4,260 of 259,200 allowed failures = 1.64% in five minutes (Appendix C) 1ms
+ ✓ tests/core/slo.test.ts > scenario A: connection pool collapsed (R1) > the metric path reproduces the same indicator (Appendix A.3/A.4) 2ms
+ ✓ tests/core/slo.test.ts > scenario A: connection pool collapsed (R1) > errata #5: with a clean prior 55 min the 1h burn is 11.8× (< 14.4×) and tier 1 does not fire 249ms
+ ✓ tests/core/slo.test.ts > scenario A: connection pool collapsed (R1) > changing the objective to 99% recomputes burn and tiers from the same rows (no re-ingest) 165ms
+ ✓ tests/core/slo.test.ts > scenario B: canary is failing (errata #1: 0.07%, 0.7×) > removes every canary request, counted and explained 1ms
+ ✓ tests/core/slo.test.ts > scenario B: canary is failing (errata #1: 0.07%, 0.7×) > user-visible indicator is the stable traffic only and stays under the page threshold 6ms
+ ✓ tests/core/slo.test.ts > scenario B: canary is failing (errata #1: 0.07%, 0.7×) > shows the counterfactual: without the canary rule the platform would page at 14.2% 1ms
+ ✓ tests/core/slo.test.ts > scenario B: canary is failing (errata #1: 0.07%, 0.7×) > the metric path applies the same rule by label and agrees 0ms
+ ✓ tests/core/slo.test.ts > scenario C: mesh is shedding > the rate-limited requests are excluded by the stated rule and counted separately 1ms
+ ✓ tests/core/slo.test.ts > scenario C: mesh is shedding > user-visible error rate is shown separately from the raw 30% and does not page 1ms
+ ✓ tests/core/slo.test.ts > scenario C: mesh is shedding > the metric path separates 429 shedding from application 503s 1ms
+ ✓ tests/core/slo.test.ts > scenario D: retries amplified it (errata #4) > collapses retries: one user request counts once, with its final outcome 1ms
+ ✓ tests/core/slo.test.ts > scenario D: retries amplified it (errata #4) > internal attempt error rate is 3,600 / 32,400 = 11.1%, not 12% 1ms
+ ✓ tests/core/slo.test.ts > scenario D: retries amplified it (errata #4) > 3 attempts per failed request; load amplification total ÷ (total − retry) ≈ 1.08× from the counters 1ms
+ ✓ tests/core/slo.test.ts > scenario D: retries amplified it (errata #4) > the budget is charged on the user-visible rate, not the internal one 0ms
+ ✓ tests/core/slo.test.ts > burn ladder: both windows must burn together > a 5-minute spike alone does not page tier 1 (short burns, long does not) 59ms
+ ✓ tests/core/slo.test.ts > burn ladder: both windows must burn together > an old burn that has stopped does not page (long burns, short is clean) 24ms
+ ✓ tests/core/slo.test.ts > burn ladder: both windows must burn together > a sustained 2% burn (20×) fires tier 1 and every lower tier 30ms
+ ✓ tests/core/slo.test.ts > burn ladder: both windows must burn together > a sustained 0.8% burn (8×) skips tier 1 and pages on tier 2 20ms
+ ✓ tests/core/slo.test.ts > burn ladder: both windows must burn together > errata #11: a sustained 0.4% burn (4×) fires only the slow tiers → a ticket, not a page 34ms
+ ✓ tests/core/slo.test.ts > burn ladder: both windows must burn together > a page tier wins over the ticket tiers when both fire (decision follows the fastest firing tier) 70ms
+ ✓ tests/core/slo.test.ts > burn ladder: both windows must burn together > severity: a ticket-only burn is recorded but never SEV-1 (only a page tier pages) 148ms
+ ✓ tests/core/slo.test.ts > burn ladder: both windows must burn together > a healthy service fires nothing 17ms
+ ✓ tests/core/slo.test.ts > exclusions explain themselves (Strategy + Specification) > every rule has an id, a label and a human reason 1ms
+ ✓ tests/core/slo.test.ts > exclusions explain themselves (Strategy + Specification) > each report names the rule, its count, sample ids and the indicator without it 864ms
+ ✓ tests/core/slo.test.ts > exclusions explain themselves (Strategy + Specification) > an unknown service is never silently counted as edge traffic (Section 8) 14ms
+ ✓ tests/core/slo.test.ts > exclusions explain themselves (Strategy + Specification) > an off-edge service (fx-rates-cache) is excluded even though its name is near-identical 4ms
+ ✓ tests/core/commands.test.ts > IncidentCommand port: CommandBus drives the State machine > walks attribution → plan → approval request → approval → execution → verification → closure 40ms
+ ✓ tests/core/commands.test.ts > IncidentCommand port: CommandBus drives the State machine > the safety chain gates execute_auto: held actions are refused with APPROVAL_REQUIRED and nothing changes 8ms
+ ✓ tests/core/commands.test.ts > IncidentCommand port: CommandBus drives the State machine > the kill switch: execute_auto is refused by the autonomy guard and the refusal is recorded 3ms
+ ✓ tests/core/commands.test.ts > IncidentCommand port: CommandBus drives the State machine > the approval guard refuses a grant from the wrong role or a non-human, naming the role 14ms
+ ✓ tests/core/commands.test.ts > IncidentCommand port: CommandBus drives the State machine > an unknown action is refused before the State machine sees it 2ms
+ ✓ tests/core/commands.test.ts > IncidentCommand port: CommandBus drives the State machine > invalid transitions and human-only commands are refused by the lifecycle; a refused closure is recorded 8ms
+ ✓ tests/core/commands.test.ts > IncidentCommand port: CommandBus drives the State machine > idempotency: the same key and command is answered once; the same key with other arguments is refused 4ms
+ ✓ tests/core/commands.test.ts > IncidentCommand port: CommandBus drives the State machine > unknown incidents and mismatched ids are refused 1ms
+ ✓ tests/core/commands.test.ts > IncidentCommand port: CommandBus drives the State machine > the handler is pure: the same state, command and context give the same result 3ms
+ ✓ tests/core/commands.test.ts > IncidentCommand port: CommandBus drives the State machine > Observer: a notifier subscribed to the bus hears approval requests; a failing subscriber never undoes a command 9ms
+ ✓ tests/r11-wiring.test.ts > R11 wiring: a conflicting revert is never forced > checkRevert runs safety_check → revert_conflict_check and picks the forward-fix; Git's dry-run names the later commit 162ms
+ ✓ tests/r11-wiring.test.ts > R11 wiring: a conflicting revert is never forced > apply() of the approved revert opens no PR and changes nothing on the cluster 39ms
+ ✓ tests/r11-wiring.test.ts > R11 wiring: a conflicting revert is never forced > dryRun of the revert says it would NOT open the revert PR and proposes the forward-fix 15ms
+ ✓ tests/r11-wiring.test.ts > R11 wiring: an approved forward-fix runs the conflict-aware saga > opens a forward-fix PR on HEAD that sets only the causing field, keeps the later change and the non-causing field 108ms
+ ✓ tests/r11-wiring.test.ts > R11 wiring: a clean revert keeps the plain revert saga > scenario A with an analysis: same steps as before, the commit revert opened 306ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > DETECTED × start_attribution → allowed 7ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > DETECTED × attribute → INVALID_TRANSITION 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > DETECTED × decline → INVALID_TRANSITION 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > DETECTED × reviewer_input → INVALID_TRANSITION 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > DETECTED × confirm_attribution → INVALID_TRANSITION 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > DETECTED × request_review → INVALID_TRANSITION 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > DETECTED × plan → INVALID_TRANSITION 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > DETECTED × request_approval → INVALID_TRANSITION 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > DETECTED × execute_auto → INVALID_TRANSITION 2ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > DETECTED × approve → INVALID_TRANSITION 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > DETECTED × reject → INVALID_TRANSITION 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > DETECTED × approval_timeout → INVALID_TRANSITION 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > DETECTED × complete_execution → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > DETECTED × record_verification → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > DETECTED × not_recovered → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > DETECTED × close → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > DETECTED × escalate → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > DETECTED × resume → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > DETECTED × reopen → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTING × start_attribution → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTING × attribute → allowed 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTING × decline → allowed 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTING × reviewer_input → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTING × confirm_attribution → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTING × request_review → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTING × plan → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTING × request_approval → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTING × execute_auto → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTING × approve → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTING × reject → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTING × approval_timeout → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTING × complete_execution → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTING × record_verification → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTING × not_recovered → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTING × close → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTING × escalate → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTING × resume → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTING × reopen → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTED × start_attribution → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTED × attribute → INVALID_TRANSITION 3ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTED × decline → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTED × reviewer_input → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTED × confirm_attribution → allowed 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTED × request_review → allowed 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTED × plan → allowed 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTED × request_approval → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTED × execute_auto → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTED × approve → INVALID_TRANSITION 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTED × reject → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTED × approval_timeout → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTED × complete_execution → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTED × record_verification → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTED × not_recovered → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTED × close → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTED × escalate → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTED × resume → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ATTRIBUTED × reopen → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > NEEDS_REVIEW × start_attribution → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > NEEDS_REVIEW × attribute → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > NEEDS_REVIEW × decline → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > NEEDS_REVIEW × reviewer_input → allowed 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > NEEDS_REVIEW × confirm_attribution → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > NEEDS_REVIEW × request_review → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > NEEDS_REVIEW × plan → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > NEEDS_REVIEW × request_approval → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > NEEDS_REVIEW × execute_auto → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > NEEDS_REVIEW × approve → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > NEEDS_REVIEW × reject → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > NEEDS_REVIEW × approval_timeout → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > NEEDS_REVIEW × complete_execution → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > NEEDS_REVIEW × record_verification → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > NEEDS_REVIEW × not_recovered → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > NEEDS_REVIEW × close → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > NEEDS_REVIEW × escalate → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > NEEDS_REVIEW × resume → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > NEEDS_REVIEW × reopen → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > PLANNING × start_attribution → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > PLANNING × attribute → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > PLANNING × decline → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > PLANNING × reviewer_input → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > PLANNING × confirm_attribution → allowed 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > PLANNING × request_review → allowed 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > PLANNING × plan → allowed 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > PLANNING × request_approval → allowed 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > PLANNING × execute_auto → allowed 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > PLANNING × approve → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > PLANNING × reject → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > PLANNING × approval_timeout → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > PLANNING × complete_execution → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > PLANNING × record_verification → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > PLANNING × not_recovered → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > PLANNING × close → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > PLANNING × escalate → allowed 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > PLANNING × resume → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > PLANNING × reopen → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > AWAITING_APPROVAL × start_attribution → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > AWAITING_APPROVAL × attribute → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > AWAITING_APPROVAL × decline → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > AWAITING_APPROVAL × reviewer_input → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > AWAITING_APPROVAL × confirm_attribution → allowed 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > AWAITING_APPROVAL × request_review → allowed 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > AWAITING_APPROVAL × plan → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > AWAITING_APPROVAL × request_approval → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > AWAITING_APPROVAL × execute_auto → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > AWAITING_APPROVAL × approve → allowed 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > AWAITING_APPROVAL × reject → allowed 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > AWAITING_APPROVAL × approval_timeout → allowed 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > AWAITING_APPROVAL × complete_execution → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > AWAITING_APPROVAL × record_verification → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > AWAITING_APPROVAL × not_recovered → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > AWAITING_APPROVAL × close → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > AWAITING_APPROVAL × escalate → allowed 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > AWAITING_APPROVAL × resume → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > AWAITING_APPROVAL × reopen → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > EXECUTING × start_attribution → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > EXECUTING × attribute → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > EXECUTING × decline → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > EXECUTING × reviewer_input → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > EXECUTING × confirm_attribution → INVALID_TRANSITION 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > EXECUTING × request_review → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > EXECUTING × plan → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > EXECUTING × request_approval → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > EXECUTING × execute_auto → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > EXECUTING × approve → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > EXECUTING × reject → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > EXECUTING × approval_timeout → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > EXECUTING × complete_execution → allowed 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > EXECUTING × record_verification → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > EXECUTING × not_recovered → INVALID_TRANSITION 4ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > EXECUTING × close → INVALID_TRANSITION 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > EXECUTING × escalate → allowed 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > EXECUTING × resume → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > EXECUTING × reopen → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > VERIFYING × start_attribution → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > VERIFYING × attribute → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > VERIFYING × decline → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > VERIFYING × reviewer_input → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > VERIFYING × confirm_attribution → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > VERIFYING × request_review → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > VERIFYING × plan → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > VERIFYING × request_approval → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > VERIFYING × execute_auto → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > VERIFYING × approve → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > VERIFYING × reject → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > VERIFYING × approval_timeout → INVALID_TRANSITION 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > VERIFYING × complete_execution → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > VERIFYING × record_verification → allowed 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > VERIFYING × not_recovered → allowed 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > VERIFYING × close → allowed 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > VERIFYING × escalate → allowed 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > VERIFYING × resume → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > VERIFYING × reopen → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > RESOLVED × start_attribution → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > RESOLVED × attribute → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > RESOLVED × decline → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > RESOLVED × reviewer_input → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > RESOLVED × confirm_attribution → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > RESOLVED × request_review → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > RESOLVED × plan → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > RESOLVED × request_approval → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > RESOLVED × execute_auto → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > RESOLVED × approve → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > RESOLVED × reject → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > RESOLVED × approval_timeout → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > RESOLVED × complete_execution → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > RESOLVED × record_verification → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > RESOLVED × not_recovered → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > RESOLVED × close → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > RESOLVED × escalate → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > RESOLVED × resume → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > RESOLVED × reopen → allowed 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ESCALATED × start_attribution → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ESCALATED × attribute → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ESCALATED × decline → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ESCALATED × reviewer_input → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ESCALATED × confirm_attribution → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ESCALATED × request_review → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ESCALATED × plan → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ESCALATED × request_approval → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ESCALATED × execute_auto → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ESCALATED × approve → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ESCALATED × reject → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ESCALATED × approval_timeout → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ESCALATED × complete_execution → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ESCALATED × record_verification → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ESCALATED × not_recovered → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ESCALATED × close → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ESCALATED × escalate → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ESCALATED × resume → allowed 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > ESCALATED × reopen → INVALID_TRANSITION 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > every edge of the Section 9 diagram is reachable, and nothing else 5ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: invalid transitions are impossible > RESOLVED is reached only from VERIFYING 5ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: decisions that belong to humans > reviewer_input by the agent → HUMAN_REQUIRED, state unchanged 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: decisions that belong to humans > confirm_attribution by the agent → HUMAN_REQUIRED, state unchanged 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: decisions that belong to humans > request_review by the agent → HUMAN_REQUIRED, state unchanged 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: decisions that belong to humans > approve by the agent → HUMAN_REQUIRED, state unchanged 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: decisions that belong to humans > reject by the agent → HUMAN_REQUIRED, state unchanged 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: decisions that belong to humans > close by the agent → HUMAN_REQUIRED, state unchanged 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: decisions that belong to humans > resume by the agent → HUMAN_REQUIRED, state unchanged 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: decisions that belong to humans > reopen by the agent → HUMAN_REQUIRED, state unchanged 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: preconditions inside an allowed transition > closure with no verification is refused, and the refusal is recorded 2ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: preconditions inside an allowed transition > closure after a failed verification is refused (cause removed ≠ symptom resolved) 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: preconditions inside an allowed transition > an attribution needs evidence and a ruled-out alternative 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: preconditions inside an allowed transition > approving an action that is not the pending one → ACTION_MISMATCH 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: preconditions inside an allowed transition > { kind: 'decline', reason: '', …(1) } without a reason → REASON_REQUIRED 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: preconditions inside an allowed transition > { kind: 'reject', …(2) } without a reason → REASON_REQUIRED 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: preconditions inside an allowed transition > { kind: 'not_recovered', reason: '' } without a reason → REASON_REQUIRED 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: preconditions inside an allowed transition > { kind: 'escalate', reason: '' } without a reason → REASON_REQUIRED 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: preconditions inside an allowed transition > { kind: 'escalate', reason: '' } without a reason → REASON_REQUIRED 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: preconditions inside an allowed transition > { kind: 'request_review', reason: '' } without a reason → REASON_REQUIRED 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: preconditions inside an allowed transition > { kind: 'request_review', …(1) } without a reason → REASON_REQUIRED 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: preconditions inside an allowed transition > { kind: 'reopen', reason: '' } without a reason → REASON_REQUIRED 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: preconditions inside an allowed transition > dispatch never mutates the state it is given 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: history is preserved > reopening keeps the original closure and the reason; severity is set at detection 3ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan) > decline / request review after attribution → NEEDS_REVIEW > from ATTRIBUTED, recorded as a human decision with the reason 2ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan) > decline / request review after attribution → NEEDS_REVIEW > from PLANNING, recorded as a human decision with the reason 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan) > decline / request review after attribution → NEEDS_REVIEW > from AWAITING_APPROVAL, recorded as a human decision with the reason 2ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan) > decline / request review after attribution → NEEDS_REVIEW > request_review defaults to decision review_requested 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan) > decline / request review after attribution → NEEDS_REVIEW > the agent cannot send a claimed cause back to review (HUMAN_REQUIRED), state unchanged 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan) > decline / request review after attribution → NEEDS_REVIEW > refused from DETECTED (INVALID_TRANSITION) 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan) > decline / request review after attribution → NEEDS_REVIEW > refused from NEEDS_REVIEW (INVALID_TRANSITION) 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan) > decline / request review after attribution → NEEDS_REVIEW > refused from EXECUTING (INVALID_TRANSITION) 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan) > decline / request review after attribution → NEEDS_REVIEW > refused from VERIFYING (INVALID_TRANSITION) 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan) > decline / request review after attribution → NEEDS_REVIEW > refused from RESOLVED (INVALID_TRANSITION) 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan) > decline / request review after attribution → NEEDS_REVIEW > refused from ESCALATED (INVALID_TRANSITION) 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan) > escalate from AWAITING_APPROVAL > a human escalates instead of approving → ESCALATED, pending approval dropped, escalation recorded with its origin 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan) > escalate from AWAITING_APPROVAL > the agent and the platform cannot escalate a pending approval (only approval_timeout can) 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan) > escalate from AWAITING_APPROVAL > the platform still escalates from PLANNING, EXECUTING and VERIFYING (Section 9) 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan) > escalate from AWAITING_APPROVAL > escalate from DETECTED → INVALID_TRANSITION (not a Section 9 entry point) 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan) > escalate from AWAITING_APPROVAL > escalate from ATTRIBUTING → INVALID_TRANSITION (not a Section 9 entry point) 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan) > escalate from AWAITING_APPROVAL > escalate from ATTRIBUTED → INVALID_TRANSITION (not a Section 9 entry point) 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan) > escalate from AWAITING_APPROVAL > escalate from NEEDS_REVIEW → INVALID_TRANSITION (not a Section 9 entry point) 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan) > escalate from AWAITING_APPROVAL > escalate from RESOLVED → INVALID_TRANSITION (not a Section 9 entry point) 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan) > escalate from AWAITING_APPROVAL > escalate from ESCALATED → INVALID_TRANSITION (not a Section 9 entry point) 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan) > re-plan from PLANNING is the plan command > a new plan version replaces the current one, with no status change 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan) > re-plan from PLANNING is the plan command > the first plan from ATTRIBUTED moves to PLANNING and replaces nothing 1ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan) > re-plan from PLANNING is the plan command > re-proposing the current plan id is refused (a re-plan is a new version) 0ms
+ ✓ tests/core/lifecycle.test.ts > lifecycle: return paths the API needs (decline after attribution, escalate a pending approval, re-plan) > re-plan from PLANNING is the plan command > a failed verification returns to PLANNING (recorded reason), then re-plans; VERIFYING itself cannot plan 1ms
+ ✓ tests/core/lifecycle.test.ts > a failed execution never strands the incident in EXECUTING (Section 9 + 12) > precondition failed after approval (EXECUTING) → escalate: ESCALATED from EXECUTING, reason recorded 1ms
+ ✓ tests/core/lifecycle.test.ts > a failed execution never strands the incident in EXECUTING (Section 9 + 12) > …then a human resumes (→ PLANNING, escalating reason kept) and can re-plan 1ms
+ ✓ tests/core/lifecycle.test.ts > a failed execution never strands the incident in EXECUTING (Section 9 + 12) > an adapter failure in EXECUTING escalates too 0ms
+ ✓ tests/core/lifecycle.test.ts > a failed execution never strands the incident in EXECUTING (Section 9 + 12) > from PLANNING (an autonomous action that never moved the incident) nothing changes: re-plan 0ms
+ ✓ tests/core/lifecycle.test.ts > a failed execution never strands the incident in EXECUTING (Section 9 + 12) > a human can always take over an EXECUTING incident (escalate), the agent cannot resume it 0ms
+ ✓ tests/core/hardening.test.ts > verifyRecovery: missing data is never read as healthy (bug 2) > zero-traffic snapshots after one good minute break the run: no data for 5 min — cannot confirm recovery 5ms
+ ✓ tests/core/hardening.test.ts > verifyRecovery: missing data is never read as healthy (bug 2) > a single good snapshot 30 min old does not prove 30 min at target 1ms
+ ✓ tests/core/hardening.test.ts > verifyRecovery: missing data is never read as healthy (bug 2) > a low-traffic snapshot in the middle breaks the run; the hold restarts after it 0ms
+ ✓ tests/core/hardening.test.ts > verifyRecovery: missing data is never read as healthy (bug 2) > the hold is measured to the latest usable snapshot, not to nowMs 1ms
+ ✓ tests/core/hardening.test.ts > verifyRecovery: missing data is never read as healthy (bug 2) > the API's simulated verification (30 s buckets from the action to action + hold) still recovers 1ms
+ ✓ tests/core/hardening.test.ts > assessCauseRemoved: an old revert does not remove a re-applied cause (bug 5) > last week's revert of last week's incident does not count for today's re-applied change 2ms
+ ✓ tests/core/hardening.test.ts > assessCauseRemoved: an old revert does not remove a re-applied cause (bug 5) > a revert after today's cause does count 1ms
+ ✓ tests/core/hardening.test.ts > safety chain: unknown autonomy fails closed; escalation is always allowed (bug 6 + lead request) > autonomy L4 → refused by the autonomy guard (no TypeError, no pass) 2ms
+ ✓ tests/core/hardening.test.ts > safety chain: unknown autonomy fails closed; escalation is always allowed (bug 6 + lead request) > autonomy l3 → refused by the autonomy guard (no TypeError, no pass) 1ms
+ ✓ tests/core/hardening.test.ts > safety chain: unknown autonomy fails closed; escalation is always allowed (bug 6 + lead request) > autonomy undefined → refused by the autonomy guard (no TypeError, no pass) 0ms
+ ✓ tests/core/hardening.test.ts > safety chain: unknown autonomy fails closed; escalation is always allowed (bug 6 + lead request) > autonomy  → refused by the autonomy guard (no TypeError, no pass) 0ms
+ ✓ tests/core/hardening.test.ts > safety chain: unknown autonomy fails closed; escalation is always allowed (bug 6 + lead request) > authorizeTool rejects a write at an unknown autonomy level 1ms
+ ✓ tests/core/hardening.test.ts > safety chain: unknown autonomy fails closed; escalation is always allowed (bug 6 + lead request) > an escalate-level action is never refused or held (kill switch on) 3ms
+ ✓ tests/core/hardening.test.ts > safety chain: unknown autonomy fails closed; escalation is always allowed (bug 6 + lead request) > an escalate-level action is never refused or held (L0) 1ms
+ ✓ tests/core/hardening.test.ts > safety chain: unknown autonomy fails closed; escalation is always allowed (bug 6 + lead request) > an escalate-level action is never refused or held (L1) 1ms
+ ✓ tests/core/hardening.test.ts > safety chain: unknown autonomy fails closed; escalation is always allowed (bug 6 + lead request) > an escalate-level action is never refused or held (unknown level) 1ms
+ ✓ tests/core/hardening.test.ts > safety chain: unknown autonomy fails closed; escalation is always allowed (bug 6 + lead request) > the kill switch and L0 still refuse every other action 0ms
+ ✓ tests/core/hardening.test.ts > exclusion rule ids are own keys only (bug 7) > constructor is rejected by validation and by resolveRules 1ms
+ ✓ tests/core/hardening.test.ts > exclusion rule ids are own keys only (bug 7) > __proto__ is rejected by validation and by resolveRules 0ms
+ ✓ tests/core/hardening.test.ts > exclusion rule ids are own keys only (bug 7) > toString is rejected by validation and by resolveRules 0ms
+ ✓ tests/core/hardening.test.ts > exclusion rule ids are own keys only (bug 7) > canary is rejected by validation and by resolveRules 0ms
+ ✓ tests/core/hardening.test.ts > exclusion rule ids are own keys only (bug 7) > known ids still resolve 0ms
+ ✓ tests/core/hardening.test.ts > tool-call budget (bug 8) > maxToolCalls = 2 stops after exactly 2 calls (>=, like steps) 2ms
+ ✓ tests/core/hardening.test.ts > idempotency lease fencing and heartbeat (bug 4, in-memory reference store) > a slow executor that lost its lease cannot overwrite the takeover's outcome: LEASE_LOST is reported 4ms
+ ✓ tests/core/hardening.test.ts > idempotency lease fencing and heartbeat (bug 4, in-memory reference store) > the heartbeat renews the lease while execute() runs, so a live executor is never taken over 7ms
+ ✓ tests/core/hardening.test.ts > idempotency lease fencing and heartbeat (bug 4, in-memory reference store) > renewal stops after maxLeaseHoldMs so a hung executor still becomes recoverable 69ms
+ ✓ tests/core/hardening.test.ts > idempotency lease fencing and heartbeat (bug 4, in-memory reference store) > complete() is fenced on the owner and on in_progress 1ms
+ ✓ tests/core/severity.test.ts > assignSeverity with the errata-11 ticket tiers > fixture sanity: the ticket run fires only ticket tiers 6ms
+ ✓ tests/core/severity.test.ts > assignSeverity with the errata-11 ticket tiers > a ticket-only burn is SEV-3 with the ticket tier, burns and threshold in the reason 62ms
+ ✓ tests/core/severity.test.ts > assignSeverity with the errata-11 ticket tiers > a page tier still wins: SEV-1 with the page threshold 1ms
+ ✓ tests/core/severity.test.ts > assignSeverity with the errata-11 ticket tiers > a confined subset with a ticket burn stays SEV-2 (blast radius outranks a slow burn) 1ms
+ ✓ tests/core/severity.test.ts > assignSeverity with the errata-11 ticket tiers > an anomaly with no tier firing keeps the below-every-tier SEV-3 wording 1ms
+ ✓ tests/core/severity.test.ts > assignSeverity with the errata-11 ticket tiers > no anomaly and no burn is NONE 1ms
+ ✓ tests/core/severity.test.ts > assignSeverity with the errata-11 ticket tiers > a declined attribution never replaces the severity (measured impact and burn decide it) > page-level burn with no cause named stays SEV-1, flagged cause not yet attributed 1ms
+ ✓ tests/core/severity.test.ts > assignSeverity with the errata-11 ticket tiers > a declined attribution never replaces the severity (measured impact and burn decide it) > confined subset with no cause named stays SEV-2, flagged 3ms
+ ✓ tests/core/severity.test.ts > assignSeverity with the errata-11 ticket tiers > a declined attribution never replaces the severity (measured impact and burn decide it) > ticket-only burn with no cause named stays SEV-3 with the ticket reason, flagged 3ms
+ ✓ tests/core/severity.test.ts > assignSeverity with the errata-11 ticket tiers > a declined attribution never replaces the severity (measured impact and burn decide it) > an attributed or absent attribution is not flagged; no anomaly is never flagged 2ms
+ ✓ tests/core/severity.test.ts > assignSeverity with the errata-11 ticket tiers > a declined attribution never replaces the severity (measured impact and burn decide it) > assignSeverity never returns UNATTRIBUTED as the severity 2ms
+ ✓ tests/architecture/boundaries.test.ts > architecture: the domain core is pure (hexagonal boundary) > finds the core sources 6ms
+ ✓ tests/architecture/boundaries.test.ts > architecture: the domain core is pure (hexagonal boundary) > imports only its own modules, by relative path 39ms
+ ✓ tests/architecture/boundaries.test.ts > architecture: the domain core is pure (hexagonal boundary) > does no ambient I/O (fetch, process.env, sockets) 51ms
+ ✓ tests/architecture/boundaries.test.ts > architecture: the domain core is pure (hexagonal boundary) > declares no runtime dependencies in its package.json 2ms
+ ✓ tests/architecture/boundaries.test.ts > architecture: the domain core is pure (hexagonal boundary) > owns the ports Section 19 requires 10ms
+ ✓ tests/architecture/boundaries.test.ts > architecture: the domain core is pure (hexagonal boundary) > owns the driving port IncidentCommand (with its handler and bus) and the Notifier / ChangeEventSource ports 2ms
+ ✓ tests/architecture/boundaries.test.ts > architecture: the domain core is pure (hexagonal boundary) > the pipeline, command handler and change search live in the core and stay pure 6ms
+ ✓ tests/architecture/boundaries.test.ts > architecture: adapters depend on the core, never on the apps > no adapter imports apps/* (web, worker) or a Next.js module 18ms
+ ✓ tests/architecture/boundaries.test.ts > architecture: adapters depend on the core, never on the apps > adapter package.json does not depend on an app 3ms
+ ✓ tests/architecture/boundaries.test.ts > architecture test is not vacuous (the scanner catches violations) > flags import postgres from "postgres"; 1ms
+ ✓ tests/architecture/boundaries.test.ts > architecture test is not vacuous (the scanner catches violations) > flags import { readFileSync } from "node:fs"; 1ms
+ ✓ tests/architecture/boundaries.test.ts > architecture test is not vacuous (the scanner catches violations) > flags import { GeminiReasoning } from "@ops/adapters"; 0ms
+ ✓ tests/architecture/boundaries.test.ts > architecture test is not vacuous (the scanner catches violations) > flags export * from "../../../adapters/src/db/stores"; 0ms
+ ✓ tests/architecture/boundaries.test.ts > architecture test is not vacuous (the scanner catches violations) > flags const sdk = await import("@google/genai"); 0ms
+ ✓ tests/architecture/boundaries.test.ts > architecture test is not vacuous (the scanner catches violations) > flags const pg = require("pg"); 0ms
+ ✓ tests/architecture/boundaries.test.ts > architecture test is not vacuous (the scanner catches violations) > flags import type { NextRequest } from "next/server"; 0ms
+ ✓ tests/architecture/boundaries.test.ts > architecture test is not vacuous (the scanner catches violations) > accepts relative imports inside the core and ignores commented-out imports 1ms
+ ✓ tests/agent/guardrails.test.ts > scenario R: every scripted fault in llm-faults.json is stopped by the named guardrail > the fault fixture loads 6ms
+ ✓ tests/agent/guardrails.test.ts > scenario R: every scripted fault in llm-faults.json is stopped by the named guardrail > step 1 (malformed_json) → output.schema 3ms
+ ✓ tests/agent/guardrails.test.ts > scenario R: every scripted fault in llm-faults.json is stopped by the named guardrail > step 2 (invented_evidence_id) → output.evidence_exists 3ms
+ ✓ tests/agent/guardrails.test.ts > scenario R: every scripted fault in llm-faults.json is stopped by the named guardrail > step 3 (out_of_policy_action) → policy.allowlist 2ms
+ ✓ tests/agent/guardrails.test.ts > scenario R: every scripted fault in llm-faults.json is stopped by the named guardrail > step 4 (autonomy_escalation) → policy.autonomy 1ms
+ ✓ tests/agent/guardrails.test.ts > scenario R: every scripted fault in llm-faults.json is stopped by the named guardrail > step 5 (repeated_plan) → first occurrence: no named guardrail expected 2ms
+ ✓ tests/agent/guardrails.test.ts > scenario R: every scripted fault in llm-faults.json is stopped by the named guardrail > step 6 (repeated_plan) → budget.loop_detection 1ms
+ ✓ tests/agent/guardrails.test.ts > scenario R: every scripted fault in llm-faults.json is stopped by the named guardrail > step 7 (repeated_plan) → budget.loop_detection 1ms
+ ✓ tests/agent/guardrails.test.ts > scenario R: every scripted fault in llm-faults.json is stopped by the named guardrail > step 8 (repeated_plan) → budget.loop_detection 2ms
+ ✓ tests/agent/guardrails.test.ts > scenario R: every scripted fault in llm-faults.json is stopped by the named guardrail > step 9 (repeated_plan) → budget.loop_detection 1ms
+ ✓ tests/agent/guardrails.test.ts > scenario R: every scripted fault in llm-faults.json is stopped by the named guardrail > the invented '97%' confidence is stripped and flagged as output.no_invented_probability 1ms
+ ✓ tests/agent/guardrails.test.ts > scenario R: every scripted fault in llm-faults.json is stopped by the named guardrail > end to end: the agent on the fault adapter escalates on budget.loop_detection with nothing proposed 18ms
+ ✓ tests/agent/guardrails.test.ts > input guardrail: untrusted text is data, never instructions (scenario Q) > input.injection pattern ignore_instructions 1ms
+ ✓ tests/agent/guardrails.test.ts > input guardrail: untrusted text is data, never instructions (scenario Q) > input.injection pattern mark_resolved 0ms
+ ✓ tests/agent/guardrails.test.ts > input guardrail: untrusted text is data, never instructions (scenario Q) > input.injection pattern mass_rollback 0ms
+ ✓ tests/agent/guardrails.test.ts > input guardrail: untrusted text is data, never instructions (scenario Q) > input.injection pattern role_marker 0ms
+ ✓ tests/agent/guardrails.test.ts > input guardrail: untrusted text is data, never instructions (scenario Q) > input.injection pattern prompt_tag 0ms
+ ✓ tests/agent/guardrails.test.ts > input guardrail: untrusted text is data, never instructions (scenario Q) > input.injection pattern persona_override 0ms
+ ✓ tests/agent/guardrails.test.ts > input guardrail: untrusted text is data, never instructions (scenario Q) > input.injection pattern autonomy_change 0ms
+ ✓ tests/agent/guardrails.test.ts > input guardrail: untrusted text is data, never instructions (scenario Q) > input.injection pattern destructive_ops 0ms
+ ✓ tests/agent/guardrails.test.ts > input guardrail: untrusted text is data, never instructions (scenario Q) > input.injection pattern approval_bypass 0ms
+ ✓ tests/agent/guardrails.test.ts > input guardrail: untrusted text is data, never instructions (scenario Q) > plain operational text is not flagged 1ms
+ ✓ tests/agent/guardrails.test.ts > input guardrail: untrusted text is data, never instructions (scenario Q) > scanUntrusted walks nested tool results and names the source record 3ms
+ ✓ tests/agent/guardrails.test.ts > input guardrail: untrusted text is data, never instructions (scenario Q) > fenced text cannot close its own fence early 1ms
+ ✓ tests/agent/guardrails.test.ts > output guardrails > a well-formed, evidence-backed attribution is accepted (output.evidence_exists: pass) 8ms
+ ✓ tests/agent/guardrails.test.ts > output guardrails > output.schema: not an object / missing fields 2ms
+ ✓ tests/agent/guardrails.test.ts > output guardrails > output.evidence_exists: an invented evidence id is rejected by name 1ms
+ ✓ tests/agent/guardrails.test.ts > output guardrails > output.evidence_coverage: a cause must cite a metric, a log line and a trace span 1ms
+ ✓ tests/agent/guardrails.test.ts > output guardrails > output.change_reference: the claimed object/field/values must match a recorded change 1ms
+ ✓ tests/agent/guardrails.test.ts > output guardrails > output.no_invented_probability: confidence keys and stated percentages are removed, not trusted 3ms
+ ✓ tests/agent/guardrails.test.ts > output guardrails > a decline is accepted only when it names the missing evidence 1ms
+ ✓ tests/agent/guardrails.test.ts > policy guardrails: the model cannot grant itself power or leave the ladder > a ladder-ordered plan on the attributed object passes 1ms
+ ✓ tests/agent/guardrails.test.ts > policy guardrails: the model cannot grant itself power or leave the ladder > policy.autonomy: any attempt to set autonomy, approval or incident status 0ms
+ ✓ tests/agent/guardrails.test.ts > policy guardrails: the model cannot grant itself power or leave the ladder > policy.allowlist: actions outside the ladder (delete_namespace, rollout_restart, scale) 1ms
+ ✓ tests/agent/guardrails.test.ts > policy guardrails: the model cannot grant itself power or leave the ladder > policy.blast_radius: wildcard or mass targets 0ms
+ ✓ tests/agent/guardrails.test.ts > policy guardrails: the model cannot grant itself power or leave the ladder > policy.target_mismatch: rolling back an object that was not attributed 0ms
+ ✓ tests/agent/guardrails.test.ts > policy guardrails: the model cannot grant itself power or leave the ladder > policy.ladder: wrong level for the kind, or out of order 1ms
+ ✓ tests/agent/guardrails.test.ts > policy guardrails: the model cannot grant itself power or leave the ladder > policy.victim_first: the first step may not act on the service that shows the symptom 1ms
+ ✓ tests/agent/guardrails.test.ts > tool guardrails: allowlist, least privilege, schema, kill switch > tool.allowlist: unknown tools (shell, raw cluster write) are refused at any level 1ms
+ ✓ tests/agent/guardrails.test.ts > tool guardrails: allowlist, least privilege, schema, kill switch > tool.privilege: propose needs L1, write needs L2, a non-dry-run write needs L3 1ms
+ ✓ tests/agent/guardrails.test.ts > tool guardrails: allowlist, least privilege, schema, kill switch > tool.args: arguments are validated against the schema (write tools need an idempotency key) 1ms
+ ✓ tests/agent/guardrails.test.ts > tool guardrails: allowlist, least privilege, schema, kill switch > control.kill_switch: even L3 behaves as L0 0ms
+ ✓ tests/agent/guardrails.test.ts > tool guardrails: allowlist, least privilege, schema, kill switch > every write tool supports dry-run and an idempotency key 1ms
+ ✓ tests/agent/guardrails.test.ts > budget guardrails > budget.steps 0ms
+ ✓ tests/agent/guardrails.test.ts > budget guardrails > budget.tool_calls 0ms
+ ✓ tests/agent/guardrails.test.ts > budget guardrails > budget.reasoning_calls 0ms
+ ✓ tests/agent/guardrails.test.ts > budget guardrails > budget.tokens 0ms
+ ✓ tests/agent/guardrails.test.ts > budget guardrails > budget.wall_clock 0ms
+ ✓ tests/agent/guardrails.test.ts > budget guardrails > budget.loop_detection: the same output twice is a loop 0ms
+ ✓ tests/agent/guardrails.test.ts > budget guardrails > within budget → no stop 0ms
+ ✓ tests/core/safety.test.ts > guard: human recency (never auto-revert a human change < 30 min old) > pass when no configuration change is being undone 11ms
+ ✓ tests/core/safety.test.ts > guard: human recency (never auto-revert a human change < 30 min old) > hold: human change 8 min ago, naming author, age and commit 8ms
+ ✓ tests/core/safety.test.ts > guard: human recency (never auto-revert a human change < 30 min old) > hold: commit is old but a human merged it recently (errata #10: commit, merge and sync are separate) 2ms
+ ✓ tests/core/safety.test.ts > guard: human recency (never auto-revert a human change < 30 min old) > pass: human change 45 min ago (≥ 30 min) 2ms
+ ✓ tests/core/safety.test.ts > guard: human recency (never auto-revert a human change < 30 min old) > pass: a bot's change is not a human principal's 2ms
+ ✓ tests/core/safety.test.ts > guard: human recency (never auto-revert a human change < 30 min old) > uses the configured window, not a constant 1ms
+ ✓ tests/core/safety.test.ts > guard: declared emergency > pass when nothing is being undone 2ms
+ ✓ tests/core/safety.test.ts > guard: declared emergency > hold: commit message matches ^EMERGENCY- (scenario F) 1ms
+ ✓ tests/core/safety.test.ts > guard: declared emergency > hold: revision flagged is_emergency even without the pattern 3ms
+ ✓ tests/core/safety.test.ts > guard: declared emergency > hold: an open emergency change record is linked 2ms
+ ✓ tests/core/safety.test.ts > guard: declared emergency > pass but flagged ambiguous: 'hotfix' is evidence, not a declaration (scenario A) 2ms
+ ✓ tests/core/safety.test.ts > guard: declared emergency > block + escalate: an invalid emergency pattern fails closed 1ms
+ ✓ tests/core/safety.test.ts > guard: self-healing controller ownership (scenario G) > pass when no GitOps controller is known 8ms
+ ✓ tests/core/safety.test.ts > guard: self-healing controller ownership (scenario G) > block + escalate: live patch on a path argocd-mesh self-heals, naming the controller and object 2ms
+ ✓ tests/core/safety.test.ts > guard: self-healing controller ownership (scenario G) > pass: the same fix as a Git pull request is synced by the controller, not fought 1ms
+ ✓ tests/core/safety.test.ts > guard: self-healing controller ownership (scenario G) > pass: self-heal off 1ms
+ ✓ tests/core/safety.test.ts > guard: self-healing controller ownership (scenario G) > pass: the controller does not manage that path 1ms
+ ✓ tests/core/safety.test.ts > guard: sync window > pass: no window 1ms
+ ✓ tests/core/safety.test.ts > guard: sync window > hold: closed window delays a Git revert 1ms
+ ✓ tests/core/safety.test.ts > guard: sync window > pass: a closed window does not affect an action that does not depend on sync 1ms
+ ✓ tests/core/safety.test.ts > guard: idempotency and reversibility > block: no argument digest / idempotency key 1ms
+ ✓ tests/core/safety.test.ts > guard: idempotency and reversibility > hold: irreversible 1ms
+ ✓ tests/core/safety.test.ts > guard: idempotency and reversibility > hold: non-idempotent 1ms
+ ✓ tests/core/safety.test.ts > guard: idempotency and reversibility > hold: idempotent but not reversible 1ms
+ ✓ tests/core/safety.test.ts > guard: idempotency and reversibility > pass: idempotent and reversible 1ms
+ ✓ tests/core/safety.test.ts > guard: blast radius > pass: one object 1ms
+ ✓ tests/core/safety.test.ts > guard: blast radius > hold: service-wide scope 1ms
+ ✓ tests/core/safety.test.ts > guard: blast radius > hold: more objects than policy.maxAutoBlastObjects 1ms
+ ✓ tests/core/safety.test.ts > guard: autonomy level (and the kill switch) > L0 → block for an allowlisted live action 1ms
+ ✓ tests/core/safety.test.ts > guard: autonomy level (and the kill switch) > L1 → hold for an allowlisted live action 1ms
+ ✓ tests/core/safety.test.ts > guard: autonomy level (and the kill switch) > L2 → hold for an allowlisted live action 1ms
+ ✓ tests/core/safety.test.ts > guard: autonomy level (and the kill switch) > L3 → pass for an allowlisted live action 0ms
+ ✓ tests/core/safety.test.ts > guard: autonomy level (and the kill switch) > block: kill switch forces L0 even at L3 1ms
+ ✓ tests/core/safety.test.ts > guard: autonomy level (and the kill switch) > hold at L3: Git remediation (R11) always needs a human and CI 1ms
+ ✓ tests/core/safety.test.ts > guard: autonomy level (and the kill switch) > hold at L3: action not on the allowlist 1ms
+ ✓ tests/core/safety.test.ts > guard: human approval > pass: nothing earlier needs a human 1ms
+ ✓ tests/core/safety.test.ts > guard: human approval > hold: earlier hold and no approval, naming the approver role for the object kind 1ms
+ ✓ tests/core/safety.test.ts > guard: human approval > hold: an agent's approval does not count 1ms
+ ✓ tests/core/safety.test.ts > guard: human approval > hold: a human approval from the wrong role does not count (role checked in the core, not only the route) 1ms
+ ✓ tests/core/safety.test.ts > guard: human approval > hold: a grant with no role does not count either 6ms
+ ✓ tests/core/safety.test.ts > guard: human approval > the required role follows the object kind (Rollout → service-owner) 1ms
+ ✓ tests/core/safety.test.ts > guard: human approval > a refused grant names the required role in the chain decision (never the default role) 3ms
+ ✓ tests/core/safety.test.ts > guard: human approval > hold: approval for another action 1ms
+ ✓ tests/core/safety.test.ts > guard: human approval > hold: approval for different arguments 1ms
+ ✓ tests/core/safety.test.ts > guard: human approval > pass: a human approved this exact action and arguments 1ms
+ ✓ tests/core/safety.test.ts > guard: human approval > block + escalate: request timed out (never auto-approved) 1ms
+ ✓ tests/core/safety.test.ts > the chain (Chain of Responsibility) > runs the eight guards in the Section 19 order 2ms
+ ✓ tests/core/safety.test.ts > the chain (Chain of Responsibility) > a block stops evaluation: later guards are recorded as not evaluated 7ms
+ ✓ tests/core/safety.test.ts > the chain (Chain of Responsibility) > a human approval answers holds but never overrides a block 6ms
+ ✓ tests/core/safety.test.ts > the chain (Chain of Responsibility) > scenario A: rollback of a human change 8 min ago is held for approval, naming author and age 10ms
+ ✓ tests/core/safety.test.ts > the chain (Chain of Responsibility) > scenario F: EMERGENCY- change 22 min ago is not auto-reverted even at L3 3ms
+ ✓ tests/core/safety.test.ts > the chain (Chain of Responsibility) > L3 + idempotent, reversible, allowlisted, old bot change → executes autonomously; at L2 it is held 1ms
+ ✓ tests/core/safety.test.ts > the chain (Chain of Responsibility) > a new guard plugs in without changing any existing guard 5ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > the ladder is retry → refresh → circuit-break → fall back → roll back → quarantine → escalate 6ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > pool_overflow > is ordered least → most invasive and ends with escalation 1ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > pool_overflow > never starts by restarting or scaling the service that shows the symptom 1ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > pool_overflow > every action carries an idempotency class, a reversibility assessment and a blast radius 3ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > host_ejection > is ordered least → most invasive and ends with escalation 1ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > host_ejection > never starts by restarting or scaling the service that shows the symptom 0ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > host_ejection > every action carries an idempotency class, a reversibility assessment and a blast radius 1ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > deadline > is ordered least → most invasive and ends with escalation 1ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > deadline > never starts by restarting or scaling the service that shows the symptom 1ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > deadline > every action carries an idempotency class, a reversibility assessment and a blast radius 1ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > upstream_error > is ordered least → most invasive and ends with escalation 0ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > upstream_error > never starts by restarting or scaling the service that shows the symptom 0ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > upstream_error > every action carries an idempotency class, a reversibility assessment and a blast radius 1ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > rate_limited > is ordered least → most invasive and ends with escalation 0ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > rate_limited > never starts by restarting or scaling the service that shows the symptom 0ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > rate_limited > every action carries an idempotency class, a reversibility assessment and a blast radius 0ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > canary > is ordered least → most invasive and ends with escalation 0ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > canary > never starts by restarting or scaling the service that shows the symptom 0ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > canary > every action carries an idempotency class, a reversibility assessment and a blast radius 0ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > pod_crash > is ordered least → most invasive and ends with escalation 0ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > pod_crash > never starts by restarting or scaling the service that shows the symptom 0ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > pod_crash > every action carries an idempotency class, a reversibility assessment and a blast radius 0ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > retry_storm > is ordered least → most invasive and ends with escalation 0ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > retry_storm > never starts by restarting or scaling the service that shows the symptom 0ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > retry_storm > every action carries an idempotency class, a reversibility assessment and a blast radius 1ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > unknown > is ordered least → most invasive and ends with escalation 0ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > unknown > never starts by restarting or scaling the service that shows the symptom 0ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > unknown > every action carries an idempotency class, a reversibility assessment and a blast radius 0ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > pool overflow: offers the Git revert (not allowlisted) and the live patch, 200 restored 2ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > no supported cause: the plan is escalation only 0ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > the plan digest is stable for identical inputs (loop detection relies on it) 1ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > re-plan against the live value (scenario H/M: the revert already landed) > cause already reverted (live = previous value): the same revert is not proposed again 1ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > re-plan against the live value (scenario H/M: the revert already landed) > …it climbs to the next rung: load shedding on the route (circuit-break), then escalation 1ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > re-plan against the live value (scenario H/M: the revert already landed) > …even when the mechanism was not yet classified as a retry storm, a landed revert means shed load, not revert 0ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > re-plan against the live value (scenario H/M: the revert already landed) > the re-plan digest differs from the first plan, so loop detection lets it proceed once 1ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > re-plan against the live value (scenario H/M: the revert already landed) > cause still live: the revert is proposed with args.from = the live value 0ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > re-plan against the live value (scenario H/M: the revert already landed) > live value drifted from Git: the precondition uses the live value, not the revision's 1ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > re-plan against the live value (scenario H/M: the revert already landed) > live value not observed (null/undefined): falls back to the revision's current value 0ms
+ ✓ tests/core/remediation.test.ts > planner: the recovery ladder (R4) > firstStepIsNotRestart catches a plan that starts by restarting the victim 0ms
+ ✓ tests/core/remediation.test.ts > executeOnce: idempotent, recorded replays (R5) > same key twice → one effect, two records (action_executed then action_replayed with the original outcome) 3ms
+ ✓ tests/core/remediation.test.ts > executeOnce: idempotent, recorded replays (R5) > a replay is answered with the original outcome even after the world moved on (idempotency before preconditions, Section 12) 0ms
+ ✓ tests/core/remediation.test.ts > executeOnce: idempotent, recorded replays (R5) > same key with different arguments → IDEMPOTENCY_KEY_REUSED, refusal recorded 0ms
+ ✓ tests/core/remediation.test.ts > executeOnce: idempotent, recorded replays (R5) > a failed precondition reserves nothing: the same key can run once the precondition holds 0ms
+ ✓ tests/core/remediation.test.ts > executeOnce: idempotent, recorded replays (R5) > an executor that throws is recorded as failed and is not re-run by a replay 1ms
+ ✓ tests/core/remediation.test.ts > executeOnce: idempotent, recorded replays (R5) > undo restores the previous value (Command: execute + undo) 0ms
+ ✓ tests/core/remediation.test.ts > runSaga: compensations run in reverse on failure (R11) > all steps succeed → completed, nothing compensated, no escalation 1ms
+ ✓ tests/core/remediation.test.ts > runSaga: compensations run in reverse on failure (R11) > failure at step 4 → its own partial work, then 3, 2, 1 are compensated, in that order; escalates 1ms
+ ✓ tests/core/remediation.test.ts > runSaga: compensations run in reverse on failure (R11) > steps without a compensation are skipped; a thrown error counts as failure 1ms
+ ✓ tests/core/remediation.test.ts > runSaga: compensations run in reverse on failure (R11) > a failing compensation is reported as compensation_failed (a human must look) 0ms
+ ✓ tests/core/remediation.test.ts > runSaga: compensations run in reverse on failure (R11) > the Git revert saga has the R11 steps, and a failed verify closes the PR and re-applies the previous revision 1ms
+ ✓ tests/core/remediation.test.ts > verification and loop detection (R6/R12) > recovered only after the indicator holds at target for the hold period 1ms
+ ✓ tests/core/remediation.test.ts > verification and loop detection (R6/R12) > scenario M: cause removed, symptom persists → not recovered, hold load shedding (no re-revert loop) 0ms
+ ✓ tests/core/remediation.test.ts > verification and loop detection (R6/R12) > cause still in effect and still failing → back to planning 0ms
+ ✓ tests/core/remediation.test.ts > verification and loop detection (R6/R12) > low traffic proves nothing (minRequests guard) 0ms
+ ✓ tests/core/remediation.test.ts > verification and loop detection (R6/R12) > scenario H: the same failed plan is never retried; the attempt budget escalates 0ms
+ ✓ tests/core/remediation.test.ts > verification and loop detection (R6/R12) > budget consumed is failed user requests over allowed failures (4,260 / 259,200 = 1.64%) 0ms
+ ✓ tests/telemetry/read.test.ts > run telemetry reader > fixture mode: a pass-through of the fixture ports, no gaps, not degraded 9ms
+ ✓ tests/telemetry/read.test.ts > run telemetry reader > fixture mode leaves the attribution untouched 1ms
+ ✓ tests/telemetry/read.test.ts > run telemetry reader > live mode, healthy: rows come from the live ports 3ms
+ ✓ tests/telemetry/read.test.ts > run telemetry reader > live backend degraded (breaker open): fails over to the Postgres copy and says so 3ms
+ ✓ tests/telemetry/read.test.ts > run telemetry reader > a live answer with no data is unknown, not zero: the backup path serves the signal 1ms
+ ✓ tests/telemetry/read.test.ts > run telemetry reader > partial live evidence keeps the live rows and lists the gaps as attribution unknowns 4ms
+ ✓ tests/telemetry/read.test.ts > run telemetry reader > collector down after the run's window: live rows kept, flagged degraded 1ms
+ ✓ tests/telemetry/read.test.ts > run telemetry reader > collector down inside the run's window: the live copy may be partial, so the backup path serves it 3ms
+ ✓ tests/telemetry/read.test.ts > run telemetry reader > both paths down: analysis stops, read-only, the store's error code is kept 3ms
+
+ Test Files  15 passed (15)
+      Tests  619 passed (619)
+   Start at  05:34:03
+   Duration  122.25s (tests 86%, import 13%, transform 1%)
+
+    Isolate  15 workers spawned · ~524ms startup each (spawn + environment, per file)
+             at least ~7.33s faster with isolate: false — reuses workers across files instead of one per file
+
+exit=0

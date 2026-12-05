@@ -1,0 +1,2329 @@
+{
+  "play": {
+    "run": {
+      "id": "RUN-A-20261205010551-704b",
+      "scenarioId": "A",
+      "title": "Connection pool collapsed",
+      "description": "A config sync lowers maxConnections 200→20 (and http1MaxPendingRequests 1024→10) on the ledger-service DestinationRule; payments-api returns fast 503 UO at 14.2%.",
+      "seed": 42,
+      "windowStartMs": 1796241600000,
+      "windowEndMs": 1796241900000,
+      "evaluationMs": 1796241900000,
+      "startedAtMs": 1796432751014
+    },
+    "counts": {
+      "requestObservations": 30000,
+      "metricSeries": 8,
+      "logLines": 3,
+      "traceSpans": 5,
+      "configRevisions": 2
+    },
+    "summary": {
+      "configVersion": 7,
+      "objective": 0.999,
+      "historyAssumption": "sustained",
+      "rawErrorRate": 0.142,
+      "userVisibleErrorRate": 0.142,
+      "removedByRule": {
+        "off_edge_path": 0,
+        "canary": 0,
+        "rate_limited": 0,
+        "retry_attempt": 0
+      },
+      "decision": "page",
+      "firingTier": 1,
+      "singleWindowBurn": 141.99999999999986,
+      "budgetConsumedFraction": 0.01643518518518517,
+      "metricPathAgrees": true
+    },
+    "incident": {
+      "id": "INC-629",
+      "status": "PLANNING"
+    }
+  },
+  "detail": {
+    "incident": {
+      "id": "INC-629",
+      "number": 629,
+      "runId": "RUN-A-20261205010551-704b",
+      "scenarioId": "A",
+      "service": "payments-api",
+      "summary": "payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page",
+      "status": "PLANNING",
+      "severity": "SEV-1",
+      "severityReason": "User-visible failures burn the 30-day budget at 142.0× over 60 min and 142.0× over 5 min, both above the tier 1 page threshold of 14.4×.",
+      "version": 8,
+      "attributedCause": {
+        "field": "trafficPolicy.connectionPool.tcp.maxConnections",
+        "objectKind": "DestinationRule",
+        "objectName": "ledger-service",
+        "revisionId": "CFG-014",
+        "changeEvent": "a41f9c2",
+        "currentValue": "20",
+        "previousValue": "200"
+      },
+      "attributionConfirmedBy": null,
+      "pendingApproval": null,
+      "createdAt": "2026-12-05T01:05:53.024Z",
+      "updatedAt": "2026-12-05T01:05:53.024Z",
+      "allowedCommands": [
+        "confirm_attribution",
+        "request_review",
+        "plan",
+        "request_approval",
+        "execute_auto",
+        "escalate"
+      ],
+      "clock": {
+        "nowMs": 1796241903710,
+        "now": "2026-12-02T20:05:03.710Z",
+        "note": "incident time = scenario evaluation time + wall time since the replay"
+      }
+    },
+    "indicator": {
+      "configVersion": 7,
+      "objective": 0.999,
+      "historyAssumption": "sustained",
+      "rawErrorRate": 0.142,
+      "userVisibleErrorRate": 0.142,
+      "removedByRule": {
+        "off_edge_path": 0,
+        "canary": 0,
+        "rate_limited": 0,
+        "retry_attempt": 0
+      },
+      "decision": "page",
+      "firingTier": 1,
+      "singleWindowBurn": 141.99999999999986,
+      "budgetConsumedFraction": 0.01643518518518517,
+      "metricPathAgrees": true,
+      "measured": {
+        "total": 30000,
+        "good": 25740,
+        "bad": 4260,
+        "errorRate": 0.142,
+        "sli": 0.858,
+        "noData": false
+      },
+      "raw": {
+        "total": 30000,
+        "good": 25740,
+        "bad": 4260,
+        "errorRate": 0.142,
+        "sli": 0.858,
+        "noData": false
+      },
+      "exclusions": [
+        {
+          "ruleId": "off_edge_path",
+          "label": "Off the edge request path",
+          "reason": "service is not on the edge request path (edgePath: false in the platform config)",
+          "removed": 0,
+          "samples": [],
+          "sliWithout": 0.858,
+          "errorRateWithout": 0.142,
+          "burnWithout": 141.99999999999986,
+          "operatorNotes": []
+        },
+        {
+          "ruleId": "canary",
+          "label": "Active canary route",
+          "reason": "rollout = canary",
+          "removed": 0,
+          "samples": [],
+          "sliWithout": 0.858,
+          "errorRateWithout": 0.142,
+          "burnWithout": 141.99999999999986,
+          "operatorNotes": []
+        },
+        {
+          "ruleId": "rate_limited",
+          "label": "Shed by mesh local rate limiter",
+          "reason": "mesh_rejected = true (429, response flag RL)",
+          "removed": 0,
+          "samples": [],
+          "sliWithout": 0.858,
+          "errorRateWithout": 0.142,
+          "burnWithout": 141.99999999999986,
+          "operatorNotes": []
+        },
+        {
+          "ruleId": "retry_attempt",
+          "label": "Retried attempts of one user request",
+          "reason": "attempt_number > 1 of the same request; the user sees one outcome",
+          "removed": 0,
+          "samples": [],
+          "sliWithout": 0.858,
+          "errorRateWithout": 0.142,
+          "burnWithout": 141.99999999999986,
+          "operatorNotes": []
+        }
+      ],
+      "exclusionNotesApplied": [],
+      "tiers": [
+        {
+          "tier": 1,
+          "threshold": 14.4,
+          "action": "page",
+          "long": {
+            "minutes": 60,
+            "coverage": 0.08333333333333333,
+            "counts": {
+              "total": 30000,
+              "good": 25740,
+              "bad": 4260,
+              "errorRate": 0.142,
+              "sli": 0.858,
+              "noData": false
+            },
+            "errorRateSustained": 0.142,
+            "errorRateCleanPrior": 0.011833333333333333,
+            "errorRate": 0.142,
+            "burn": 141.99999999999986
+          },
+          "short": {
+            "minutes": 5,
+            "coverage": 1,
+            "counts": {
+              "total": 30000,
+              "good": 25740,
+              "bad": 4260,
+              "errorRate": 0.142,
+              "sli": 0.858,
+              "noData": false
+            },
+            "errorRateSustained": 0.142,
+            "errorRateCleanPrior": 0.142,
+            "errorRate": 0.142,
+            "burn": 141.99999999999986
+          },
+          "fires": true,
+          "explanation": "Tier 1: 1h burn 142.0× and 5m burn 142.0× vs 14.4× → both over threshold, PAGE"
+        },
+        {
+          "tier": 2,
+          "threshold": 6,
+          "action": "page",
+          "long": {
+            "minutes": 360,
+            "coverage": 0.013888888888888888,
+            "counts": {
+              "total": 30000,
+              "good": 25740,
+              "bad": 4260,
+              "errorRate": 0.142,
+              "sli": 0.858,
+              "noData": false
+            },
+            "errorRateSustained": 0.142,
+            "errorRateCleanPrior": 0.0019722222222222224,
+            "errorRate": 0.142,
+            "burn": 141.99999999999986
+          },
+          "short": {
+            "minutes": 30,
+            "coverage": 0.16666666666666666,
+            "counts": {
+              "total": 30000,
+              "good": 25740,
+              "bad": 4260,
+              "errorRate": 0.142,
+              "sli": 0.858,
+              "noData": false
+            },
+            "errorRateSustained": 0.142,
+            "errorRateCleanPrior": 0.023666666666666666,
+            "errorRate": 0.142,
+            "burn": 141.99999999999986
+          },
+          "fires": true,
+          "explanation": "Tier 2: 6h burn 142.0× and 30m burn 142.0× vs 6× → both over threshold, PAGE"
+        },
+        {
+          "tier": 3,
+          "threshold": 3,
+          "action": "ticket",
+          "long": {
+            "minutes": 1440,
+            "coverage": 0.003472222222222222,
+            "counts": {
+              "total": 30000,
+              "good": 25740,
+              "bad": 4260,
+              "errorRate": 0.142,
+              "sli": 0.858,
+              "noData": false
+            },
+            "errorRateSustained": 0.142,
+            "errorRateCleanPrior": 0.0004930555555555556,
+            "errorRate": 0.142,
+            "burn": 141.99999999999986
+          },
+          "short": {
+            "minutes": 120,
+            "coverage": 0.041666666666666664,
+            "counts": {
+              "total": 30000,
+              "good": 25740,
+              "bad": 4260,
+              "errorRate": 0.142,
+              "sli": 0.858,
+              "noData": false
+            },
+            "errorRateSustained": 0.142,
+            "errorRateCleanPrior": 0.005916666666666666,
+            "errorRate": 0.142,
+            "burn": 141.99999999999986
+          },
+          "fires": true,
+          "explanation": "Tier 3: 1d burn 142.0× and 2h burn 142.0× vs 3× → both over threshold, TICKET"
+        },
+        {
+          "tier": 4,
+          "threshold": 1,
+          "action": "ticket",
+          "long": {
+            "minutes": 4320,
+            "coverage": 0.0011574074074074073,
+            "counts": {
+              "total": 30000,
+              "good": 25740,
+              "bad": 4260,
+              "errorRate": 0.142,
+              "sli": 0.858,
+              "noData": false
+            },
+            "errorRateSustained": 0.142,
+            "errorRateCleanPrior": 0.00016435185185185186,
+            "errorRate": 0.142,
+            "burn": 141.99999999999986
+          },
+          "short": {
+            "minutes": 360,
+            "coverage": 0.013888888888888888,
+            "counts": {
+              "total": 30000,
+              "good": 25740,
+              "bad": 4260,
+              "errorRate": 0.142,
+              "sli": 0.858,
+              "noData": false
+            },
+            "errorRateSustained": 0.142,
+            "errorRateCleanPrior": 0.0019722222222222224,
+            "errorRate": 0.142,
+            "burn": 141.99999999999986
+          },
+          "fires": true,
+          "explanation": "Tier 4: 3d burn 142.0× and 6h burn 142.0× vs 1× → both over threshold, TICKET"
+        }
+      ],
+      "budget": {
+        "requestRatePerSec": 100,
+        "allowedFailures": 259200.00000000023,
+        "consumedFailures": 4260,
+        "consumedFraction": 0.01643518518518517,
+        "remainingFraction": 0.9835648148148148
+      },
+      "latency": null
+    },
+    "attribution": {
+      "processing": {
+        "cause": {
+          "field": "trafficPolicy.connectionPool.tcp.maxConnections",
+          "objectKind": "DestinationRule",
+          "objectName": "ledger-service",
+          "revisionId": "CFG-014",
+          "changeEvent": "a41f9c2",
+          "currentValue": "20",
+          "previousValue": "200"
+        },
+        "evidence": [
+          "MET-A592",
+          "MET-A593",
+          "MET-A598",
+          "MET-A599",
+          "LOG-A567",
+          "LOG-A568",
+          "SPN-A186",
+          "SPN-A187",
+          "SPN-A188"
+        ],
+        "ruledOut": [
+          "ledger-service is down: 8/8 replicas ready, 0 restarts, 0 hosts ejected",
+          "payments-api itself is broken: 6/6 pods ready, 0 restarts; restarting or scaling it would not change a limit set elsewhere",
+          "Requests timing out: no 504 / UT among 4,260 failing attempts",
+          "Mesh rate limiting: no 429 / RL responses in the window",
+          "ledger-service returning genuine errors: no ledger-service SERVER span or counter reports a 5xx",
+          "A failing canary: no failing requests on a canary route"
+        ],
+        "by": {
+          "id": "attribution-engine",
+          "kind": "system",
+          "role": "platform"
+        },
+        "atMs": 1796241900000
+      },
+      "declined": null,
+      "confirmedBy": null,
+      "correctionsApplied": [],
+      "reviewRequests": [],
+      "corrections": [],
+      "analysis": {
+        "kind": "attributed",
+        "summary": "4,260 failing attempts are upstream connection-pool / pending-request overflow (response flag UO). Cause: DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200 → 20 (commit a41f9c2). payments-api is the symptom, not the cause.",
+        "mechanism": {
+          "mode": "pool_overflow",
+          "label": "Upstream connection-pool / pending-request overflow",
+          "signal": "response flag UO; upstream_rq_pending_overflow counts the 503s (upstream_cx_overflow fires first and only queues)",
+          "configuredLimit": true,
+          "restartHelps": false,
+          "attempts": 4260,
+          "userVisible": 4260,
+          "canaryAttempts": 0,
+          "statusCodes": [
+            503
+          ],
+          "flags": [
+            "UO"
+          ],
+          "services": [
+            "payments-api"
+          ],
+          "sampleIds": [
+            "REQ-00010",
+            "REQ-00012",
+            "REQ-00015",
+            "REQ-00026",
+            "REQ-00044"
+          ],
+          "caller": "payments-api",
+          "upstream": "ledger-service",
+          "segment": "all",
+          "pod": null
+        },
+        "candidates": [
+          {
+            "rank": 1,
+            "revision": {
+              "id": "CFG-014",
+              "source": "git",
+              "repository": "infra/mesh",
+              "path": "destinationrules/ledger-service.yaml",
+              "objectKind": "DestinationRule",
+              "objectName": "ledger-service",
+              "field": "trafficPolicy.connectionPool.tcp.maxConnections",
+              "previousValue": "200",
+              "currentValue": "20",
+              "commitSha": "a41f9c2",
+              "author": "farhana.akter@kolapata.example",
+              "authorKind": "human",
+              "mergedBy": "rakib.hasan@kolapata.example",
+              "committedAtMs": 1796241420000,
+              "mergedAtMs": 1796241490000,
+              "syncedAtMs": 1796241570000,
+              "message": "hotfix: cap ledger upstream connections during freeze",
+              "isEmergency": false
+            },
+            "fit": "direct",
+            "fitReason": "trafficPolicy.connectionPool.tcp.maxConnections caps connections/pending requests to ledger-service; overflow (UO) is exactly this limit being hit",
+            "target": "ledger-service",
+            "timing": {
+              "committedAtMs": 1796241420000,
+              "mergedAtMs": 1796241490000,
+              "syncedAtMs": 1796241570000,
+              "effectiveAtMs": 1796241570000,
+              "minutesBeforeOnset": 0.5,
+              "beforeOnset": true
+            },
+            "principals": {
+              "author": "farhana.akter@kolapata.example",
+              "authorKind": "human",
+              "mergedBy": "rakib.hasan@kolapata.example",
+              "mergedByKind": "human"
+            }
+          },
+          {
+            "rank": 2,
+            "revision": {
+              "id": "CFG-015",
+              "source": "git",
+              "repository": "infra/mesh",
+              "path": "destinationrules/ledger-service.yaml",
+              "objectKind": "DestinationRule",
+              "objectName": "ledger-service",
+              "field": "trafficPolicy.connectionPool.http.http1MaxPendingRequests",
+              "previousValue": "1024",
+              "currentValue": "10",
+              "commitSha": "a41f9c2",
+              "author": "farhana.akter@kolapata.example",
+              "authorKind": "human",
+              "mergedBy": "rakib.hasan@kolapata.example",
+              "committedAtMs": 1796241420000,
+              "mergedAtMs": 1796241490000,
+              "syncedAtMs": 1796241570000,
+              "message": "hotfix: cap ledger upstream connections during freeze",
+              "isEmergency": false
+            },
+            "fit": "direct",
+            "fitReason": "trafficPolicy.connectionPool.http.http1MaxPendingRequests caps connections/pending requests to ledger-service; overflow (UO) is exactly this limit being hit",
+            "target": "ledger-service",
+            "timing": {
+              "committedAtMs": 1796241420000,
+              "mergedAtMs": 1796241490000,
+              "syncedAtMs": 1796241570000,
+              "effectiveAtMs": 1796241570000,
+              "minutesBeforeOnset": 0.5,
+              "beforeOnset": true
+            },
+            "principals": {
+              "author": "farhana.akter@kolapata.example",
+              "authorKind": "human",
+              "mergedBy": "rakib.hasan@kolapata.example",
+              "mergedByKind": "human"
+            }
+          }
+        ],
+        "relatedChanges": [
+          {
+            "objectKind": "DestinationRule",
+            "objectName": "ledger-service",
+            "field": "trafficPolicy.connectionPool.http.http1MaxPendingRequests",
+            "previousValue": "1024",
+            "currentValue": "10",
+            "changeEvent": {
+              "kind": "revision",
+              "revisionId": "CFG-015",
+              "source": "git",
+              "repository": "infra/mesh",
+              "path": "destinationrules/ledger-service.yaml",
+              "commitSha": "a41f9c2",
+              "message": "hotfix: cap ledger upstream connections during freeze",
+              "committedAtMs": 1796241420000,
+              "mergedAtMs": 1796241490000,
+              "syncedAtMs": 1796241570000
+            },
+            "principals": {
+              "author": "farhana.akter@kolapata.example",
+              "authorKind": "human",
+              "mergedBy": "rakib.hasan@kolapata.example",
+              "mergedByKind": "human"
+            }
+          }
+        ],
+        "intent": {
+          "reading": "ambiguous",
+          "declaredEmergency": false,
+          "minutesSinceChange": 8,
+          "recentHuman": true,
+          "hints": [
+            "\"hotfix: cap ledger upstream connections during freeze\" reads like a deliberate mitigation, but no emergency was declared: intent is ambiguous and must be confirmed by a human.",
+            "Authored by human farhana.akter@kolapata.example 8 min before evaluation.",
+            "Merged by rakib.hasan@kolapata.example (human)."
+          ]
+        },
+        "ruledOut": [
+          {
+            "alternative": "ledger-service is down",
+            "reason": "8/8 replicas ready, 0 restarts, 0 hosts ejected"
+          },
+          {
+            "alternative": "payments-api itself is broken",
+            "reason": "6/6 pods ready, 0 restarts; restarting or scaling it would not change a limit set elsewhere"
+          },
+          {
+            "alternative": "Requests timing out",
+            "reason": "no 504 / UT among 4,260 failing attempts"
+          },
+          {
+            "alternative": "Mesh rate limiting",
+            "reason": "no 429 / RL responses in the window"
+          },
+          {
+            "alternative": "ledger-service returning genuine errors",
+            "reason": "no ledger-service SERVER span or counter reports a 5xx"
+          },
+          {
+            "alternative": "A failing canary",
+            "reason": "no failing requests on a canary route"
+          }
+        ],
+        "unknowns": [
+          "Whether the change was a deliberate mitigation: no emergency declaration or change record found."
+        ],
+        "missingEvidence": [],
+        "sourcesSearched": [
+          {
+            "source": "git",
+            "name": "git (change-event port)",
+            "reachable": null,
+            "returned": 2,
+            "relevant": 2,
+            "revisionIds": [
+              "CFG-014",
+              "CFG-015"
+            ],
+            "note": "searched git (change-event port) (git): 2 change(s), 2 fit the mechanism"
+          },
+          {
+            "source": "gitops",
+            "name": "gitops (change-event port)",
+            "reachable": null,
+            "returned": 0,
+            "relevant": 0,
+            "revisionIds": [],
+            "note": "searched gitops (change-event port) (gitops): no change in the window"
+          },
+          {
+            "source": "k8s_audit",
+            "name": "k8s audit (change-event port)",
+            "reachable": null,
+            "returned": 0,
+            "relevant": 0,
+            "revisionIds": [],
+            "note": "searched k8s audit (change-event port) (k8s_audit): no change in the window"
+          },
+          {
+            "source": "feature_flag",
+            "name": "feature flag (change-event port)",
+            "reachable": null,
+            "returned": 0,
+            "relevant": 0,
+            "revisionIds": [],
+            "note": "searched feature flag (change-event port) (feature_flag): no change in the window"
+          }
+        ],
+        "changeSearch": {
+          "searched": [
+            {
+              "source": "git",
+              "name": "infra/mesh",
+              "reachable": true,
+              "returned": 2,
+              "revisionIds": [
+                "CFG-014",
+                "CFG-015"
+              ],
+              "rejected": [],
+              "note": "searched infra/mesh (git): 2 change(s)"
+            },
+            {
+              "source": "gitops",
+              "name": "argocd-mesh",
+              "reachable": true,
+              "returned": 0,
+              "revisionIds": [],
+              "rejected": [],
+              "note": "searched argocd-mesh (gitops): 0 change(s)"
+            },
+            {
+              "source": "k8s_audit",
+              "name": "kubernetes-audit",
+              "reachable": true,
+              "returned": 0,
+              "revisionIds": [],
+              "rejected": [],
+              "note": "searched kubernetes-audit (k8s_audit): 0 change(s)"
+            },
+            {
+              "source": "feature_flag",
+              "name": "feature-flags",
+              "reachable": true,
+              "returned": 0,
+              "revisionIds": [],
+              "rejected": [],
+              "note": "searched feature-flags (feature_flag): 0 change(s)"
+            }
+          ],
+          "duplicates": []
+        },
+        "discriminators": [
+          {
+            "name": "CLIENT span without a SERVER span",
+            "observed": "1 failing CLIENT span(s) to ledger-service with no ledger-service SERVER span",
+            "implies": "the call never reached ledger-service: rejected locally by the pool limit",
+            "evidenceIds": [
+              "SPN-A188"
+            ]
+          }
+        ],
+        "mechanismNotes": [
+          "upstream_cx_active peaks at 20 = the new maxConnections (MET-A593): the limit is binding."
+        ],
+        "externalUpstream": null,
+        "externalDependency": null,
+        "meshExonerated": [],
+        "leads": []
+      }
+    },
+    "evidence": {
+      "refs": {
+        "metrics": [
+          {
+            "kind": "metric",
+            "id": "MET-A592",
+            "why": "upstream_cx_overflow = 5,310 (pool/pending limit reached)"
+          },
+          {
+            "kind": "metric",
+            "id": "MET-A593",
+            "why": "upstream_cx_active = 20 (pool/pending limit reached)"
+          },
+          {
+            "kind": "metric",
+            "id": "MET-A598",
+            "why": "gateway-edge reports 4,260 × 503 UO"
+          },
+          {
+            "kind": "metric",
+            "id": "MET-A599",
+            "why": "upstream_rq_pending_overflow = 4,260 (pool/pending limit reached)"
+          }
+        ],
+        "logs": [
+          {
+            "kind": "log",
+            "id": "LOG-A567",
+            "why": "payments-api: [2026-12-03T02:00:00.865+06:00] \"POST /v1/ledger/entries HTTP/1.1\" 503 UO upstream_reset_before_response_started{overflow} - \"-\" 0 81 2 -…"
+          },
+          {
+            "kind": "log",
+            "id": "LOG-A568",
+            "why": "payments-api: {\"lvl\":\"error\",\"lib\":\"resilient-http/2.8\",\"msg\":\"upstream connect error or disconnect/reset before headers. reset reason: overflow\",\"targ…"
+          }
+        ],
+        "spans": [
+          {
+            "kind": "span",
+            "id": "SPN-A186",
+            "why": "gateway-edge SERVER span 503"
+          },
+          {
+            "kind": "span",
+            "id": "SPN-A187",
+            "why": "payments-api SERVER span 503"
+          },
+          {
+            "kind": "span",
+            "id": "SPN-A188",
+            "why": "payments-api CLIENT → ledger-service returned 503 UO, and no ledger-service SERVER span exists: the call never reached it"
+          }
+        ],
+        "orphanClientSpans": [
+          "SPN-A188"
+        ]
+      },
+      "metrics": [
+        {
+          "id": "MET-A592",
+          "name": "upstream_cx_overflow",
+          "labels": {
+            "cluster": "outbound|8080||ledger-service.payments.svc.cluster.local",
+            "reporter": "payments-api"
+          },
+          "windowStartMs": 1796241600000,
+          "windowEndMs": 1796241900000,
+          "value": 5310
+        },
+        {
+          "id": "MET-A593",
+          "name": "upstream_cx_active",
+          "labels": {
+            "stat": "max",
+            "cluster": "outbound|8080||ledger-service.payments.svc.cluster.local",
+            "reporter": "payments-api"
+          },
+          "windowStartMs": 1796241600000,
+          "windowEndMs": 1796241900000,
+          "value": 20
+        },
+        {
+          "id": "MET-A598",
+          "name": "http_requests_errors_total",
+          "labels": {
+            "status": "503",
+            "rollout": "stable",
+            "service": "payments-api",
+            "reporter": "gateway-edge",
+            "response_flags": "UO"
+          },
+          "windowStartMs": 1796241600000,
+          "windowEndMs": 1796241900000,
+          "value": 4260
+        },
+        {
+          "id": "MET-A599",
+          "name": "upstream_rq_pending_overflow",
+          "labels": {
+            "cluster": "outbound|8080||ledger-service.payments.svc.cluster.local",
+            "reporter": "payments-api"
+          },
+          "windowStartMs": 1796241600000,
+          "windowEndMs": 1796241900000,
+          "value": 4260
+        }
+      ],
+      "logs": [
+        {
+          "id": "LOG-A567",
+          "tsMs": 1796241600865,
+          "service": "payments-api",
+          "level": "warning",
+          "message": "[2026-12-03T02:00:00.865+06:00] \"POST /v1/ledger/entries HTTP/1.1\" 503 UO upstream_reset_before_response_started{overflow} - \"-\" 0 81 2 - \"-\" \"payments-api/4.2.1\" \"rq-a723332e3943\" \"-\" \"-\" outbound|8080||ledger-service.payments.svc.cluster.local",
+          "traceId": "8a0bfb810e642ba6559c67e2792f216c"
+        },
+        {
+          "id": "LOG-A568",
+          "tsMs": 1796241600868,
+          "service": "payments-api",
+          "level": "error",
+          "message": "{\"lvl\":\"error\",\"lib\":\"resilient-http/2.8\",\"msg\":\"upstream connect error or disconnect/reset before headers. reset reason: overflow\",\"target\":\"ledger-service\",\"attempt\":1}",
+          "traceId": "8a0bfb810e642ba6559c67e2792f216c"
+        }
+      ],
+      "spans": [
+        {
+          "id": "SPN-A186",
+          "traceId": "8a0bfb810e642ba6559c67e2792f216c",
+          "spanId": "8de8a90ca9d2f2e5",
+          "parentSpanId": null,
+          "service": "gateway-edge",
+          "spanKind": "SERVER",
+          "statusCode": 503,
+          "attributes": {
+            "http.route": "/v1/payments/refund",
+            "http.response.status_code": 503
+          }
+        },
+        {
+          "id": "SPN-A187",
+          "traceId": "8a0bfb810e642ba6559c67e2792f216c",
+          "spanId": "bdd6eb8c73893068",
+          "parentSpanId": "8de8a90ca9d2f2e5",
+          "service": "payments-api",
+          "spanKind": "SERVER",
+          "statusCode": 503,
+          "attributes": {
+            "http.route": "/v1/payments/refund",
+            "http.response.status_code": 503
+          }
+        },
+        {
+          "id": "SPN-A188",
+          "traceId": "8a0bfb810e642ba6559c67e2792f216c",
+          "spanId": "8f39fae87d6b47d0",
+          "parentSpanId": "bdd6eb8c73893068",
+          "service": "payments-api",
+          "spanKind": "CLIENT",
+          "statusCode": 503,
+          "attributes": {
+            "note": "no ledger-service SERVER span exists for this call",
+            "peer.service": "ledger-service",
+            "upstream_cluster": "outbound|8080||ledger-service.payments.svc.cluster.local",
+            "envoy.response_flags": "UO",
+            "http.response.status_code": 503
+          }
+        }
+      ],
+      "revisions": [
+        {
+          "id": "CFG-014",
+          "source": "git",
+          "repository": "infra/mesh",
+          "path": "destinationrules/ledger-service.yaml",
+          "objectKind": "DestinationRule",
+          "objectName": "ledger-service",
+          "field": "trafficPolicy.connectionPool.tcp.maxConnections",
+          "previousValue": "200",
+          "currentValue": "20",
+          "commitSha": "a41f9c2",
+          "author": "farhana.akter@kolapata.example",
+          "authorKind": "human",
+          "mergedBy": "rakib.hasan@kolapata.example",
+          "committedAtMs": 1796241420000,
+          "mergedAtMs": 1796241490000,
+          "syncedAtMs": 1796241570000,
+          "message": "hotfix: cap ledger upstream connections during freeze",
+          "isEmergency": false
+        },
+        {
+          "id": "CFG-015",
+          "source": "git",
+          "repository": "infra/mesh",
+          "path": "destinationrules/ledger-service.yaml",
+          "objectKind": "DestinationRule",
+          "objectName": "ledger-service",
+          "field": "trafficPolicy.connectionPool.http.http1MaxPendingRequests",
+          "previousValue": "1024",
+          "currentValue": "10",
+          "commitSha": "a41f9c2",
+          "author": "farhana.akter@kolapata.example",
+          "authorKind": "human",
+          "mergedBy": "rakib.hasan@kolapata.example",
+          "committedAtMs": 1796241420000,
+          "mergedAtMs": 1796241490000,
+          "syncedAtMs": 1796241570000,
+          "message": "hotfix: cap ledger upstream connections during freeze",
+          "isEmergency": false
+        }
+      ]
+    },
+    "blastRadius": {
+      "userVisible": {
+        "total": 30000,
+        "good": 25740,
+        "bad": 4260,
+        "errorRate": 0.142,
+        "sli": 0.858,
+        "noData": false
+      },
+      "internal": {
+        "total": 30000,
+        "good": 25740,
+        "bad": 4260,
+        "errorRate": 0.142,
+        "sli": 0.858,
+        "noData": false
+      },
+      "amplification": {
+        "userRequests": 30000,
+        "attempts": 30000,
+        "retryAttempts": 0,
+        "failedUserRequests": 4260,
+        "failedAttempts": 4260,
+        "attemptsPerFailedRequest": 1,
+        "loadAmplification": 1,
+        "fromMetrics": null
+      },
+      "affectedServices": [
+        {
+          "service": "payments-api",
+          "owner": "TEAM-PAYMENTS",
+          "role": "symptom",
+          "reason": "returns the errors users see; it is the victim, not the cause"
+        },
+        {
+          "service": "ledger-service",
+          "owner": "TEAM-LEDGER",
+          "role": "constrained",
+          "reason": "healthy, but payments-api is allowed fewer connections to it than it needs (pool overflow)"
+        }
+      ],
+      "excludedServices": [],
+      "routes": [
+        {
+          "route": "/v1/payments/charge",
+          "requests": 18101,
+          "failed": 2533,
+          "errorRate": 0.13993702005414066
+        },
+        {
+          "route": "/v1/payments/status",
+          "requests": 5894,
+          "failed": 865,
+          "errorRate": 0.14675941635561587
+        },
+        {
+          "route": "/v1/payments/refund",
+          "requests": 6005,
+          "failed": 862,
+          "errorRate": 0.14354704412989175
+        }
+      ],
+      "pods": [
+        {
+          "pod": "payments-api-657b3-04f3e",
+          "attempts": 4994,
+          "failed": 725,
+          "errorRate": 0.14517420905086104
+        },
+        {
+          "pod": "payments-api-657b3-5b156",
+          "attempts": 4951,
+          "failed": 722,
+          "errorRate": 0.14582912542920623
+        },
+        {
+          "pod": "payments-api-657b3-a7701",
+          "attempts": 5038,
+          "failed": 711,
+          "errorRate": 0.14112743152044463
+        },
+        {
+          "pod": "payments-api-657b3-afdb8",
+          "attempts": 5038,
+          "failed": 706,
+          "errorRate": 0.14013497419610957
+        },
+        {
+          "pod": "payments-api-657b3-4dbe8",
+          "attempts": 5006,
+          "failed": 706,
+          "errorRate": 0.14103076308429885
+        },
+        {
+          "pod": "payments-api-657b3-b9e1c",
+          "attempts": 4973,
+          "failed": 690,
+          "errorRate": 0.13874924592801127
+        }
+      ],
+      "canary": null,
+      "shed": null,
+      "subset": null
+    },
+    "severity": {
+      "current": "SEV-1",
+      "reason": "User-visible failures burn the 30-day budget at 142.0× over 60 min and 142.0× over 5 min, both above the tier 1 page threshold of 14.4×.",
+      "assessed": {
+        "severity": "SEV-1",
+        "reason": "User-visible failures burn the 30-day budget at 142.0× over 60 min and 142.0× over 5 min, both above the tier 1 page threshold of 14.4×.",
+        "threshold": 14.4,
+        "basis": [
+          "user-visible error rate 14.200% (4,260 of 30,000)",
+          "internal attempt error rate 14.20%",
+          "burn 142.0× (60m) / 142.0× (5m)"
+        ],
+        "unattributed": false
+      }
+    },
+    "plan": {
+      "id": "PLAN-629-1",
+      "notes": [
+        "Not proposed: restarting or scaling payments-api; it shows the symptom but is not the cause.",
+        "Not proposed: more retries; they add load to a saturated connection pool.",
+        "1. Roll back: Revert a41f9c2 through Git",
+        "2. Roll back: Patch live DestinationRule/ledger-service back to 200",
+        "3. Escalate to a human: Escalate to a human with the evidence bundle"
+      ],
+      "digest": "66e2fd8a51c4e5a4",
+      "actions": [
+        {
+          "id": "ACT-1-1",
+          "args": {
+            "to": "200",
+            "from": "20",
+            "field": "trafficPolicy.connectionPool.tcp.maxConnections",
+            "object": "DestinationRule/ledger-service",
+            "revert_of": "a41f9c2"
+          },
+          "level": "roll_back",
+          "title": "Revert a41f9c2 through Git",
+          "target": {
+            "kind": "DestinationRule",
+            "name": "ledger-service",
+            "path": "destinationrules/ledger-service.yaml",
+            "field": "trafficPolicy.connectionPool.tcp.maxConnections",
+            "repository": "infra/mesh"
+          },
+          "channel": "git_pr",
+          "rationale": "DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections changed 200 → 20 in a41f9c2; the mesh enforces it at payments-api's sidecar.",
+          "reversible": true,
+          "allowlisted": false,
+          "blastRadius": {
+            "scope": "single_object",
+            "objects": [
+              "DestinationRule/ledger-service"
+            ],
+            "services": [
+              "ledger-service"
+            ],
+            "description": "one field of DestinationRule/ledger-service"
+          },
+          "description": "Open a pull request in infra/mesh setting trafficPolicy.connectionPool.tcp.maxConnections back from 20 to 200",
+          "idempotency": "idempotent",
+          "ladderIndex": 4,
+          "reversibility": "revert the revert; Git keeps the full history",
+          "revertsRevisionId": "CFG-014"
+        },
+        {
+          "id": "ACT-1-2",
+          "args": {
+            "to": "200",
+            "from": "20",
+            "field": "trafficPolicy.connectionPool.tcp.maxConnections",
+            "object": "DestinationRule/ledger-service",
+            "revert_of": "a41f9c2"
+          },
+          "level": "roll_back",
+          "title": "Patch live DestinationRule/ledger-service back to 200",
+          "target": {
+            "kind": "DestinationRule",
+            "name": "ledger-service",
+            "path": "destinationrules/ledger-service.yaml",
+            "field": "trafficPolicy.connectionPool.tcp.maxConnections",
+            "repository": "infra/mesh"
+          },
+          "channel": "live_cluster",
+          "rationale": "Fastest path, but Git still declares the bad value: a self-healing controller would undo it.",
+          "reversible": true,
+          "allowlisted": true,
+          "blastRadius": {
+            "scope": "single_object",
+            "objects": [
+              "DestinationRule/ledger-service"
+            ],
+            "services": [
+              "ledger-service"
+            ],
+            "description": "one field of DestinationRule/ledger-service"
+          },
+          "description": "Apply trafficPolicy.connectionPool.tcp.maxConnections=200 directly to the running cluster (out of band)",
+          "idempotency": "idempotent",
+          "ladderIndex": 4,
+          "reversibility": "re-apply 20; Git still holds 20",
+          "revertsRevisionId": "CFG-014"
+        },
+        {
+          "id": "ACT-1-3",
+          "args": {
+            "to": "sre-on-call"
+          },
+          "level": "escalate",
+          "title": "Escalate to a human with the evidence bundle",
+          "channel": "none",
+          "rationale": "Always available as the last step.",
+          "reversible": true,
+          "allowlisted": true,
+          "blastRadius": {
+            "scope": "none",
+            "objects": [],
+            "services": [],
+            "description": "no system change"
+          },
+          "description": "Hand ownership to the on-call engineer with the attribution, evidence and plan history",
+          "idempotency": "idempotent",
+          "ladderIndex": 6,
+          "reversibility": "a human may hand back at any time"
+        }
+      ],
+      "incidentId": "INC-629",
+      "recommendedActionId": "ACT-1-1",
+      "gates": [
+        {
+          "actionId": "ACT-1-1",
+          "argsDigest": "1f3a02a58b7434bb",
+          "approverRole": "platform-engineer",
+          "approval": null,
+          "decision": {
+            "outcome": "requires_approval",
+            "approverRole": "platform-engineer",
+            "escalate": false,
+            "heldBy": [
+              "human_recency",
+              "autonomy",
+              "approval"
+            ],
+            "trace": [
+              {
+                "outcome": "hold",
+                "reason": "farhana.akter@kolapata.example, merged by rakib.hasan@kolapata.example changed DestinationRule/ledger-service (trafficPolicy.connectionPool.tcp.maxConnections: 200 → 20) 8 min ago, synced 5 min ago (< 30 min). A human owns this change: propose and wait.",
+                "facts": {
+                  "author": "farhana.akter@kolapata.example",
+                  "ageMinutes": 8,
+                  "limitMinutes": 30,
+                  "commit": "a41f9c2"
+                },
+                "guardId": "human_recency",
+                "guardName": "Recent human change",
+                "order": 1
+              },
+              {
+                "outcome": "pass",
+                "reason": "Message \"hotfix: cap ledger upstream connections during freeze\" hints at intent but does not match the declared pattern ^EMERGENCY-; read as evidence, not as a declaration",
+                "facts": {
+                  "ambiguousIntent": true
+                },
+                "guardId": "emergency",
+                "guardName": "Declared emergency",
+                "order": 2
+              },
+              {
+                "outcome": "pass",
+                "reason": "argocd-mesh does not manage destinationrules/ledger-service.yaml",
+                "guardId": "self_heal",
+                "guardName": "Self-healing controller ownership",
+                "order": 3
+              },
+              {
+                "outcome": "pass",
+                "reason": "No closed sync window applies",
+                "guardId": "sync_window",
+                "guardName": "Sync window",
+                "order": 4
+              },
+              {
+                "outcome": "pass",
+                "reason": "No live change to a GitOps-managed object",
+                "guardId": "silent_regression",
+                "guardName": "GitOps silent-regression prediction",
+                "order": 5
+              },
+              {
+                "outcome": "pass",
+                "reason": "Idempotent and reversible: revert the revert; Git keeps the full history",
+                "guardId": "idempotency",
+                "guardName": "Idempotency and reversibility",
+                "order": 6
+              },
+              {
+                "outcome": "pass",
+                "reason": "Limited to one field of DestinationRule/ledger-service",
+                "facts": {
+                  "objects": 1
+                },
+                "guardId": "blast_radius",
+                "guardName": "Blast radius",
+                "order": 7
+              },
+              {
+                "outcome": "hold",
+                "reason": "Autonomy L2: a named human must approve this exact action and its arguments",
+                "guardId": "autonomy",
+                "guardName": "Autonomy level",
+                "order": 8
+              },
+              {
+                "outcome": "hold",
+                "reason": "Needs approval from a platform-engineer: Recent human change, Autonomy level",
+                "approverRole": "platform-engineer",
+                "guardId": "approval",
+                "guardName": "Human approval",
+                "order": 9
+              }
+            ],
+            "summary": "Held for approval by a platform-engineer. farhana.akter@kolapata.example, merged by rakib.hasan@kolapata.example changed DestinationRule/ledger-service (trafficPolicy.connectionPool.tcp.maxConnections: 200 → 20) 8 min ago, synced 5 min ago (< 30 min). A human owns this change: propose and wait. Autonomy L2: a named human must approve this exact action and its arguments"
+          },
+          "exemptFromGate": false
+        },
+        {
+          "actionId": "ACT-1-2",
+          "argsDigest": "f890a6cd9f4c9d33",
+          "approverRole": "platform-engineer",
+          "approval": null,
+          "decision": {
+            "outcome": "requires_approval",
+            "approverRole": "platform-engineer",
+            "escalate": false,
+            "heldBy": [
+              "human_recency",
+              "silent_regression",
+              "autonomy",
+              "approval"
+            ],
+            "trace": [
+              {
+                "outcome": "hold",
+                "reason": "farhana.akter@kolapata.example, merged by rakib.hasan@kolapata.example changed DestinationRule/ledger-service (trafficPolicy.connectionPool.tcp.maxConnections: 200 → 20) 8 min ago, synced 5 min ago (< 30 min). A human owns this change: propose and wait.",
+                "facts": {
+                  "author": "farhana.akter@kolapata.example",
+                  "ageMinutes": 8,
+                  "limitMinutes": 30,
+                  "commit": "a41f9c2"
+                },
+                "guardId": "human_recency",
+                "guardName": "Recent human change",
+                "order": 1
+              },
+              {
+                "outcome": "pass",
+                "reason": "Message \"hotfix: cap ledger upstream connections during freeze\" hints at intent but does not match the declared pattern ^EMERGENCY-; read as evidence, not as a declaration",
+                "facts": {
+                  "ambiguousIntent": true
+                },
+                "guardId": "emergency",
+                "guardName": "Declared emergency",
+                "order": 2
+              },
+              {
+                "outcome": "pass",
+                "reason": "argocd-mesh does not manage destinationrules/ledger-service.yaml",
+                "guardId": "self_heal",
+                "guardName": "Self-healing controller ownership",
+                "order": 3
+              },
+              {
+                "outcome": "pass",
+                "reason": "No closed sync window applies",
+                "guardId": "sync_window",
+                "guardName": "Sync window",
+                "order": 4
+              },
+              {
+                "outcome": "hold",
+                "reason": "Silent regression predicted: argocd-mesh leaves drift alone (self-heal off) but syncs every new Git revision automatically; the next sync of infra/mesh re-applies DestinationRule/ledger-service with trafficPolicy.connectionPool.tcp.maxConnections = 20. When that happens depends on the next merge to the repository, not on the clock: the fix can disappear with an unrelated commit. Change trafficPolicy.connectionPool.tcp.maxConnections to 200 in infra/mesh/destinationrules/ledger-service.yaml through a pull request first; then the controller applies the fix instead of undoing it.",
+                "facts": {
+                  "controller": "argocd-mesh",
+                  "risk": "may_regress"
+                },
+                "guardId": "silent_regression",
+                "guardName": "GitOps silent-regression prediction",
+                "order": 5
+              },
+              {
+                "outcome": "pass",
+                "reason": "Idempotent and reversible: re-apply 20; Git still holds 20",
+                "guardId": "idempotency",
+                "guardName": "Idempotency and reversibility",
+                "order": 6
+              },
+              {
+                "outcome": "pass",
+                "reason": "Limited to one field of DestinationRule/ledger-service",
+                "facts": {
+                  "objects": 1
+                },
+                "guardId": "blast_radius",
+                "guardName": "Blast radius",
+                "order": 7
+              },
+              {
+                "outcome": "hold",
+                "reason": "Autonomy L2: a named human must approve this exact action and its arguments",
+                "guardId": "autonomy",
+                "guardName": "Autonomy level",
+                "order": 8
+              },
+              {
+                "outcome": "hold",
+                "reason": "Needs approval from a platform-engineer: Recent human change, GitOps silent-regression prediction, Autonomy level",
+                "approverRole": "platform-engineer",
+                "guardId": "approval",
+                "guardName": "Human approval",
+                "order": 9
+              }
+            ],
+            "summary": "Held for approval by a platform-engineer. farhana.akter@kolapata.example, merged by rakib.hasan@kolapata.example changed DestinationRule/ledger-service (trafficPolicy.connectionPool.tcp.maxConnections: 200 → 20) 8 min ago, synced 5 min ago (< 30 min). A human owns this change: propose and wait. Silent regression predicted: argocd-mesh leaves drift alone (self-heal off) but syncs every new Git revision automatically; the next sync of infra/mesh re-applies DestinationRule/ledger-service with trafficPolicy.connectionPool.tcp.maxConnections = 20. When that happens depends on the next merge to the repository, not on the clock: the fix can disappear with an unrelated commit. Change trafficPolicy.connectionPool.tcp.maxConnections to 200 in infra/mesh/destinationrules/ledger-service.yaml through a pull request first; then the controller applies the fix instead of undoing it. Autonomy L2: a named human must approve this exact action and its arguments"
+          },
+          "exemptFromGate": false
+        },
+        {
+          "actionId": "ACT-1-3",
+          "argsDigest": "b5a1e46304f75ca9",
+          "approverRole": "sre-on-call",
+          "approval": null,
+          "decision": {
+            "outcome": "execute",
+            "mode": "autonomous",
+            "escalate": false,
+            "heldBy": [],
+            "trace": [
+              {
+                "outcome": "pass",
+                "reason": "escalation changes no system; always allowed, even with the kill switch",
+                "facts": {
+                  "escalationExempt": true
+                },
+                "guardId": "human_recency",
+                "guardName": "Recent human change",
+                "order": 1
+              },
+              {
+                "outcome": "pass",
+                "reason": "escalation changes no system; always allowed, even with the kill switch",
+                "facts": {
+                  "escalationExempt": true
+                },
+                "guardId": "emergency",
+                "guardName": "Declared emergency",
+                "order": 2
+              },
+              {
+                "outcome": "pass",
+                "reason": "escalation changes no system; always allowed, even with the kill switch",
+                "facts": {
+                  "escalationExempt": true
+                },
+                "guardId": "self_heal",
+                "guardName": "Self-healing controller ownership",
+                "order": 3
+              },
+              {
+                "outcome": "pass",
+                "reason": "escalation changes no system; always allowed, even with the kill switch",
+                "facts": {
+                  "escalationExempt": true
+                },
+                "guardId": "sync_window",
+                "guardName": "Sync window",
+                "order": 4
+              },
+              {
+                "outcome": "pass",
+                "reason": "No live change to a GitOps-managed object",
+                "guardId": "silent_regression",
+                "guardName": "GitOps silent-regression prediction",
+                "order": 5
+              },
+              {
+                "outcome": "pass",
+                "reason": "escalation changes no system; always allowed, even with the kill switch",
+                "facts": {
+                  "escalationExempt": true
+                },
+                "guardId": "idempotency",
+                "guardName": "Idempotency and reversibility",
+                "order": 6
+              },
+              {
+                "outcome": "pass",
+                "reason": "escalation changes no system; always allowed, even with the kill switch",
+                "facts": {
+                  "escalationExempt": true
+                },
+                "guardId": "blast_radius",
+                "guardName": "Blast radius",
+                "order": 7
+              },
+              {
+                "outcome": "pass",
+                "reason": "escalation changes no system; always allowed, even with the kill switch",
+                "facts": {
+                  "escalationExempt": true
+                },
+                "guardId": "autonomy",
+                "guardName": "Autonomy level",
+                "order": 8
+              },
+              {
+                "outcome": "pass",
+                "reason": "escalation changes no system; always allowed, even with the kill switch",
+                "facts": {
+                  "escalationExempt": true
+                },
+                "guardId": "approval",
+                "guardName": "Human approval",
+                "order": 9
+              }
+            ],
+            "summary": "Escalation changes no system: always allowed, at any autonomy level and with the kill switch on"
+          },
+          "exemptFromGate": true
+        }
+      ],
+      "autonomy": "L2",
+      "effectiveAutonomy": "L2"
+    },
+    "planHistory": [
+      {
+        "id": "PLAN-629-1",
+        "digest": "66e2fd8a51c4e5a4",
+        "actions": 3
+      }
+    ],
+    "pendingApproval": null,
+    "decisions": {
+      "approvals": [],
+      "corrections": [],
+      "reviewRequests": []
+    },
+    "verification": null,
+    "postRemediation": null,
+    "correlation": null,
+    "processing": {
+      "failedVerifications": 0,
+      "attribution": {
+        "cause": {
+          "field": "trafficPolicy.connectionPool.tcp.maxConnections",
+          "objectKind": "DestinationRule",
+          "objectName": "ledger-service",
+          "revisionId": "CFG-014",
+          "changeEvent": "a41f9c2",
+          "currentValue": "20",
+          "previousValue": "200"
+        },
+        "evidence": [
+          "MET-A592",
+          "MET-A593",
+          "MET-A598",
+          "MET-A599",
+          "LOG-A567",
+          "LOG-A568",
+          "SPN-A186",
+          "SPN-A187",
+          "SPN-A188"
+        ],
+        "ruledOut": [
+          "ledger-service is down: 8/8 replicas ready, 0 restarts, 0 hosts ejected",
+          "payments-api itself is broken: 6/6 pods ready, 0 restarts; restarting or scaling it would not change a limit set elsewhere",
+          "Requests timing out: no 504 / UT among 4,260 failing attempts",
+          "Mesh rate limiting: no 429 / RL responses in the window",
+          "ledger-service returning genuine errors: no ledger-service SERVER span or counter reports a 5xx",
+          "A failing canary: no failing requests on a canary route"
+        ],
+        "by": {
+          "id": "attribution-engine",
+          "kind": "system",
+          "role": "platform"
+        },
+        "atMs": 1796241900000
+      },
+      "planId": "PLAN-629-1"
+    },
+    "closures": [],
+    "reopenings": [],
+    "escalations": [],
+    "remediation": {
+      "executions": [],
+      "cluster": [
+        {
+          "objectRef": "DestinationRule/ledger-service",
+          "field": "trafficPolicy.connectionPool.http.http1MaxPendingRequests",
+          "value": "10",
+          "version": 1,
+          "updatedBy": "seed:CFG-015",
+          "updatedAtMs": 1796432753133
+        },
+        {
+          "objectRef": "DestinationRule/ledger-service",
+          "field": "trafficPolicy.connectionPool.tcp.maxConnections",
+          "value": "20",
+          "version": 1,
+          "updatedBy": "seed:CFG-014",
+          "updatedAtMs": 1796432753129
+        }
+      ],
+      "clusterChanges": [],
+      "pullRequests": []
+    },
+    "liveRemediations": [],
+    "settings": {
+      "autonomy": "L2",
+      "killSwitch": false,
+      "effectiveAutonomy": "L2",
+      "gitCiDelayMs": 0,
+      "updatedBy": "manager-demo",
+      "updatedAtMs": 1796432742154
+    },
+    "notifications": [
+      {
+        "id": "3457",
+        "outbox_id": "3458",
+        "channel": "incident",
+        "subject": "INC-629: cause attributed",
+        "body": "DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections: 200 → 20 (a41f9c2)",
+        "entity_id": "INC-629",
+        "created_at": "2026-12-05T01:05:53.984Z"
+      },
+      {
+        "id": "3456",
+        "outbox_id": "3457",
+        "channel": "incident",
+        "subject": "INC-629: severity changed",
+        "body": "User-visible failures burn the 30-day budget at 142.0× over 60 min and 142.0× over 5 min, both above the tier 1 page threshold of 14.4×.",
+        "entity_id": "INC-629",
+        "created_at": "2026-12-05T01:05:53.984Z"
+      },
+      {
+        "id": "3455",
+        "outbox_id": "3456",
+        "channel": "oncall",
+        "subject": "INC-629: incident detected",
+        "body": "payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page",
+        "entity_id": "INC-629",
+        "created_at": "2026-12-05T01:05:53.984Z"
+      }
+    ],
+    "history": [
+      {
+        "version": 1,
+        "id": "EVT-57be8654-f95a-481b-8f11-f462f2939b3b",
+        "type": "incident_detected",
+        "actor": {
+          "id": "platform",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:05:53.024Z",
+        "lifecycle": true,
+        "payload": {
+          "summary": "payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page",
+          "severity": "SEV-1",
+          "severityReason": "User-visible failures burn the 30-day budget at 142.0× over 60 min and 142.0× over 5 min, both above the tier 1 page threshold of 14.4×."
+        }
+      },
+      {
+        "version": 2,
+        "id": "EVT-fc4d7da6-51ff-4a5a-8887-f7c77bcf3298",
+        "type": "severity_changed",
+        "actor": {
+          "id": "platform",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:05:53.024Z",
+        "lifecycle": true,
+        "payload": {
+          "to": "SEV-1",
+          "reason": "User-visible failures burn the 30-day budget at 142.0× over 60 min and 142.0× over 5 min, both above the tier 1 page threshold of 14.4×."
+        }
+      },
+      {
+        "version": 3,
+        "id": "EVT-1e326f83-0084-4840-a622-cb72456da5a8",
+        "type": "indicator_computed",
+        "actor": {
+          "id": "platform",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:05:53.024Z",
+        "lifecycle": true,
+        "payload": {
+          "runId": "RUN-A-20261205010551-704b",
+          "latency": null,
+          "decision": "page",
+          "objective": 0.999,
+          "firingTier": 1,
+          "scenarioId": "A",
+          "rawErrorRate": 0.142,
+          "configVersion": 7,
+          "removedByRule": {
+            "canary": 0,
+            "rate_limited": 0,
+            "off_edge_path": 0,
+            "retry_attempt": 0
+          },
+          "metricPathAgrees": true,
+          "singleWindowBurn": 141.99999999999986,
+          "historyAssumption": "sustained",
+          "userVisibleErrorRate": 0.142,
+          "budgetConsumedFraction": 0.01643518518518517
+        }
+      },
+      {
+        "version": 4,
+        "id": "EVT-bd9999c9-e257-4060-a27d-bef5f0d6b508",
+        "type": "status_changed",
+        "actor": {
+          "id": "attribution-engine",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:05:53.024Z",
+        "lifecycle": true,
+        "payload": {
+          "to": "ATTRIBUTING",
+          "from": "DETECTED",
+          "command": "start_attribution"
+        }
+      },
+      {
+        "version": 5,
+        "id": "EVT-4c518d22-59fd-4ee1-8290-3767cfa46028",
+        "type": "cause_attributed",
+        "actor": {
+          "id": "attribution-engine",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:05:53.024Z",
+        "lifecycle": true,
+        "payload": {
+          "kind": "attributed",
+          "cause": {
+            "field": "trafficPolicy.connectionPool.tcp.maxConnections",
+            "objectKind": "DestinationRule",
+            "objectName": "ledger-service",
+            "revisionId": "CFG-014",
+            "changeEvent": "a41f9c2",
+            "currentValue": "20",
+            "previousValue": "200"
+          },
+          "intent": {
+            "hints": [
+              "\"hotfix: cap ledger upstream connections during freeze\" reads like a deliberate mitigation, but no emergency was declared: intent is ambiguous and must be confirmed by a human.",
+              "Authored by human farhana.akter@kolapata.example 8 min before evaluation.",
+              "Merged by rakib.hasan@kolapata.example (human)."
+            ],
+            "reading": "ambiguous",
+            "recentHuman": true,
+            "declaredEmergency": false,
+            "minutesSinceChange": 8
+          },
+          "summary": "4,260 failing attempts are upstream connection-pool / pending-request overflow (response flag UO). Cause: DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200 → 20 (commit a41f9c2). payments-api is the symptom, not the cause.",
+          "evidence": [
+            "MET-A592",
+            "MET-A593",
+            "MET-A598",
+            "MET-A599",
+            "LOG-A567",
+            "LOG-A568",
+            "SPN-A186",
+            "SPN-A187",
+            "SPN-A188"
+          ],
+          "ruledOut": [
+            "ledger-service is down: 8/8 replicas ready, 0 restarts, 0 hosts ejected",
+            "payments-api itself is broken: 6/6 pods ready, 0 restarts; restarting or scaling it would not change a limit set elsewhere",
+            "Requests timing out: no 504 / UT among 4,260 failing attempts",
+            "Mesh rate limiting: no 429 / RL responses in the window",
+            "ledger-service returning genuine errors: no ledger-service SERVER span or counter reports a 5xx",
+            "A failing canary: no failing requests on a canary route"
+          ],
+          "unknowns": [
+            "Whether the change was a deliberate mitigation: no emergency declaration or change record found."
+          ],
+          "mechanism": {
+            "pod": null,
+            "mode": "pool_overflow",
+            "flags": [
+              "UO"
+            ],
+            "label": "Upstream connection-pool / pending-request overflow",
+            "caller": "payments-api",
+            "signal": "response flag UO; upstream_rq_pending_overflow counts the 503s (upstream_cx_overflow fires first and only queues)",
+            "segment": "all",
+            "attempts": 4260,
+            "services": [
+              "payments-api"
+            ],
+            "upstream": "ledger-service",
+            "sampleIds": [
+              "REQ-00010",
+              "REQ-00012",
+              "REQ-00015",
+              "REQ-00026",
+              "REQ-00044"
+            ],
+            "statusCodes": [
+              503
+            ],
+            "userVisible": 4260,
+            "restartHelps": false,
+            "canaryAttempts": 0,
+            "configuredLimit": true
+          },
+          "correlation": null,
+          "changeSearch": {
+            "searched": [
+              {
+                "name": "infra/mesh",
+                "note": "searched infra/mesh (git): 2 change(s)",
+                "source": "git",
+                "rejected": [],
+                "returned": 2,
+                "reachable": true,
+                "revisionIds": [
+                  "CFG-014",
+                  "CFG-015"
+                ]
+              },
+              {
+                "name": "argocd-mesh",
+                "note": "searched argocd-mesh (gitops): 0 change(s)",
+                "source": "gitops",
+                "rejected": [],
+                "returned": 0,
+                "reachable": true,
+                "revisionIds": []
+              },
+              {
+                "name": "kubernetes-audit",
+                "note": "searched kubernetes-audit (k8s_audit): 0 change(s)",
+                "source": "k8s_audit",
+                "rejected": [],
+                "returned": 0,
+                "reachable": true,
+                "revisionIds": []
+              },
+              {
+                "name": "feature-flags",
+                "note": "searched feature-flags (feature_flag): 0 change(s)",
+                "source": "feature_flag",
+                "rejected": [],
+                "returned": 0,
+                "reachable": true,
+                "revisionIds": []
+              }
+            ],
+            "duplicates": []
+          },
+          "relatedChanges": [
+            {
+              "field": "trafficPolicy.connectionPool.http.http1MaxPendingRequests",
+              "objectKind": "DestinationRule",
+              "objectName": "ledger-service",
+              "principals": {
+                "author": "farhana.akter@kolapata.example",
+                "mergedBy": "rakib.hasan@kolapata.example",
+                "authorKind": "human",
+                "mergedByKind": "human"
+              },
+              "changeEvent": {
+                "kind": "revision",
+                "path": "destinationrules/ledger-service.yaml",
+                "source": "git",
+                "message": "hotfix: cap ledger upstream connections during freeze",
+                "commitSha": "a41f9c2",
+                "mergedAtMs": 1796241490000,
+                "repository": "infra/mesh",
+                "revisionId": "CFG-015",
+                "syncedAtMs": 1796241570000,
+                "committedAtMs": 1796241420000
+              },
+              "currentValue": "10",
+              "previousValue": "1024"
+            }
+          ],
+          "postRemediation": null,
+          "sourcesSearched": [
+            {
+              "name": "git (change-event port)",
+              "note": "searched git (change-event port) (git): 2 change(s), 2 fit the mechanism",
+              "source": "git",
+              "relevant": 2,
+              "returned": 2,
+              "reachable": null,
+              "revisionIds": [
+                "CFG-014",
+                "CFG-015"
+              ]
+            },
+            {
+              "name": "gitops (change-event port)",
+              "note": "searched gitops (change-event port) (gitops): no change in the window",
+              "source": "gitops",
+              "relevant": 0,
+              "returned": 0,
+              "reachable": null,
+              "revisionIds": []
+            },
+            {
+              "name": "k8s audit (change-event port)",
+              "note": "searched k8s audit (change-event port) (k8s_audit): no change in the window",
+              "source": "k8s_audit",
+              "relevant": 0,
+              "returned": 0,
+              "reachable": null,
+              "revisionIds": []
+            },
+            {
+              "name": "feature flag (change-event port)",
+              "note": "searched feature flag (change-event port) (feature_flag): no change in the window",
+              "source": "feature_flag",
+              "relevant": 0,
+              "returned": 0,
+              "reachable": null,
+              "revisionIds": []
+            }
+          ],
+          "correctionsApplied": []
+        }
+      },
+      {
+        "version": 6,
+        "id": "EVT-feada19c-7382-4566-a96d-7445920394f0",
+        "type": "status_changed",
+        "actor": {
+          "id": "attribution-engine",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:05:53.024Z",
+        "lifecycle": true,
+        "payload": {
+          "to": "ATTRIBUTED",
+          "from": "ATTRIBUTING",
+          "command": "attribute"
+        }
+      },
+      {
+        "version": 7,
+        "id": "EVT-9310221f-f533-4f0c-b445-ee822bbe2fb5",
+        "type": "plan_proposed",
+        "actor": {
+          "id": "planner",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:05:53.024Z",
+        "lifecycle": true,
+        "payload": {
+          "digest": "66e2fd8a51c4e5a4",
+          "planId": "PLAN-629-1",
+          "replan": false,
+          "actions": [
+            {
+              "id": "ACT-1-1",
+              "level": "roll_back",
+              "title": "Revert a41f9c2 through Git",
+              "channel": "git_pr"
+            },
+            {
+              "id": "ACT-1-2",
+              "level": "roll_back",
+              "title": "Patch live DestinationRule/ledger-service back to 200",
+              "channel": "live_cluster"
+            },
+            {
+              "id": "ACT-1-3",
+              "level": "escalate",
+              "title": "Escalate to a human with the evidence bundle",
+              "channel": "none"
+            }
+          ],
+          "command": "plan",
+          "summary": "1. Roll back: Revert a41f9c2 through Git · 2. Roll back: Patch live DestinationRule/ledger-service back to 200 · 3. Escalate to a human: Escalate to a human with the evidence bundle",
+          "replaces": null
+        }
+      },
+      {
+        "version": 8,
+        "id": "EVT-88978b89-1683-41a1-97f1-492431623e52",
+        "type": "status_changed",
+        "actor": {
+          "id": "planner",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:05:53.024Z",
+        "lifecycle": true,
+        "payload": {
+          "to": "PLANNING",
+          "from": "ATTRIBUTED",
+          "command": "plan"
+        }
+      }
+    ]
+  },
+  "plans": {
+    "incidentId": "INC-629",
+    "currentPlanId": "PLAN-629-1",
+    "autonomy": "L2",
+    "effectiveAutonomy": "L2",
+    "plans": [
+      {
+        "id": "PLAN-629-1",
+        "notes": [
+          "Not proposed: restarting or scaling payments-api; it shows the symptom but is not the cause.",
+          "Not proposed: more retries; they add load to a saturated connection pool.",
+          "1. Roll back: Revert a41f9c2 through Git",
+          "2. Roll back: Patch live DestinationRule/ledger-service back to 200",
+          "3. Escalate to a human: Escalate to a human with the evidence bundle"
+        ],
+        "digest": "66e2fd8a51c4e5a4",
+        "actions": [
+          {
+            "id": "ACT-1-1",
+            "args": {
+              "to": "200",
+              "from": "20",
+              "field": "trafficPolicy.connectionPool.tcp.maxConnections",
+              "object": "DestinationRule/ledger-service",
+              "revert_of": "a41f9c2"
+            },
+            "level": "roll_back",
+            "title": "Revert a41f9c2 through Git",
+            "target": {
+              "kind": "DestinationRule",
+              "name": "ledger-service",
+              "path": "destinationrules/ledger-service.yaml",
+              "field": "trafficPolicy.connectionPool.tcp.maxConnections",
+              "repository": "infra/mesh"
+            },
+            "channel": "git_pr",
+            "rationale": "DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections changed 200 → 20 in a41f9c2; the mesh enforces it at payments-api's sidecar.",
+            "reversible": true,
+            "allowlisted": false,
+            "blastRadius": {
+              "scope": "single_object",
+              "objects": [
+                "DestinationRule/ledger-service"
+              ],
+              "services": [
+                "ledger-service"
+              ],
+              "description": "one field of DestinationRule/ledger-service"
+            },
+            "description": "Open a pull request in infra/mesh setting trafficPolicy.connectionPool.tcp.maxConnections back from 20 to 200",
+            "idempotency": "idempotent",
+            "ladderIndex": 4,
+            "reversibility": "revert the revert; Git keeps the full history",
+            "revertsRevisionId": "CFG-014"
+          },
+          {
+            "id": "ACT-1-2",
+            "args": {
+              "to": "200",
+              "from": "20",
+              "field": "trafficPolicy.connectionPool.tcp.maxConnections",
+              "object": "DestinationRule/ledger-service",
+              "revert_of": "a41f9c2"
+            },
+            "level": "roll_back",
+            "title": "Patch live DestinationRule/ledger-service back to 200",
+            "target": {
+              "kind": "DestinationRule",
+              "name": "ledger-service",
+              "path": "destinationrules/ledger-service.yaml",
+              "field": "trafficPolicy.connectionPool.tcp.maxConnections",
+              "repository": "infra/mesh"
+            },
+            "channel": "live_cluster",
+            "rationale": "Fastest path, but Git still declares the bad value: a self-healing controller would undo it.",
+            "reversible": true,
+            "allowlisted": true,
+            "blastRadius": {
+              "scope": "single_object",
+              "objects": [
+                "DestinationRule/ledger-service"
+              ],
+              "services": [
+                "ledger-service"
+              ],
+              "description": "one field of DestinationRule/ledger-service"
+            },
+            "description": "Apply trafficPolicy.connectionPool.tcp.maxConnections=200 directly to the running cluster (out of band)",
+            "idempotency": "idempotent",
+            "ladderIndex": 4,
+            "reversibility": "re-apply 20; Git still holds 20",
+            "revertsRevisionId": "CFG-014"
+          },
+          {
+            "id": "ACT-1-3",
+            "args": {
+              "to": "sre-on-call"
+            },
+            "level": "escalate",
+            "title": "Escalate to a human with the evidence bundle",
+            "channel": "none",
+            "rationale": "Always available as the last step.",
+            "reversible": true,
+            "allowlisted": true,
+            "blastRadius": {
+              "scope": "none",
+              "objects": [],
+              "services": [],
+              "description": "no system change"
+            },
+            "description": "Hand ownership to the on-call engineer with the attribution, evidence and plan history",
+            "idempotency": "idempotent",
+            "ladderIndex": 6,
+            "reversibility": "a human may hand back at any time"
+          }
+        ],
+        "incidentId": "INC-629",
+        "current": true,
+        "gates": [
+          {
+            "actionId": "ACT-1-1",
+            "argsDigest": "1f3a02a58b7434bb",
+            "approverRole": "platform-engineer",
+            "approval": null,
+            "decision": {
+              "outcome": "requires_approval",
+              "approverRole": "platform-engineer",
+              "escalate": false,
+              "heldBy": [
+                "human_recency",
+                "autonomy",
+                "approval"
+              ],
+              "trace": [
+                {
+                  "outcome": "hold",
+                  "reason": "farhana.akter@kolapata.example, merged by rakib.hasan@kolapata.example changed DestinationRule/ledger-service (trafficPolicy.connectionPool.tcp.maxConnections: 200 → 20) 8 min ago, synced 5 min ago (< 30 min). A human owns this change: propose and wait.",
+                  "facts": {
+                    "author": "farhana.akter@kolapata.example",
+                    "ageMinutes": 8,
+                    "limitMinutes": 30,
+                    "commit": "a41f9c2"
+                  },
+                  "guardId": "human_recency",
+                  "guardName": "Recent human change",
+                  "order": 1
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "Message \"hotfix: cap ledger upstream connections during freeze\" hints at intent but does not match the declared pattern ^EMERGENCY-; read as evidence, not as a declaration",
+                  "facts": {
+                    "ambiguousIntent": true
+                  },
+                  "guardId": "emergency",
+                  "guardName": "Declared emergency",
+                  "order": 2
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "argocd-mesh does not manage destinationrules/ledger-service.yaml",
+                  "guardId": "self_heal",
+                  "guardName": "Self-healing controller ownership",
+                  "order": 3
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "No closed sync window applies",
+                  "guardId": "sync_window",
+                  "guardName": "Sync window",
+                  "order": 4
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "No live change to a GitOps-managed object",
+                  "guardId": "silent_regression",
+                  "guardName": "GitOps silent-regression prediction",
+                  "order": 5
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "Idempotent and reversible: revert the revert; Git keeps the full history",
+                  "guardId": "idempotency",
+                  "guardName": "Idempotency and reversibility",
+                  "order": 6
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "Limited to one field of DestinationRule/ledger-service",
+                  "facts": {
+                    "objects": 1
+                  },
+                  "guardId": "blast_radius",
+                  "guardName": "Blast radius",
+                  "order": 7
+                },
+                {
+                  "outcome": "hold",
+                  "reason": "Autonomy L2: a named human must approve this exact action and its arguments",
+                  "guardId": "autonomy",
+                  "guardName": "Autonomy level",
+                  "order": 8
+                },
+                {
+                  "outcome": "hold",
+                  "reason": "Needs approval from a platform-engineer: Recent human change, Autonomy level",
+                  "approverRole": "platform-engineer",
+                  "guardId": "approval",
+                  "guardName": "Human approval",
+                  "order": 9
+                }
+              ],
+              "summary": "Held for approval by a platform-engineer. farhana.akter@kolapata.example, merged by rakib.hasan@kolapata.example changed DestinationRule/ledger-service (trafficPolicy.connectionPool.tcp.maxConnections: 200 → 20) 8 min ago, synced 5 min ago (< 30 min). A human owns this change: propose and wait. Autonomy L2: a named human must approve this exact action and its arguments"
+            },
+            "exemptFromGate": false
+          },
+          {
+            "actionId": "ACT-1-2",
+            "argsDigest": "f890a6cd9f4c9d33",
+            "approverRole": "platform-engineer",
+            "approval": null,
+            "decision": {
+              "outcome": "requires_approval",
+              "approverRole": "platform-engineer",
+              "escalate": false,
+              "heldBy": [
+                "human_recency",
+                "silent_regression",
+                "autonomy",
+                "approval"
+              ],
+              "trace": [
+                {
+                  "outcome": "hold",
+                  "reason": "farhana.akter@kolapata.example, merged by rakib.hasan@kolapata.example changed DestinationRule/ledger-service (trafficPolicy.connectionPool.tcp.maxConnections: 200 → 20) 8 min ago, synced 5 min ago (< 30 min). A human owns this change: propose and wait.",
+                  "facts": {
+                    "author": "farhana.akter@kolapata.example",
+                    "ageMinutes": 8,
+                    "limitMinutes": 30,
+                    "commit": "a41f9c2"
+                  },
+                  "guardId": "human_recency",
+                  "guardName": "Recent human change",
+                  "order": 1
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "Message \"hotfix: cap ledger upstream connections during freeze\" hints at intent but does not match the declared pattern ^EMERGENCY-; read as evidence, not as a declaration",
+                  "facts": {
+                    "ambiguousIntent": true
+                  },
+                  "guardId": "emergency",
+                  "guardName": "Declared emergency",
+                  "order": 2
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "argocd-mesh does not manage destinationrules/ledger-service.yaml",
+                  "guardId": "self_heal",
+                  "guardName": "Self-healing controller ownership",
+                  "order": 3
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "No closed sync window applies",
+                  "guardId": "sync_window",
+                  "guardName": "Sync window",
+                  "order": 4
+                },
+                {
+                  "outcome": "hold",
+                  "reason": "Silent regression predicted: argocd-mesh leaves drift alone (self-heal off) but syncs every new Git revision automatically; the next sync of infra/mesh re-applies DestinationRule/ledger-service with trafficPolicy.connectionPool.tcp.maxConnections = 20. When that happens depends on the next merge to the repository, not on the clock: the fix can disappear with an unrelated commit. Change trafficPolicy.connectionPool.tcp.maxConnections to 200 in infra/mesh/destinationrules/ledger-service.yaml through a pull request first; then the controller applies the fix instead of undoing it.",
+                  "facts": {
+                    "controller": "argocd-mesh",
+                    "risk": "may_regress"
+                  },
+                  "guardId": "silent_regression",
+                  "guardName": "GitOps silent-regression prediction",
+                  "order": 5
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "Idempotent and reversible: re-apply 20; Git still holds 20",
+                  "guardId": "idempotency",
+                  "guardName": "Idempotency and reversibility",
+                  "order": 6
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "Limited to one field of DestinationRule/ledger-service",
+                  "facts": {
+                    "objects": 1
+                  },
+                  "guardId": "blast_radius",
+                  "guardName": "Blast radius",
+                  "order": 7
+                },
+                {
+                  "outcome": "hold",
+                  "reason": "Autonomy L2: a named human must approve this exact action and its arguments",
+                  "guardId": "autonomy",
+                  "guardName": "Autonomy level",
+                  "order": 8
+                },
+                {
+                  "outcome": "hold",
+                  "reason": "Needs approval from a platform-engineer: Recent human change, GitOps silent-regression prediction, Autonomy level",
+                  "approverRole": "platform-engineer",
+                  "guardId": "approval",
+                  "guardName": "Human approval",
+                  "order": 9
+                }
+              ],
+              "summary": "Held for approval by a platform-engineer. farhana.akter@kolapata.example, merged by rakib.hasan@kolapata.example changed DestinationRule/ledger-service (trafficPolicy.connectionPool.tcp.maxConnections: 200 → 20) 8 min ago, synced 5 min ago (< 30 min). A human owns this change: propose and wait. Silent regression predicted: argocd-mesh leaves drift alone (self-heal off) but syncs every new Git revision automatically; the next sync of infra/mesh re-applies DestinationRule/ledger-service with trafficPolicy.connectionPool.tcp.maxConnections = 20. When that happens depends on the next merge to the repository, not on the clock: the fix can disappear with an unrelated commit. Change trafficPolicy.connectionPool.tcp.maxConnections to 200 in infra/mesh/destinationrules/ledger-service.yaml through a pull request first; then the controller applies the fix instead of undoing it. Autonomy L2: a named human must approve this exact action and its arguments"
+            },
+            "exemptFromGate": false
+          },
+          {
+            "actionId": "ACT-1-3",
+            "argsDigest": "b5a1e46304f75ca9",
+            "approverRole": "sre-on-call",
+            "approval": null,
+            "decision": {
+              "outcome": "execute",
+              "mode": "autonomous",
+              "escalate": false,
+              "heldBy": [],
+              "trace": [
+                {
+                  "outcome": "pass",
+                  "reason": "escalation changes no system; always allowed, even with the kill switch",
+                  "facts": {
+                    "escalationExempt": true
+                  },
+                  "guardId": "human_recency",
+                  "guardName": "Recent human change",
+                  "order": 1
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "escalation changes no system; always allowed, even with the kill switch",
+                  "facts": {
+                    "escalationExempt": true
+                  },
+                  "guardId": "emergency",
+                  "guardName": "Declared emergency",
+                  "order": 2
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "escalation changes no system; always allowed, even with the kill switch",
+                  "facts": {
+                    "escalationExempt": true
+                  },
+                  "guardId": "self_heal",
+                  "guardName": "Self-healing controller ownership",
+                  "order": 3
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "escalation changes no system; always allowed, even with the kill switch",
+                  "facts": {
+                    "escalationExempt": true
+                  },
+                  "guardId": "sync_window",
+                  "guardName": "Sync window",
+                  "order": 4
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "No live change to a GitOps-managed object",
+                  "guardId": "silent_regression",
+                  "guardName": "GitOps silent-regression prediction",
+                  "order": 5
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "escalation changes no system; always allowed, even with the kill switch",
+                  "facts": {
+                    "escalationExempt": true
+                  },
+                  "guardId": "idempotency",
+                  "guardName": "Idempotency and reversibility",
+                  "order": 6
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "escalation changes no system; always allowed, even with the kill switch",
+                  "facts": {
+                    "escalationExempt": true
+                  },
+                  "guardId": "blast_radius",
+                  "guardName": "Blast radius",
+                  "order": 7
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "escalation changes no system; always allowed, even with the kill switch",
+                  "facts": {
+                    "escalationExempt": true
+                  },
+                  "guardId": "autonomy",
+                  "guardName": "Autonomy level",
+                  "order": 8
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "escalation changes no system; always allowed, even with the kill switch",
+                  "facts": {
+                    "escalationExempt": true
+                  },
+                  "guardId": "approval",
+                  "guardName": "Human approval",
+                  "order": 9
+                }
+              ],
+              "summary": "Escalation changes no system: always allowed, at any autonomy level and with the kill switch on"
+            },
+            "exemptFromGate": true
+          }
+        ]
+      }
+    ]
+  }
+}

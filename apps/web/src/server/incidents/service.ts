@@ -337,6 +337,48 @@ export function recommendedAction(l: Pick<Loaded, "plan" | "analysis" | "setting
   );
 }
 
+// ---------- Part II findings (core pipeline/advanced.ts) ----------
+
+/** M / R12: a fix already applied in the window, judged as "cause removed" and "symptom resolved" separately. */
+function postRemediationNote(a: RunAnalysis): string {
+  const p = a.postRemediation;
+  if (!p) return "";
+  const r = p.remediation;
+  return `${p.verdict.reason} — after ${r.revisionId} (${r.object} ${r.field} ${r.from} → ${r.to}, reverting ${r.revertsRevisionId}). ${p.verdict.explanation.slice(2).join(" ")}`.trim();
+}
+
+/** N: the latency SLI fires while availability does not. */
+function grayFailureNote(a: RunAnalysis): string {
+  const l = a.latency;
+  if (!l?.latencyFires) return "";
+  return `${l.classification === "gray_failure" ? "Gray failure: " : ""}${l.explanation.join(" ")}`;
+}
+
+/** The compact Part II record stored on the claim event (sizes stay small: no per-request rows). */
+function partTwoPayload(a: RunAnalysis) {
+  const p = a.postRemediation;
+  return {
+    sourcesSearched: a.attribution.sourcesSearched,
+    changeSearch: a.changeSearch,
+    correlation: a.correlation ?? null,
+    postRemediation: p
+      ? {
+          remediation: p.remediation,
+          causeRemoved: p.verdict.causeRemoved,
+          symptomResolved: p.verdict.symptomResolved,
+          recovered: p.verdict.recovered,
+          metastable: p.verdict.metastable,
+          reason: p.verdict.reason,
+          next: p.verdict.next ?? null,
+          explanation: p.verdict.explanation,
+          heldStep: p.verdict.heldStep,
+          rerunExecutedPlan: p.verdict.rerunExecutedPlan,
+          causeRemoval: p.causeRemoval,
+        }
+      : null,
+  };
+}
+
 // ---------- creation ----------
 
 export interface EnsureResult {
@@ -370,7 +412,8 @@ async function createFor(ctx: IncidentCtx, runId: string): Promise<EnsureResult>
   const { attribution: corrected, applied: correctionsApplied } = applyCorrections(a.attribution, await ctx.corrections.list({ mode: a.attribution.mechanism?.mode }));
 
   const decision = a.health.edge.decision;
-  const failure = a.attribution.kind !== "none";
+  // A gray failure (latency SLI fires, nothing fails) is a measured user-visible degradation too (Part II N).
+  const failure = a.attribution.kind !== "none" || !!a.latency?.latencyFires;
   if (decision === "none" && !failure) {
     const reason = `No incident: SLO decision "none" and no failure found (${a.attribution.summary})`;
     await ctx.incidents.recordTriage(runId, "no_incident", reason);
@@ -383,8 +426,13 @@ async function createFor(ctx: IncidentCtx, runId: string): Promise<EnsureResult>
   // the next failing snapshot opens a new incident.
   if (isLiveFeed(run.scenarioId)) {
     // One change, one incident: the same object broken by a new change (a new revision) opens its own incident.
-    const causeKey = (c: { objectKind?: string; objectName?: string; revisionId?: string } | null | undefined) =>
-      c?.objectKind ? `${c.objectKind}/${c.objectName}@${c.revisionId ?? "?"}` : "unattributed";
+    // The stored claim (AttributionRef) carries revisionId; a fresh AttributedCause carries it in changeEvent.
+    const causeKey = (c: { objectKind?: string; objectName?: string; revisionId?: string; changeEvent?: unknown } | null | undefined) => {
+      if (!c?.objectKind) return "unattributed";
+      const ev = c.changeEvent as { revisionId?: string } | string | undefined;
+      const rev = c.revisionId ?? (ev && typeof ev === "object" ? ev.revisionId : undefined);
+      return `${c.objectKind}/${c.objectName}@${rev ?? "?"}`;
+    };
     const key = causeKey(corrected.cause);
     // Grouping window: an open incident last touched over an hour ago no longer absorbs new failures.
     const since = run.evaluationMs - 60 * 60_000;
@@ -413,7 +461,7 @@ async function createFor(ctx: IncidentCtx, runId: string): Promise<EnsureResult>
       severity: a.severity.severity,
       severityReason: a.severity.reason,
     }),
-    makeEvent(ectx, id, "indicator_computed", PLATFORM, { runId, scenarioId: run.scenarioId, ...a.indicator }),
+    makeEvent(ectx, id, "indicator_computed", PLATFORM, { runId, scenarioId: run.scenarioId, ...a.indicator, latency: a.latency ?? null }),
   ];
   let state = fold(id, events);
   const step = (cmd: LifecycleCommand, actor: Actor) => {
@@ -457,15 +505,21 @@ async function createFor(ctx: IncidentCtx, runId: string): Promise<EnsureResult>
       step({ kind: "decline", reason: out.message, missing: att.missingEvidence }, ATTRIBUTION_ENGINE);
     }
   } else {
-    const reason =
+    const base =
       att.kind === "external" && att.externalUpstream
         ? `Cause outside the mesh: ${att.externalUpstream} fails at both reporters; its owner must act (${att.summary})`
         : att.summary || "The evidence does not support a specific cause";
+    const reason = [postRemediationNote(a), grayFailureNote(a), base].filter(Boolean).join(" ");
     step({ kind: "decline", reason, missing: att.missingEvidence.length ? att.missingEvidence : ["a change that explains the mechanism"] }, ATTRIBUTION_ENGINE);
   }
   // A correction may also have led the engine to decline (a rejected cause with no other fit): say so there too.
   const declinedEv = events.find((e) => e.type === "cause_declined");
   if (declinedEv && correctionsApplied.length) Object.assign(declinedEv.payload, { correctionsApplied });
+  // Part II findings travel with the platform's claim (cause_attributed / cause_declined), so the stored history
+  // carries what the core computed: every change source searched (K), the verification of a fix already applied (M)
+  // and the alert-storm correlation (O). The latency SLI (N) is on indicator_computed.
+  const claimEv = [...events].reverse().find((e) => e.type === "cause_attributed" || e.type === "cause_declined");
+  if (claimEv) Object.assign(claimEv.payload, partTwoPayload(a));
 
   let plan: RemediationPlan | undefined;
   if (state.status === "ATTRIBUTED") {
@@ -561,6 +615,8 @@ export async function incidentDetail(ctx: IncidentCtx, l: Loaded) {
       exclusionNotesApplied: explained.applied,
       tiers: a.health.edge.tiers,
       budget: a.health.edge.budget,
+      /** Part II N: the latency SLI beside availability, affected routes and slow pods; null when no latency SLO. */
+      latency: a.latency ?? null,
     },
     attribution: {
       processing: state.processing.attribution ?? null,
@@ -580,6 +636,16 @@ export async function incidentDetail(ctx: IncidentCtx, l: Loaded) {
         ruledOut: a.attribution.ruledOut,
         unknowns: a.attribution.unknowns,
         missingEvidence: a.attribution.missingEvidence,
+        /** Part II K / R10: every change source searched and what it returned (empty Git repositories included). */
+        sourcesSearched: a.attribution.sourcesSearched,
+        /** The change-source adapters' own report: reachability and duplicates across sources. */
+        changeSearch: a.changeSearch,
+        discriminators: a.attribution.discriminators,
+        mechanismNotes: a.attribution.mechanismNotes,
+        externalUpstream: a.attribution.externalUpstream,
+        externalDependency: a.attribution.externalDependency,
+        meshExonerated: a.attribution.meshExonerated,
+        leads: a.attribution.leads,
       },
     },
     evidence: {
@@ -604,6 +670,17 @@ export async function incidentDetail(ctx: IncidentCtx, l: Loaded) {
     pendingApproval: state.processing.pendingApproval ?? null,
     decisions: state.decisions,
     verification: state.processing.verification ?? null,
+    /** Part II M / R12: a fix applied inside the window, cause removed vs symptom resolved, and the held next step with its gate. */
+    postRemediation: a.postRemediation
+      ? {
+          ...partTwoPayload(a).postRemediation,
+          beforeFix: a.postRemediation.beforeFix,
+          afterFix: a.postRemediation.afterFix,
+          heldStepGate: a.postRemediation.verdict.heldStep ? gateView(l, a.postRemediation.verdict.heldStep) : null,
+        }
+      : null,
+    /** Part II O: the run's alerts grouped into incidents through the dependency graph, with the upstream cause attached. */
+    correlation: a.correlation ?? null,
     processing: stateNoEvents.processing,
     closures: state.closures,
     reopenings: state.reopenings,

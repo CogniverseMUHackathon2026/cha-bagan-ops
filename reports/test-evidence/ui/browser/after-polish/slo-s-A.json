@@ -1,0 +1,27 @@
+{
+  "page": "slo-s-A",
+  "url": "http://localhost:3000/slo?s=A",
+  "httpStatus": 200,
+  "navError": null,
+  "loadMs": 4763,
+  "consoleMessages": [],
+  "pageErrors": [],
+  "failedRequests": [],
+  "nonGetRequests": [],
+  "detailsExpanded": 0,
+  "dom": {
+    "title": "SLO policy · Cha-Bagan Ops",
+    "h1": [
+      "One promise to every customer. Counted the way they feel it."
+    ],
+    "mainTextLength": 3262,
+    "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 18 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K A Replay Connection pool collapsed SR SLO policy One promise to every customer. Counted the way they feel it. The objective says how many payments may fail before we have broken our",
+    "alerts": [],
+    "errorPhrases": [],
+    "brokenImgs": [],
+    "loadingIndicatorsRemaining": 0,
+    "detailsCount": 0,
+    "docHeight": 2330
+  },
+  "screenshot": "slo-s-A.png"
+}

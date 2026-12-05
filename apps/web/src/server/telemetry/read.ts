@@ -159,6 +159,19 @@ export async function readRunTelemetry(
   const pipeline = await live.pipeline.status().catch(() => undefined);
   // A Collector outage that began before the run's window ended means the live copy of this run may be partial.
   const outageHitsWindow = !!pipeline?.degraded && (pipeline.downSinceMs ?? readAtMs) <= run.windowEndMs + 60_000;
+  // An outage that is already over can still have fallen inside the window (the Collector is back, the hole is not
+  // filled). Prometheus scrapes the Collector directly, so up{job="otel-collector"} is the record. Unknown history
+  // (null) or an unreachable Prometheus changes nothing; an outage on record is treated like a current one.
+  let pastOutage: string | undefined;
+  if (!outageHitsWindow && typeof live.pipeline.outages === "function") {
+    const intervals = await live.pipeline.outages(run.windowStartMs, run.windowEndMs + 60_000).catch(() => null);
+    const hit = intervals?.find((o) => o.startMs <= run.windowEndMs + 60_000 && o.endMs >= run.windowStartMs);
+    if (hit) {
+      const s = Math.round((hit.endMs - hit.startMs) / 1000);
+      pastOutage = `the OpenTelemetry Collector was down ${new Date(hit.startMs).toISOString()} .. ${new Date(hit.endMs).toISOString()} (${s} s, ${hit.evidence}), inside this run's window: the live copy may be partial`;
+      live.gaps.record({ kind: "collector_outage", signal: "pipeline", backend: "otel-collector", runId: run.id, detail: `${pastOutage} (a gap, not zero)`, window: { startMs: hit.startMs, endMs: hit.endMs } });
+    }
+  }
 
   const livePorts: Ports = { querySeries: (r, f) => t.metrics.querySeries(r, f), queryLogs: (r, f) => t.logs.queryLogs(r, f), getTrace: (r, id) => t.traces.getTrace(r, id), querySpans: (r, f) => t.traces.querySpans(r, f) };
   const backup: Ports = t.fallback ?? ctx.observations;
@@ -182,6 +195,7 @@ export async function readRunTelemetry(
       else if (hard) reason = `${BACKEND[signal]} could not answer (${hard.kind})`;
       else if (rows.length === 0) reason = `${BACKEND[signal]} holds no ${signal} for this run (no_data: not replayed, or lost in the pipeline)`;
       else if (outageHitsWindow) reason = `the OpenTelemetry Collector is down since ${new Date(pipeline!.downSinceMs ?? readAtMs).toISOString()}, inside this run's window: the live copy may be partial`;
+      else if (pastOutage) reason = pastOutage;
 
       const liveBackend = BACKEND[signal].toLowerCase();
       if (!reason) return { rows, src: { signal, servedBy: "live", backend: liveBackend, rows: rows.length, degraded: false, note: signal === "traces" ? TRACES_NOTE : undefined } };

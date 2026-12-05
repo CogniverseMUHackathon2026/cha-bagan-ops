@@ -7,6 +7,7 @@ import { Sha, ValueChange } from "@/components/pages/badges";
 import { ChangeFeed } from "@/components/pages/changes";
 import { WhyPanel } from "@/components/pages/changes-why";
 import { EmptyState, ErrorState, PageFrame, PageHeader, Sk } from "@/components/pages/frame";
+import { ScenarioNotice } from "@/components/pages/scenario-notice";
 
 export const metadata = { title: "Changes · Cha-Bagan Ops" };
 
@@ -31,7 +32,7 @@ async function ChangesBody({ searchParams }: { searchParams: SP }) {
   const res = await attempt(() => loadChanges(s));
   if (!res.ok) return <ErrorState error={res.error} hint={res.hint} />;
   const v = res.data;
-  if (!v) return <ErrorState error={`Replay ${s} could not be loaded`} hint="The fixture for this scenario is missing. Regenerate fixtures, then reload." />;
+  if (!v) return <ScenarioNotice id={s} hrefFor={(id) => `/changes?s=${id}`} />;
 
   const cause = v.commits.find((c) => c.verdict === "cause");
   const causeField = cause?.fields.find((f) => f.verdict === "cause");

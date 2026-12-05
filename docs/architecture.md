@@ -97,7 +97,7 @@ Notes:
   - `/api/livez` says the process is up.
   - `/api/readyz` checks dependencies.
   - `/api/health` reports the platform's own status. It keeps working when the monitored service is fully down (R6).
-- **Worker:** `apps/worker` runs separately from the API (`pnpm worker`). It claims outbox messages with `FOR UPDATE SKIP LOCKED`, so several workers never take the same one. It delivers notifications, continues Git sagas whose CI was delayed (`GIT_SIM_CI_DELAY_MS`), and writes a heartbeat for the dead-man's switch.
+- **Worker:** `apps/worker` runs separately from the API (`pnpm worker`). It claims outbox messages with `FOR UPDATE SKIP LOCKED`, so several workers never take the same one. It delivers notifications, continues Git sagas whose CI was delayed (`GIT_SIM_CI_DELAY_MS`), drives real GitOps PRs (section 4, "GitOps mode"), escalates stalled incidents (`STALL_TIMEOUT_MS`), and writes a heartbeat for the dead-man's switch.
 - **Fixture mode:** without the observability stack, everything still runs from fixtures loaded into Postgres (`POST /api/scenarios/{id}/play`).
 
 ## 3. Hexagonal core: ports and adapters
@@ -111,6 +111,7 @@ The core (`packages/core`) has no dependencies and imports nothing outside itsel
 | `TraceQuery` | driven | Fixture/Postgres replay, Tempo (`live/tempo.ts`) | `TEMPO_URL` |
 | `ChangeEvent` (+ `ChangeEventSource`, one per R10 source) | driven | Four source adapters, each normalising its vendor format at the boundary (`changes/native.ts`): `GitCommitSource` (commits + trailers), `GitOpsSyncSource` (controller sync operations), `KubernetesAuditSource` (audit.k8s.io/v1 events), `FeatureFlagSource` (flag audit log), all in `adapters/src/changes/*`, fixture-backed by `FixtureChangeFeed`. `MultiSourceChangeEvent` / `searchChangeSources` (`core/src/changes`) search every source, reject malformed records and report an unreachable source as unknown. Postgres replay (`PgObservationStore`). | the run's declared source inventory (`context.change_sources`; `fixtureChangeSources`) |
 | `Remediation` | driven | `SimulatedClusterRemediation` (`remediation/simulatedCluster.ts`), `GitPullRequestRemediation` (`remediation/gitPullRequest.ts`) | action channel (`live_cluster` / `git_pr`) |
+| `GitProvider` (`core/src/gitops/provider.ts`) | driven | `LocalGitProvider` (git CLI on a bare repo under `GITOPS_LOCAL_ROOT`), `GitHubProvider` (REST; `GITOPS_GITHUB_ENABLED=1`), in `adapters/src/git/*` | the GitOps connection's provider; `REMEDIATION_GIT_ADAPTER=simulated` forces the simulated PR |
 | `Reasoning` | driven | `GeminiReasoning`, `DeepSeekReasoning`, `RulesReasoning`, `FaultReasoning`, all wrapped by `ResilientReasoning` (`reasoning/*`) | `REASONING_ADAPTER` |
 | `Notification` (+ `Notifier`) | driven | `ConsoleNotifier` (JSON log line), `WebhookNotifier` (HTTP POST through `resilience`: timeout, retry budget, breaker, bulkhead; `Idempotency-Key`, optional HMAC), `OutboxNotifier` over `PgOutboxWriter` (stored in the caller's transaction; the worker relays with `relayOutboxNotification`), `MemoryNotifier`, `FanoutNotifier`; all in `adapters/src/notify/*`. Lifecycle events also reach the outbox through `PgIncidentStore.append`; `NotifyingSubscriber` forwards domain events to any notifier. | `NOTIFIER` = console / webhook (`NOTIFY_WEBHOOK_URL`) / outbox / memory (`notifierFromEnv`) |
 | `AuditStore` | driven | `PgAuditStore` (`db/stores.ts`); the incident stream itself (`PgIncidentStore`) | `DATABASE_URL` |
@@ -174,9 +175,41 @@ flowchart LR
 - **Collect.** `POST /api/live/runs` takes a snapshot in the fixture format and stores it as a normal run (`apps/web/src/server/live.ts`). Failing snapshots with the same cause join the open incident instead of opening another.
 - **Remediate.** The platform never writes demo-mesh's files. Executing an approved fix on a live incident records a remediation order (`packages/adapters/src/db/liveRemediationStore.ts`, migration `008_live_remediations.sql`). The mesh pulls it, like a GitOps agent, checks that the live value is still the bad one ("the world changed" otherwise), reverts the file and reports back. The revert is recorded as the platform's own change (`system:serviceaccount:payments:cha-bagan-ops`).
 - **Verify.** Recovery is measured from the snapshots published after the execution (observation `measured`). "Cause removed" comes from the order's `applied` status.
-- When `LIVE_INGEST_TOKEN` is set, every `/api/live/*` call needs `Authorization: Bearer <token>`.
+- When `LIVE_INGEST_TOKEN` is set, every `/api/live/*` write and the order listing need `Authorization: Bearer <token>`. Unset, they accept only loopback callers (`apps/web/src/server/liveAuth.ts`); that check uses headers Next.js fills from the socket but a client can pre-set, so it is a guard for the local demo, not access control: set the token for anything reachable from other machines.
+- An order names only a known kind (Deployment, DestinationRule, VirtualService, EnvoyFilter, ConfigMap) and a DNS-label name (`apps/web/src/server/liveTargets.ts`); the remediator resolves the file from its own mapping and refuses any path outside `demo-mesh/mesh/<kind>/` or `demo-mesh/services/`.
 
 The wire format is in `demo-mesh/runtime/PROTOCOL.md`.
+
+### GitOps mode: a real PR, synced by the controller (ADR 0006)
+
+With `pnpm mesh --gitops`, a controller in demo-mesh (`demo-mesh-sync`) syncs a real Git repository to the mesh. When an enabled connection (`/settings/gitops`) owns the action's repository and path, a `git_pr` fix on a live feed takes the GitOps route (`apps/web/src/server/gitops/route.ts`). On that route the platform never writes live state: no remediation order, no simulated cluster. A direct live fix of an owned object is refused (`409 GITOPS_OWNED`). Everything else, including every replay A–R, keeps the simulated adapter.
+
+```mermaid
+sequenceDiagram
+  actor H as Human (approver role)
+  participant P as Platform (API)
+  participant W as GitOps driver (worker every 5 s; the API also drives inline)
+  participant G as Git repo (bare repo or GitHub)
+  participant C as Controller (demo-mesh-sync)
+  participant M as demo-mesh
+  H->>P: approve plan, execute (git_pr)
+  P->>G: open PR on ops/… (only the attributed field)
+  P-->>H: 202 accepted, incident stays EXECUTING
+  W->>G: run CI on the PR head (validate-mesh.mjs)
+  H->>P: approve merge, bound to the head SHA
+  W->>G: merge
+  C->>G: fetch, sync the merge to the live mesh
+  C->>P: POST /api/gitops/controllers/status (revision + fields)
+  P->>P: synced only if the merge is in the revision and the fields match
+  P->>P: complete_execution → VERIFYING
+  M->>P: fresh snapshots after the sync
+  H->>P: verify (measured recovery), then close
+```
+
+- **Pure decisions, imperative effects.** `core/gitops/machine.ts` decides each step of a remediation record (`opening → awaiting_approval_and_ci → merge_ready → merging → awaiting_sync → synced → verified`, plus failure states). `adapters/gitops/driver.ts` executes it against a `GitProvider` (`adapters/git/localGitProvider.ts` with the git CLI, or `githubProvider.ts` over REST) and records every transition (migration `010_gitops.sql`). The incident lifecycle is unchanged.
+- **The worker is required.** `apps/worker/src/gitops.ts` drives due records every `GITOPS_DRIVER_MS` (CI polling, merge, sync deadlines). `/api/readyz` reports a stale driver as degraded.
+- **Failures escalate** with evidence: CI failed or missing, merge conflict, approval timeout, sync timeout. A failure after merge proposes a compensating PR that needs its own approval.
+- **Controller reporting** uses the live feed's token (`LIVE_INGEST_TOKEN`). The payload is in `demo-mesh/runtime/PROTOCOL.md`, "GitOps mode".
 
 ## 5. Design patterns and where they live
 

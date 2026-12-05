@@ -1,0 +1,43 @@
+2026-12-04T23:42:11Z
+[replay] scenario A "Connection pool collapsed" -> run A-r9-234211 via http://localhost:4318
+[replay] 30000 requests -> 6 edge_requests_total series; 8 metric series; 3 logs; 5 spans in 2 traces; 1 exemplars
+[replay] mode: BACKFILL (original timestamps 2026-12-02T20:00:00.000Z .. 2026-12-02T20:05:00.000Z)
+[replay] delivered 38/38 batches (196 records); spooled 0 batches (0 records)
+[replay] manifest: C:\Users\munna\AppData\Local\Temp\cha-bagan-replay\A-r9-234211.manifest.json
+[replay] RESULT: complete — all 38 batches accepted by the collector exactly once
+[replay] backends need ~10 s (tail-sampling decision wait + batching) before the data is queryable
+== Backends ==
+PASS  OTel Collector health_check :13133
+PASS  Prometheus ready :9090
+PASS  Loki ready :3110
+PASS  Tempo ready :3200
+
+== Live adapters vs fixture: scenario A, run A-r9-234211 ==
+PASS  Prometheus metric_series count (PromQL)  — 8 / 8 expected
+PASS  Prometheus metric_series values and names match fixture
+PASS  Prometheus labels translated back (no transport labels leak)
+PASS  Prometheus name+label filter  — 1 series
+PASS  Prometheus edge_requests_total sums to the fixture's request count  — 30000 / 30000
+PASS  Prometheus edge error count matches fixture  — 4260 / 4260
+PASS  Prometheus exemplars on edge errors (metric -> trace join key)  — 1 / 1
+PASS  Loki log line count (LogQL)  — 3 / 3
+PASS  Loki log ids, trace ids and levels match fixture
+PASS  Loki filter by trace_id  — 3 lines
+PASS  Tempo error trace 8a0bfb810e64… complete (tail_sampling keeps errors)  — 3 / 3 spans
+PASS  Tempo span ids/parents translated back to fixture ids
+INFO  Tempo non-error trace 709d0977fea1…  — sampled out by tail_sampling (expected for ~90% of healthy traces)
+PASS  Tempo TraceQL search {span.http.response.status_code = 503}  — 3 / 3 spans
+PASS  Join logs <-> spans by trace_id with no gaps  — 3 logs, 3 spans, 0 gaps
+PASS  Orphan CLIENT spans surfaced as evidence  — SPN-A188 payments-api->ledger-service
+PASS  Join by x-request-id rq-a723332e3943  — 2 logs -> 3 spans
+PASS  Join metric -> trace by exemplar  — 1 exemplar(s) -> 3 spans, 3 logs
+PASS  Pipeline status healthy (collector up, breakers closed)  — live telemetry healthy
+INFO  Evidence link (opens the real query)  — http://localhost:3300/explore?schemaVersion=1&orgId=1&panes=%7B%22ev%22%3A%7B%22datasource%22%3A%22prometheus%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22prometheus%22%2C%22uid%22%3A%22prometheus%22%7D%2C%22expr%22%3A%22edge_requests_total%7Bops_run%3D%5C%22A-r9-234211%5C%22%2C%20outcome%3D%5C%22error%5C%22%7D%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%221796241600000%22%2C%22to%22%3A%221796241900000%22%7D%7D%7D
+
+== Re-send run A-r9-234211 (idempotency / no double counting) ==
+PASS  After re-send, edge request total is unchanged (not doubled)  — 30000 / 30000
+PASS  After re-send, Loki line count is unchanged  — 3 / 3
+PASS  After re-send, metric_series count is unchanged  — 8 / 8
+PASS  After re-send, error trace span count is unchanged  — 3 spans
+
+ALL PASS: 26 passed, 0 failed

@@ -6,22 +6,72 @@ import { allowedCommands, type AutonomyLevel } from "@ops/core";
 import { EvidenceTabs, PlanPanel } from "@/components/incident";
 import { AgentCard, type ReasoningInfo } from "@/components/incident-agent";
 import { CauseMenu, IncidentHeaderMenu, type LiveIncident } from "@/components/incident-checkpoints";
+import { GitOpsRemediationCard } from "@/components/gitops-remediation";
 import { burn, hhmmss, initials, int, minutes, pct, pctSmart, who } from "@/lib/format";
 import { getCtx } from "@/server/context";
 import { buildRunView, type RunView } from "@/server/view";
 import { getIncidentCtx } from "@/server/incidents/context";
 import { ensureIncidentForRun, gateView, loadIncident } from "@/server/incidents/service";
 import { reasoningStatus } from "@/server/incidents/agent";
-import { isLiveFeed } from "@/server/scenarios";
+import { isLiveFeed, readFixtureIndex } from "@/server/scenarios";
+import { PageScenario } from "@/components/page-scenario";
+import type { Metadata } from "next";
+import { incidentRoute } from "@/server/pages/scenario-state";
+import { ScenarioNotice } from "@/components/pages/scenario-notice";
 import type { LiveRemediation } from "@ops/adapters/src/db/liveRemediationStore";
 
 type Params = Promise<{ id: string }>;
+
+/**
+ * The tab names the incident: "INC-580 · payments-api · SEV-1" for an incident record, "INC-A · <scenario title>" for a
+ * scenario's incident. Reads one row (or the catalog); the page body itself already renders per request.
+ */
+export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
+  const route = incidentRoute((await params).id);
+  const site = "Cha-Bagan Ops";
+  if (route.kind === "scenario") {
+    const entry = readFixtureIndex().scenarios.find((s) => s.id === route.id);
+    return { title: entry ? `INC-${route.id} · ${entry.title} · ${site}` : `INC-${route.id} · Incident · ${site}` };
+  }
+  try {
+    const row = await (await getIncidentCtx()).incidents.get(route.id);
+    if (row) return { title: [row.id, row.service, row.severity, site].filter(Boolean).join(" · ") };
+  } catch {
+    // Store unreachable: the page says so; the tab still names what was asked for.
+  }
+  return { title: `${route.id} · Incident · ${site}` };
+}
 
 export default function IncidentPage({ params }: { params: Params }) {
   return (
     <Suspense fallback={<IncidentSkeleton />}>
       <Incident params={params} />
     </Suspense>
+  );
+}
+
+/** Nothing to show: an incident id the store does not hold, or a scenario id with no run (unknown, R8-72H, live not publishing). */
+function IncidentNotFound({ route, failure }: { route: ReturnType<typeof incidentRoute>; failure: string | null }) {
+  const name = route.kind === "incident" ? route.id : `INC-${route.id}`;
+  return (
+    <div className="mx-auto max-w-[720px] px-8 py-24">
+      <div className="eyebrow">{name}</div>
+      <h1 className="display mt-3 text-[34px] text-ink">
+        No incident called {name}. <span className="muted">We won&apos;t guess a similar one.</span>
+      </h1>
+      {failure || route.kind === "incident" ? (
+        <>
+          <p className="mt-4 text-[14.5px] text-ink-2">
+            {failure ?? "The incident store holds no incident with that id. GET /api/incidents lists the ones that exist; ids are never guessed."}
+          </p>
+          <Link href={route.kind === "incident" ? "/incidents" : "/incidents/A"} className="btn btn-outline mt-6">
+            {route.kind === "incident" ? "All incidents" : "Open INC-A"}
+          </Link>
+        </>
+      ) : (
+        <ScenarioNotice id={route.id} hrefFor={(id) => `/incidents/${id}`} className="mt-6" />
+      )}
+    </div>
   );
 }
 
@@ -39,43 +89,55 @@ async function serverAutonomy(): Promise<Autonomy> {
 }
 
 async function Incident({ params }: { params: Params }) {
-  const id = (await params).id.toUpperCase().replace(/^INC-/, "");
+  // /incidents/A (and INC-A) name a scenario's incident; /incidents/INC-482 names that incident, as the API lists it.
+  const rawId = (await params).id;
+  const route = incidentRoute(rawId);
   await io(); // the analysis and the incident clock read the wall time: render per request
   const settings = await serverAutonomy();
   let view: RunView | null = null;
   let failure: string | null = null;
+  let incidentId: string | null = null;
   try {
     // Configured level + kill switch, exactly as the server's gate runs them (the switch blocks at the autonomy guard).
-    view = await buildRunView(await getCtx(), id, settings.autonomy, { killSwitch: settings.killSwitch });
+    const gate = { killSwitch: settings.killSwitch };
+    if (route.kind === "incident") {
+      // That incident's own run (not necessarily its scenario's latest replay), with that incident's lifecycle.
+      const row = await (await getIncidentCtx()).incidents.get(route.id);
+      if (row) {
+        const ctx = await getCtx();
+        const run = await ctx.scenarios.getRun(row.runId);
+        if (!run) failure = `Run ${row.runId} of ${row.id} was not found: the incident's telemetry is missing.`;
+        else {
+          incidentId = row.id;
+          view = await buildRunView(ctx, run.scenarioId, settings.autonomy, { ...gate, run });
+        }
+      }
+    } else {
+      view = await buildRunView(await getCtx(), route.id, settings.autonomy, gate);
+    }
   } catch (err) {
     failure = err instanceof Error ? err.message : String(err);
   }
-  if (!view)
-    return (
-      <div className="mx-auto max-w-[720px] px-8 py-24">
-        <div className="eyebrow">INC-{id}</div>
-        <h1 className="display mt-3 text-[34px] text-ink">
-          No incident called INC-{id}. <span className="muted">We won&apos;t guess a similar one.</span>
-        </h1>
-        <p className="mt-4 text-[14.5px] text-ink-2">{failure ?? "That scenario is not in the replay library."}</p>
-        <Link href="/incidents/A" className="btn btn-outline mt-6">
-          Open INC-A
-        </Link>
-      </div>
-    );
+  if (!view) return <IncidentNotFound route={route} failure={failure} />;
   // Open (or reuse) the API incident for this replay so the plan buttons act on real, audited state.
   let live: Live = null;
   let orders: LiveRemediation[] = [];
   try {
     const ictx = await getIncidentCtx();
-    const ensured = await ensureIncidentForRun(ictx, view.run.id);
-    live = ensured.incident ? await liveIncident(ictx, ensured.incident.id) : null;
+    const target = incidentId ?? (await ensureIncidentForRun(ictx, view.run.id)).incident?.id ?? null;
+    live = target ? await liveIncident(ictx, target) : null;
     // A live feed (demo-mesh): what the real system did with the approved fix.
     if (live && isLiveFeed(view.run.scenarioId)) orders = await ictx.liveRemediations.list({ incidentId: live.id, limit: 500 });
   } catch {
     live = null;
   }
-  return <IncidentBody v={view} live={live} settings={settings} reasoning={reasoningInfo()} orders={orders} />;
+  return (
+    <>
+      {/* /incidents/INC-n does not name its scenario: tell the top-bar switcher which one this incident belongs to. */}
+      <PageScenario path={`/incidents/${rawId}`} scenario={view.run.scenarioId} />
+      <IncidentBody v={view} live={live} settings={settings} reasoning={reasoningInfo()} orders={orders} />
+    </>
+  );
 }
 
 /** What the human checkpoints act on: the API incident's own status, cause, severity and current plan (its action ids). */
@@ -275,7 +337,7 @@ function IncidentBody({ v, live, settings, reasoning, orders = [] }: { v: RunVie
           {cause && (
             <section className="card overflow-hidden">
               <div className="card-hd">
-                <div>
+                <div className="min-w-0 flex-1">
                   <div className="eyebrow">
                     Cause ·{" "}
                     {live?.status === "RESOLVED"
@@ -292,8 +354,9 @@ function IncidentBody({ v, live, settings, reasoning, orders = [] }: { v: RunVie
                 </div>
                 <div className="flex flex-none items-center gap-2">
                   {ce && (
-                    <span className="mono flex items-center gap-1.5 rounded-lg bg-surface-3 px-2 py-1 text-[12px] font-semibold text-ink-2">
-                      <GitMerge size={13} /> {ce.commitSha}
+                    // A real Git sha is 40 characters: show 12 (the full sha is on hover and in the diff below) so the title keeps its room.
+                    <span className="mono flex items-center gap-1.5 rounded-lg bg-surface-3 px-2 py-1 text-[12px] font-semibold text-ink-2" title={ce.commitSha}>
+                      <GitMerge size={13} /> {ce.commitSha.slice(0, 12)}
                     </span>
                   )}
                   {live && <CauseMenu live={live} />}
@@ -545,6 +608,7 @@ function IncidentBody({ v, live, settings, reasoning, orders = [] }: { v: RunVie
               )}
             </section>
             {orders.length > 0 && <LiveOrders orders={orders} />}
+            {incidentId && <GitOpsRemediationCard incidentId={incidentId} />}
             {v.plan?.notes.length ? (
               <div className="rounded-xl bg-surface-2 px-4 py-3 text-[12px] leading-relaxed text-ink-3 ring-1 ring-line">
                 {v.plan.notes.map((n) => (

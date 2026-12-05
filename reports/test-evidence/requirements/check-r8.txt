@@ -1,0 +1,79 @@
+
+=== R8 over 4320 minutes (2026-11-30T02:05:00+06:00 → 2026-12-03T02:05:00+06:00), 3 routes, objective 0.999, Occurrences
+  Availability (edge): tier 1 PAGE at 2026-12-02T20:05:00Z — Tier 1 (1h AND 5m ≥ 14.4×): 1h burn 47.4× (17,010/358,769) and 5m burn 142.0× (4,211/29,654) → both over threshold, PAGE.
+  Latency ≤ 500 ms (edge): no tier firing at 2026-12-02T20:05:00Z.
+
+--- all four tiers over real windows
+  PASS  ladder has 4 tiers and all are evaluated
+  PASS  tier 1: 60 min window is real (coverage 100.0%) and burns match an independent recount  (long 47.41× vs 47.41×, short 142.00× vs 142.00×)
+  PASS  tier 1: decision firing agrees with the recount (fire=true)  (Tier 1 (1h AND 5m ≥ 14.4×): 1h burn 47.4× (17,010/358,769) and 5m burn 142.0× (4,211/29,654) → both over threshold, PAGE.)
+  PASS  tier 2: 360 min window is real (coverage 100.0%) and burns match an independent recount  (long 8.58× vs 8.58×, short 94.56× vs 94.56×)
+  PASS  tier 2: decision firing agrees with the recount (fire=true)  (Tier 2 (6h AND 30m ≥ 6×): 6h burn 8.6× (17,321/2,019,817) and 30m burn 94.6× (16,977/179,545) → both over threshold, PAGE.)
+  PASS  tier 3: 1440 min window is real (coverage 100.0%) and burns match an independent recount  (long 2.50× vs 2.50×, short 23.98× vs 23.98×)
+  PASS  tier 3: decision ok agrees with the recount (fire=false)  (Tier 3 (1d AND 2h ≥ 3×): 1d burn 2.5× (18,383/7,344,642) and 2h burn 24.0× (17,070/711,724) → not both over threshold.)
+  PASS  tier 4: 4320 min window is real (coverage 100.0%) and burns match an independent recount  (long 0.97× vs 0.97×, short 8.58× vs 8.58×)
+  PASS  tier 4: decision ok agrees with the recount (fire=false)  (Tier 4 (3d AND 6h ≥ 1×): 3d burn 1.0× (21,259/22,028,894) and 6h burn 8.6× (17,321/2,019,817) → not both over threshold. 3d window has data for 100% of its minutes.)
+
+--- counter resets
+  PASS  resets found where a cumulative counter drops (2000)
+  PASS  no negative rate anywhere (good ≤ total, both ≥ 0)
+  PASS  reset minute 2000: increase equals the new counter value  (4435 vs 4435)
+    · Counter reset at minute 2000 (2026-12-01T05:25:00Z) on 3 series (/v1/payments/charge 6,224,783 → 2,661; /v1/payments/refund 2,593,875 → 1,109; /v1/payments/status 1,556,234 → 665): treated as a process restart, increase = the new value, no negative rate.
+
+--- scrape gap → no data, never zero errors
+  PASS  scrape gap derived from rows (15 min) is reported
+  PASS  a no-data alert fires during the gap and clears once samples return  (alert minutes 3003–3016)
+  PASS  evaluated inside the gap (minute 3005): decision no_data, tier 1 state no_data — not "ok"  (Tier 1 (1h AND 5m ≥ 14.4×): NO DATA — the 5m window has counts for 0% of its minutes (minimum 50%); not evaluated, and not treated as zero errors.)
+  PASS  no-data explanation says the SLI is unknown, not healthy
+  PASS  errors that happened during the gap are not lost: the next cumulative sample carries them  (21259 errors / 22028894 requests vs recount 21259 / 22028894)
+
+--- latency SLI (threshold-based good events)
+  PASS  latency threshold 500 ms is a histogram bucket in the fixture
+  PASS  latency degrades (queueing) before the first failing minute: latency onset minute 4292, availability onset minute 4300  (Latency SLI degraded first: from 2026-12-02T19:37:00Z (4.2% of requests over 500 ms — queueing) to the first failing minute at 2026-12-02T19:45:00Z (14.2% errors): 8 min of warning before the first 503s.)
+  PASS  latency SLI evaluated on the same four-tier ladder
+
+--- per-merchant SLI
+  PASS  merchants at 100% failure for ≥ 60 min inside a healthy aggregate: M-1007
+  PASS  M-1007 is surfaced per merchant while the aggregate stays healthy  (M-1007 carries 0.08% of traffic; its own SLI fired for 345 min while the aggregate availability SLI did not (first from 2026-12-02T14:06:00Z), failing 100.0% of its requests (1,632/1,632) over that stretch. So small a share moves the aggregate too little to cross any tier, so it is surfaced per merchant.)
+  PASS  no healthy merchant is surfaced  (M-1007)
+
+--- low-traffic guard
+  PASS  lowest-traffic merchant M-1019 (1366 requests in 72 h) is held by the guard  (M-1019: 1,366 requests in the data; the low-traffic guard holds tiers 1, 2 — Tier 1 (1h AND 5m ≥ 14.4×): LOW-TRAFFIC GUARD — 15 events in 1h (minimum 100) and 1 in 5m (minimum 10); one failure would read as 1000× burn, so the tier may not fire.)
+  PASS  one injected failure for M-1019: the fast-burn tier pages without the guard and is held with it  (unguarded: Tier 1 (1h AND 5m ≥ 14.4×): 1h burn 66.7× (1/15) and 5m burn 1000.0× (1/1) → both over threshold, PAGE. | guarded: tier 1 insufficient_traffic, tier 2 insufficient_traffic, tier 3 ok, tier 4 ok)
+
+--- budgeting method: Occurrences vs Timeslices
+  PASS  Occurrences: consumed = bad events in the data  (Occurrences: 21,259 bad of 22,028,894 requests over 4,319 known minutes; the 30-day budget at this request rate allows 220,340 failures → 9.65% consumed.)
+  PASS  Timeslices: consumed = minutes with SLI < 0.999 (20)  (Timeslices: 20 bad minutes (SLI < 99.900%) of 4,303 judged; the 30-day budget allows 43.2 bad minutes → 46.30% consumed (17 minutes without per-minute data and 0 zero-traffic minutes not judged).)
+  PASS  the two strategies give different budget views of the same data
+  PASS  each strategy explains itself
+
+--- configuration drives the decision
+  PASS  objective 99.9% → 99% on the same stored data divides every burn by 10  (47.4× → 4.7×)
+
+--- OpenSLO and Prometheus export
+  PASS  OpenSLO: SLO documents for availability and latency
+  PASS  OpenSLO: one AlertPolicy per tier plus no-data, per SLI (10)
+  PASS  Prometheus: one alert per tier plus no-data, per SLI (10)
+  PASS  Prometheus: tier 1 threshold = 14.4 × 0.00100
+  PASS  Prometheus: absent_over_time no-data alert and low-traffic guard in the alert expression
+  PASS  Timeslices export carries timeSliceTarget and timeSliceWindow
+
+--- rules explain themselves
+  PASS  reset, gap, guard, budgeting and ladder rules all have words
+    · sli.availability: good = increase(requests_total) − increase(errors_total), total = increase(requests_total), measured at gateway-edge and summed over routes
+    · sli.latency: good = requests in bucket le=500 ms, total = requests in bucket le=+Inf; a request slower than 500 ms is a bad event even when it succeeds
+    · sli.merchant: Per-merchant availability SLI at objective 99.900%, evaluated on the same ladder as the aggregate.
+    · budgeting.Occurrences: Occurrences: every request counts; the bad ratio is bad events ÷ all events, and the budget allows 0.100% of requests to fail.
+    · ladder.tier1: Tier 1: 60 min AND 5 min windows both burning ≥ 14.4× → page.
+    · ladder.tier2: Tier 2: 360 min AND 30 min windows both burning ≥ 6× → page.
+    · ladder.tier3: Tier 3: 1440 min AND 120 min windows both burning ≥ 3× → ticket.
+    · ladder.tier4: Tier 4: 4320 min AND 360 min windows both burning ≥ 1× → ticket.
+    · guard.low_traffic: Low-traffic guard: a tier may fire only with ≥ 100 events in its long window and ≥ 10 in its short window.
+    · guard.no_data: No-data: a short window with known counts for < 50% of its minutes reports no_data, and a no-data alert fires after 3 min without a sample. A gap is never zero errors.
+    · data.counter_reset.0: Counter reset at minute 2000 (2026-12-01T05:25:00Z) on 3 series (/v1/payments/charge 6,224,783 → 2,661; /v1/payments/refund 2,593,875 → 1,109; /v1/payments/status 1,556,234 → 665): treated as a process restart, increase = the new value, no negative rate.
+    · data.bridge.1: Minutes 3000–3015: the cumulative sample at minute 3015 carries 93,937 requests and 19 errors over 16 min. Long windows use this aggregate once it has arrived; the per-minute values stay unknown (no-data slices).
+
+  (fixture facts, for reference: reset 2000, gap 3000–3014, failing merchant M-1007, low-traffic M-1019)
+
+ALL R8 CHECKS PASSED (D:\CODING\MU-hackathon\fixtures\advanced\slo-72h.json)
+exit=0

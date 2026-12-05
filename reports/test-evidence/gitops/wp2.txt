@@ -1,0 +1,65 @@
+# WP2 test evidence (adapters: git providers, store, migration 010, driver, CI script)
+# generated: 2026-12-05T00:26:13Z  git: git version 2.50.1.windows.1  node: v24.0.2
+
+## pnpm --filter @ops/adapters typecheck
+$ tsc -p .
+exit=0
+
+## node demo-mesh/ci/validate-mesh.mjs demo-mesh/mesh
+{"name":"validate-mesh","ok":true,"checked":14,"changed":[],"errors":[],"warnings":[]}
+validate-mesh: 14 object(s), 0 error(s), 0 warning(s)
+exit=0
+
+## vitest: WP2 contract tests (gitops-store run twice to show re-runs on the same test DB are stable)
+
+ RUN  v5.1.2 D:/CODING/MU-hackathon
+
+ ✓ tests/contracts/gitops-store.contract.test.ts > PgGitOpsStore contract (Postgres) > connections: create/get/list, auth is a reference only, optimistic version, one enabled connection per repository 179ms
+ ✓ tests/contracts/gitops-store.contract.test.ts > PgGitOpsStore contract (Postgres) > insertRemediation: idempotent by key; a second key for the same active change returns conflictId; a terminal one frees the dedupe key 232ms
+ ✓ tests/contracts/gitops-store.contract.test.ts > PgGitOpsStore contract (Postgres) > saveDecision: optimistic version, events appended in order (append-only, per-remediation seq), whole deadlines JSON kept 161ms
+ ✓ tests/contracts/gitops-store.contract.test.ts > PgGitOpsStore contract (Postgres) > claimDue: two workers on two pools never get the same record (SKIP LOCKED); live leases block, lapsed leases are re-claimable; terminal/not-due records are never claimed 876ms
+ ✓ tests/contracts/gitops-store.contract.test.ts > PgGitOpsStore contract (Postgres) > claimDue honours a test clock (nowMs) for what is due 517ms
+ ✓ tests/contracts/gitops-store.contract.test.ts > PgGitOpsStore contract (Postgres) > wake: makes matching non-terminal records due now (repository/branch/state filters), never terminal ones 477ms
+ ✓ tests/contracts/gitops-store.contract.test.ts > PgGitOpsStore contract (Postgres) > controller status: upsert keeps the newest report; sync reports are stored once per report id and listed in time order 301ms
+ ✓ tests/contracts/gitops-store.contract.test.ts > PgLocalForgeStore contract (Postgres) > PR numbers are a per-repository sequence, unique under concurrent creates from two instances; one PR per branch; checks per head 647ms
+ ✓ tests/contracts/gitprovider.local.contract.test.ts > GitProvider contract: local bare repository (real git) > control: the planted hook does run for a plain git ref update (so the no-hook assertions below mean something) 1124ms
+ ✓ tests/contracts/gitprovider.local.contract.test.ts > GitProvider contract: local bare repository (real git) > validate: ok for a real branch and managed paths; refuses a missing branch, a missing path and a repo outside GITOPS_LOCAL_ROOT 2763ms
+ ✓ tests/contracts/gitprovider.local.contract.test.ts > GitProvider contract: local bare repository (real git) > validate with probe_write creates and deletes a real ops/ probe branch 1125ms
+ ✓ tests/contracts/gitprovider.local.contract.test.ts > GitProvider contract: local bare repository (real git) > reads: headOf, readFile (blob sha = git's), log, isAncestor; unsafe refs and paths are refused before git runs 2974ms
+ ✓ tests/contracts/gitprovider.local.contract.test.ts > GitProvider contract: local bare repository (real git) > openPullRequest: a real ops/ branch with one bot commit on the base; idempotent by branch + key; refuses other keys, stale blobs, non-ops branches 3935ms
+ ✓ tests/contracts/gitprovider.local.contract.test.ts > GitProvider contract: local bare repository (real git) > openPullRequest adopts a branch left by a crash (ref created, PR record missing) when the key matches 2295ms
+ ✓ tests/contracts/gitprovider.local.contract.test.ts > GitProvider contract: local bare repository (real git) > requestChecks runs the real validate-mesh.mjs on the PR head: a valid change passes, a planted bad value fails; once per head 6646ms
+ ✓ tests/contracts/gitprovider.local.contract.test.ts > GitProvider contract: local bare repository (real git) > merge: wrong expected head → head_changed; then a real --no-ff merge commit moves main; replay → already_merged 2901ms
+ ✓ tests/contracts/gitprovider.local.contract.test.ts > GitProvider contract: local bare repository (real git) > merge: a branch pushed after approval is head_changed (the forge tracks the real branch head) 1885ms
+ ✓ tests/contracts/gitprovider.local.contract.test.ts > GitProvider contract: local bare repository (real git) > merge: the base moved with a conflicting edit → not_mergeable (never resolved by hand); a non-conflicting move still merges 5826ms
+ ✓ tests/contracts/gitprovider.local.contract.test.ts > GitProvider contract: local bare repository (real git) > merge CAS under concurrency: two instances merging different PRs both land (no lost update); the same PR twice makes exactly one merge commit 6276ms
+ ✓ tests/contracts/gitprovider.local.contract.test.ts > GitProvider contract: local bare repository (real git) > revertDryRun: a real revert is clean onto a head with unrelated later commits and conflicts when a later commit changed the same lines; no ref moves 6991ms
+ ✓ tests/contracts/gitprovider.local.contract.test.ts > GitProvider contract: local bare repository (real git) > historyRevisions: one ConfigRevision per changed field per commit, oldest first, from real history 2995ms
+ ✓ tests/contracts/gitprovider.local.contract.test.ts > GitProvider contract: local bare repository (real git) > close and delete are idempotent; deleting a non-ops/ branch is refused; comments are recorded 1745ms
+ ✓ tests/contracts/gitprovider.local.contract.test.ts > GitProvider contract: local bare repository (real git) > no hook in the repository ever ran for anything the platform did 1ms
+ ✓ tests/contracts/gitops-driver.contract.test.ts > GitOps driver contract (core machine + Postgres store + real local git) > drives open PR → real CI → human approval → real merge → controller sync → synced (complete_execution once), deferring a transient hook failure 5161ms
+ ✓ tests/contracts/gitops-driver.contract.test.ts > GitOps driver contract (core machine + Postgres store + real local git) > CI failure closes the PR, deletes the real branch and escalates (compensation of open_pr); main is untouched 3914ms
+ ✓ tests/contracts/gitprovider.github.mocked.test.ts > [MOCKED GitHub API] GitHubProvider: validation and least privilege > validate passes for a fine-grained token limited to the repository; every request carries the token only in Authorization 76ms
+ ✓ tests/contracts/gitprovider.github.mocked.test.ts > [MOCKED GitHub API] GitHubProvider: validation and least privilege > warns least_privilege for a classic PAT (X-OAuth-Scopes) and for a token that reaches more than one repository 7ms
+ ✓ tests/contracts/gitprovider.github.mocked.test.ts > [MOCKED GitHub API] GitHubProvider: validation and least privilege > probe_write creates and deletes an ops/ probe branch; a missing branch or path fails validation 16ms
+ ✓ tests/contracts/gitprovider.github.mocked.test.ts > [MOCKED GitHub API] GitHubProvider: validation and least privilege > an auth failure never echoes the token 3ms
+ ✓ tests/contracts/gitprovider.github.mocked.test.ts > [MOCKED GitHub API] GitHubProvider: pull requests, checks, merge > openPullRequest makes one atomic commit (blobs → tree → commit → ref) and a PR; replay returns the same PR; precondition and branch rules hold 20ms
+ ✓ tests/contracts/gitprovider.github.mocked.test.ts > [MOCKED GitHub API] GitHubProvider: pull requests, checks, merge > POST /pulls 422 'already exists' (a concurrent open) → looks the PR up by head and returns it 9ms
+ ✓ tests/contracts/gitprovider.github.mocked.test.ts > [MOCKED GitHub API] GitHubProvider: pull requests, checks, merge > listChecks merges check runs and commit statuses (a check run wins over a status of the same name) 10ms
+ ✓ tests/contracts/gitprovider.github.mocked.test.ts > [MOCKED GitHub API] GitHubProvider: pull requests, checks, merge > merge sends sha: expectedHeadSha; GitHub's 409 (head moved after approval) → head_changed; success records merger kind; replay → already_merged 12ms
+ ✓ tests/contracts/gitprovider.github.mocked.test.ts > [MOCKED GitHub API] GitHubProvider: pull requests, checks, merge > a Bot merger is reported as bot (forge_human mode escalates it); branch protection → blocked 10ms
+ ✓ tests/contracts/gitprovider.github.mocked.test.ts > [MOCKED GitHub API] GitHubProvider: pull requests, checks, merge > close comments then closes (idempotent); delete is idempotent and refuses non-ops/ branches; revertDryRun is unsupported (null) 12ms
+ ✓ tests/contracts/gitprovider.github.mocked.test.ts > [MOCKED GitHub API] resilience and credentials > 5xx: GETs retry within the budget, errors are transient, and the circuit breaker opens so later calls never reach the API 6ms
+ ✓ tests/contracts/gitprovider.github.mocked.test.ts > [MOCKED GitHub API] resilience and credentials > GitHub App: installation token request is down-scoped to ONE repository with exactly the minimum permissions; the JWT is RS256 and verifiable; tokens are cached 1546ms
+ ✓ tests/contracts/gitprovider.github.mocked.test.ts > [MOCKED GitHub API] resilience and credentials > token by reference only: env:GITOPS_*/GITHUB_* names; raw tokens and other variables are refused; values never stored 7ms
+ ✓ tests/contracts/gitprovider.github.mocked.test.ts > [MOCKED GitHub API] resilience and credentials > factory: the GitHub provider is disabled unless GITOPS_GITHUB_ENABLED=1, and then uses the injected fetch 4ms
+
+ Test Files  4 passed (4)
+      Tests  39 passed (39)
+   Start at  06:26:43
+   Duration  73.74s (tests 96%, import 3%, transform 2%)
+
+exit=0
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+exit=0

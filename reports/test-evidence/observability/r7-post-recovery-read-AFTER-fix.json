@@ -1,0 +1,58 @@
+{
+  "at": "2026-12-05T00:03:50.514Z",
+  "run": {
+    "id": "A-chaos-r7-mx9nb3v1",
+    "windowStartMs": 1796428775173,
+    "windowEndMs": 1796428925173
+  },
+  "window": [
+    "2026-12-04T23:59:35.173Z",
+    "2026-12-05T00:02:05.173Z"
+  ],
+  "liveEdgeRequestTotal": 7000,
+  "fixtureRequestTotal": 30000,
+  "degraded": true,
+  "label": "telemetry degraded: reading metrics, logs, traces from the Postgres copy (last-known source) (Prometheus holds no metrics for this run (no_data: not replayed, or lost in the pipeline); the OpenTelemetry Collector was down 2026-12-05T00:00:30.000Z .. 2026-12-05T00:02:20.000Z (110 s, down), inside this run's window: the live copy may be partial; the OpenTelemetry Collector was down 2026-12-05T00:00:30.000Z .. 2026-12-05T00:02:20.000Z (110 s, down), inside this run's window: the live copy may be partial)",
+  "signals": [
+    {
+      "signal": "metrics",
+      "servedBy": "fallback",
+      "backend": "postgres",
+      "rows": 8,
+      "degraded": true,
+      "reason": "Prometheus holds no metrics for this run (no_data: not replayed, or lost in the pipeline)"
+    },
+    {
+      "signal": "logs",
+      "servedBy": "fallback",
+      "backend": "postgres",
+      "rows": 3,
+      "degraded": true,
+      "reason": "the OpenTelemetry Collector was down 2026-12-05T00:00:30.000Z .. 2026-12-05T00:02:20.000Z (110 s, down), inside this run's window: the live copy may be partial"
+    },
+    {
+      "signal": "traces",
+      "servedBy": "fallback",
+      "backend": "postgres",
+      "rows": 5,
+      "degraded": true,
+      "reason": "the OpenTelemetry Collector was down 2026-12-05T00:00:30.000Z .. 2026-12-05T00:02:20.000Z (110 s, down), inside this run's window: the live copy may be partial"
+    }
+  ],
+  "gaps": [
+    "collector_outage [pipeline/otel-collector] the OpenTelemetry Collector was down 2026-12-05T00:00:30.000Z .. 2026-12-05T00:02:20.000Z (110 s, down), inside this run's window: the live copy may be partial (a gap, not zero)",
+    "no_data [metrics/prometheus] Prometheus holds no samples for run A-chaos-r7-mx9nb3v1 with this filter; unknown, not zero"
+  ],
+  "pipeline": {
+    "collector": "up",
+    "degraded": false,
+    "label": "telemetry pipeline healthy"
+  },
+  "collectorOutagesInWindow": [
+    {
+      "startMs": 1796428830000,
+      "endMs": 1796428940000,
+      "evidence": "down"
+    }
+  ]
+}

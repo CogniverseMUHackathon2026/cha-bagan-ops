@@ -1,0 +1,18 @@
+== ALERTS intervals stored by Prometheus, last 24 h (15 s resolution; a gap = cleared) ==
+  DeadMansSwitch[firing]: 2026-12-04T07:19:00Z .. 15:35:45Z | 2026-12-04T16:27:30Z .. 20:47:00Z | 2026-12-04T22:29:45Z .. 00:12:15Z
+  PlatformHeartbeatMissing[firing]: 2026-12-04T07:19:00Z .. 07:42:45Z | 2026-12-04T07:47:45Z .. 07:48:30Z | 2026-12-04T22:29:45Z .. 22:30:30Z
+  SelfHealReverted[firing]: 2026-12-04T07:45:45Z .. 07:50:30Z | 2026-12-04T08:46:45Z .. 09:00:15Z | 2026-12-04T09:14:15Z .. 09:38:45Z | 2026-12-04T09:39:15Z .. 09:48:45Z | 2026-12-04T10:06:30Z .. 10:32:45Z | 2026-12-04T15:10:00Z .. 15:19:30Z | 2026-12-04T16:27:30Z .. 16:37:15Z | 2026-12-04T23:34:30Z .. 23:47:15Z
+  SLOPageBurn[firing] ops_run=A-chaos-r7-mx9nb3v1 service=payments-api: 2026-12-05T00:01:15Z .. 00:07:15Z
+  SLOPageBurn[firing] ops_run=A-chaos-r7-mx9nibv5 service=payments-api: 2026-12-05T00:06:45Z .. 00:12:15Z
+  SLOPageBurn[firing] ops_run=A-demo-verify service=payments-api: 2026-12-04T08:22:45Z .. 08:27:30Z
+  SLOPageBurn[firing] ops_run=A-live service=payments-api: 2026-12-04T07:39:15Z .. 07:44:00Z
+  SLOPageBurn[firing] ops_run=A-r13-mx9n04h8 service=payments-api: 2026-12-04T23:52:45Z .. 23:58:45Z
+  SLOPageBurn[pending] ops_run=A-chaos-r7-mx9nb3v1 service=payments-api: 2026-12-05T00:00:15Z .. 00:01:00Z
+  SLOPageBurn[pending] ops_run=A-chaos-r7-mx9nibv5 service=payments-api: 2026-12-05T00:05:45Z .. 00:06:30Z
+  SLOPageBurn[pending] ops_run=A-demo-verify service=payments-api: 2026-12-04T08:21:45Z .. 08:22:30Z
+  SLOPageBurn[pending] ops_run=A-live service=payments-api: 2026-12-04T07:38:15Z .. 07:39:00Z
+  SLOPageBurn[pending] ops_run=A-r13-mx9n04h8 service=payments-api: 2026-12-04T23:51:45Z .. 23:52:30Z
+  TelemetryCollectorDown[firing]: 2026-12-04T07:35:45Z .. 07:37:00Z | 2026-12-04T09:28:15Z .. 09:28:45Z | 2026-12-04T15:14:30Z .. 15:15:30Z | 2026-12-05T00:01:00Z .. 00:02:30Z | 2026-12-05T00:06:30Z .. 00:07:45Z
+  TelemetryCollectorDown[pending]: 2026-12-04T07:35:30Z .. 07:35:30Z | 2026-12-04T09:28:00Z .. 09:28:00Z | 2026-12-04T15:14:15Z .. 15:14:15Z | 2026-12-05T00:00:45Z .. 00:00:45Z | 2026-12-05T00:06:15Z .. 00:06:15Z
+  WorkerStalledOrQueueAged[firing]: 2026-12-04T22:31:00Z .. 22:57:15Z | 2026-12-04T22:58:30Z .. 23:31:45Z | 2026-12-04T23:32:45Z .. 23:33:15Z
+  WorkerStalledOrQueueAged[pending]: 2026-12-04T22:30:30Z .. 22:30:45Z | 2026-12-04T22:58:00Z .. 22:58:15Z | 2026-12-04T23:32:15Z .. 23:32:30Z

@@ -3,6 +3,9 @@ import { Gauge } from "lucide-react";
 import { attempt, scenarioFrom } from "@/server/pages/data";
 import { loadSloPage } from "@/server/pages/slo";
 import { ErrorState, PageFrame, PageHeader, Sk } from "@/components/pages/frame";
+import { ScenarioNotice } from "@/components/pages/scenario-notice";
+import { scenarioState } from "@/server/pages/scenario-state";
+import { readFixtureIndex } from "@/server/scenarios";
 import { SloEditor } from "@/components/pages/slo";
 import { SloHistory } from "@/components/pages/slo-history";
 
@@ -26,6 +29,10 @@ export default function SloPage({ searchParams }: { searchParams: SP }) {
 
 async function SloBody({ searchParams }: { searchParams: SP }) {
   const s = scenarioFrom(await searchParams);
+  // The preview replays the policy over this scenario's run: an id with no run (unknown, or a data set such as
+  // R8-72H) gets the same state as every other page instead of an editor with nothing behind it.
+  const st = scenarioState(readFixtureIndex(), s).kind;
+  if (st === "unknown" || st === "not-replayable") return <ScenarioNotice id={s} hrefFor={(id) => `/slo?s=${id}`} />;
   const res = await attempt(() => loadSloPage(s));
   if (!res.ok) return <ErrorState error={res.error} hint={res.hint} />;
   const { slo, preview, history, title, nowMs } = res.data;

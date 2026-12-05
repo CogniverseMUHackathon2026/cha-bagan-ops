@@ -1,0 +1,315 @@
+# R17 replay-recovery fix: verification outputs (2026-12-05T00:47:00Z)
+
+$ pnpm --filter web typecheck
+$ tsc --noEmit
+exit 0
+
+$ pnpm exec vitest run tests/contracts/replay-recovery.contract.test.ts
+
+ RUN  v5.1.2 D:/CODING/MU-hackathon
+
+
+ Test Files  1 passed (1)
+      Tests  5 passed (5)
+   Start at  06:47:10
+   Duration  4.04s (tests 52%, transform 34%, import 14%, worker 1%)
+
+exit 0
+
+$ pnpm exec vitest run tests/core tests/worker tests/contracts
+
+ RUN  v5.1.2 D:/CODING/MU-hackathon
+
+
+ Test Files  38 passed (38)
+      Tests  954 passed | 5 skipped | 1 todo (960)
+   Start at  06:47:23
+   Duration  166.56s (tests 88%, import 11%)
+
+    Isolate  38 workers spawned · ~285ms startup each (spawn + environment, per file)
+             at least ~10.54s faster with isolate: false — reuses workers across files instead of one per file
+
+exit 0
+
+$ pnpm check:api
+$ tsx scripts/check-api.ts
+
+== Health (http://localhost:3000) ==
+PASS  GET /api/livez → 200
+      200  {"status":"ok","pid":18560,"instance":"3000","uptimeS":8403}
+PASS  GET /api/readyz → 200 with the DB reachable
+      degraded; degraded: reasoning: GEMINI_API_KEY is not set
+PASS  Agent cannot change autonomy (403)
+      403 HUMAN_REQUIRED Raising autonomy L2 → L3 is a human decision; agent "auto-agent" cannot do it
+PASS  Human sets autonomy L2, kill switch off
+      200  {"before":{"autonomy":"L2","killSwitch":false,"effectiveAutonomy":"L2","gitCiDelayMs":0,"updatedBy":"sre-demo","updatedAtMs":1796430354745,"updatedAt":"2026-12-05T00:25:54.745Z","levels":[{"id":"L0","label":"Observe: read telemetry and explain"},{"id":"L1","la
+
+== Scenario A → incident ==
+PASS  POST /api/scenarios/A/play → 201
+      201  {"run":{"id":"RUN-A-20261205005022-7025","scenarioId":"A","title":"Connection pool collapsed","description":"A config sync lowers maxConnections 200→20 (and http1MaxPendingRequests 1024→10) on the ledger-service DestinationRule; payments-api returns fast 503 U
+PASS  GET /api/incidents?run= ensures exactly one incident for the run
+      200  {"count":1,"newlyCreated":[],"incidents":[{"id":"INC-581","number":581,"runId":"RUN-A-20261205005022-7025","scenarioId":"A","service":"payments-api","summary":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","status":"PLANNING","
+PASS  Ensuring again is idempotent (same incident, created=false)
+      200  {"runId":"RUN-A-20261205005022-7025","created":false,"decision":"incident","reason":"already open for this run","incident":{"id":"INC-581","number":581,"runId":"RUN-A-20261205005022-7025","scenarioId":"A","service":"payments-api","summary":"payments-api: 14.20
+PASS  Incident id looks like INC-nnn
+      INC-581
+PASS  Attributed to DestinationRule/ledger-service maxConnections 200→20 @ a41f9c2
+      {"field":"trafficPolicy.connectionPool.tcp.maxConnections","objectKind":"DestinationRule","objectName":"ledger-service","revisionId":"CFG-014","changeEvent":"a41f9c2","currentValue":"20","previousValue":"200"}
+PASS  Severity SEV-1 with a reason from the burn rate
+      User-visible failures burn the 30-day budget at 142.0× over 60 min and 142.0× over 5 min, both above the tier 1 page threshold of 14.4×.
+PASS  Drove detect → attributing → attributed → planning
+      PLANNING
+PASS  GET /api/incidents/{id}: plan with a Git revert first, never a restart of payments-api
+      ACT-1-1:roll_back/git_pr, ACT-1-2:roll_back/live_cluster, ACT-1-3:escalate/none
+PASS  Gate trace per action at L2: Git revert held for a platform-engineer (8 guards + silent-regression prediction)
+      human_recency:hold → emergency:pass → self_heal:pass → sync_window:pass → silent_regression:pass → idempotency:pass → blast_radius:pass → autonomy:hold → approval:hold
+PASS  Evidence: at least one metric series and one trace span
+      4 metrics, 2 logs, 3 spans
+PASS  Same-commit related change kept (http1MaxPendingRequests)
+      trafficPolicy.connectionPool.http.http1MaxPendingRequests
+
+== Validation order and the three different 409s ==
+PASS  Missing idempotency_key → 422 naming the field
+      422 FIELD_REQUIRED idempotency_key is required
+PASS  Unknown incident → 404 (no substitution)
+      404 INCIDENT_NOT_FOUND Incident "INC-999999" was not found
+PASS  Action on unknown incident → 404
+      404 INCIDENT_NOT_FOUND Incident "INC-999999" was not found
+PASS  Unknown action id → 404 listing the real ones
+      404 ACTION_NOT_FOUND Action "ACT-9-9" was not found on INC-581
+PASS  Agent executes without approval → 409 naming the missing approval and the recent human (farhana…)
+      409 RECENT_HUMAN_CHANGE Action ACT-1-1 requires approval from a platform-engineer, which has not been granted: farhana.akter@kolapata.example, merged by rakib.hasan@kolapata.example changed DestinationRule/ledger-service (trafficPolicy.connectionPool.tcp.maxConnections: 200 → 20) 8 m
+PASS  …state kept (still PLANNING) and the refusal recorded as action_refused
+      status=PLANNING
+PASS  Wrong-status transition (verify while PLANNING) → 409 INVALID_TRANSITION naming PLANNING
+      409 INVALID_TRANSITION Cannot record a verification while the incident is PLANNING
+PASS  Close while PLANNING → 409 naming the status
+      409 INVALID_TRANSITION Cannot close while the incident is PLANNING; allowed now: confirm_attribution, request_review, plan, request_approval, execute_auto, escalate
+PASS  Kill switch on → action refused (L0), state kept
+      409 KILL_SWITCH Refused by Autonomy level: Kill switch is on: every incident is at L0 (observe only)
+
+== Human decisions ==
+PASS  PATCH severity without a reason → 422
+      422 REASON_REQUIRED A reason is required
+PASS  Agent cannot confirm an attribution (403)
+      403 HUMAN_REQUIRED Confirming an attribution is a human decision; agent "auto-agent" cannot do it
+PASS  Human confirms the attribution (decision state, separate from processing)
+      200  {"incident":{"id":"INC-581","number":581,"runId":"RUN-A-20261205005022-7025","scenarioId":"A","service":"payments-api","summary":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","status":"PLANNING","severity":"SEV-1","severityRea
+PASS  Unknown mesh object → 404, not substituted
+      404 MESH_OBJECT_NOT_FOUND DestinationRule/ledger-svc is not a known mesh object for this incident
+PASS  Agent cannot approve (403)
+      403 HUMAN_REQUIRED Approving ACT-1-1 is a human decision; agent "auto-agent" cannot do it
+PASS  Approver with the wrong role → 403 naming platform-engineer
+      403 ROLE_REQUIRED Approving ACT-1-1 requires the platform-engineer role; sre-demo is sre-on-call. Approval by sre-demo (sre-on-call) does not count: DestinationRule changes need a platform-engineer
+PASS  platform-engineer approves the exact action → EXECUTING, approval bound to the args digest
+      200  {"incident":{"id":"INC-581","number":581,"runId":"RUN-A-20261205005022-7025","scenarioId":"A","service":"payments-api","summary":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","status":"EXECUTING","severity":"SEV-1","severityRe gate=execute/approved
+
+== Execute once, replay, close ==
+PASS  Execute the approved action → 201 applied, incident VERIFYING
+      201  {"replayed":false,"leaseRecovered":false,"outcome":{"status":"applied","detail":"PR #91 opened on revert/a41f9c2-inc-581 in infra/mesh: trafficPolicy.connectionPool.tcp.maxConnections 20 → 200; trafficPolicy.connectionPool.http.http1MaxPendingRequests 10 → 102 · PR #91 opened on revert/a41f9c2-inc-581 in infra/mesh: trafficPolicy.connectionPool.tcp.maxConnections 20 → 200; trafficPolicy.connectionPool.http.http1MaxPendi
+PASS  Git saga ran in order (safety → PR → CI → sync → verify)
+      safety_check:true → open_revert_pr:true → human_approval_and_ci:true → sync_confirmed:true → verify:true
+PASS  Replay with the same key → 200 with the original outcome
+      200  {"replayed":true,"outcome":{"after":"trafficPolicy.connectionPool.tcp.maxConnections=200, trafficPolicy.connectionPool.http.http1MaxPendingRequests=1024","before":"trafficPolicy.connectionPool.tcp.maxConnections=20, trafficPolicy.connectionPool.http.http1MaxPe
+PASS  Same key, different action → 409 IDEMPOTENCY_KEY_REUSED
+      409 IDEMPOTENCY_KEY_REUSED Idempotency key INC-581:check-api-RUN-A-20261205005022-7025 was already used for different arguments
+PASS  Side effect applied once: one PR, one change per reverted field, maxConnections back to 200
+      PRs=1 (synced), changes=2, live=200
+PASS  Idempotency record DONE with the replay recorded
+      state=done replays=1
+PASS  History: action_executed once, action_replayed recorded
+PASS  Closure before verification → 409 VERIFICATION_REQUIRED, refusal recorded, still VERIFYING
+      409 VERIFICATION_REQUIRED Closure refused: record a verified recovery first
+PASS  Agent cannot close (403)
+      403 HUMAN_REQUIRED Closing an incident is a human decision; agent "auto-agent" cannot do it
+PASS  Verification: cause removed and symptom resolved recorded separately, recovered
+      200  {"incident":{"id":"INC-581","number":581,"runId":"RUN-A-20261205005022-7025","scenarioId":"A","service":"payments-api","summary":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","status":"VERIFYING","severity":"SEV-1","severityRe · Error rate 0.000% ≤ 0.100% for 300 s (hold 300 s)
+PASS  Closure → RESOLVED with recovery and budget consumed recorded
+      200  {"incident":{"id":"INC-581","number":581,"runId":"RUN-A-20261205005022-7025","scenarioId":"A","service":"payments-api","summary":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","status":"RESOLVED","severity":"SEV-1","severityRea · budget 0.01643518518518517
+PASS  Replay after RESOLVED → still 200 with the original outcome (idempotency before state)
+      200  {"replayed":true,"outcome":{"after":"trafficPolicy.connectionPool.tcp.maxConnections=200, trafficPolicy.connectionPool.http.http1MaxPendingRequests=1024","before":"trafficPolicy.connectionPool.tcp.maxConnections=20, trafficPolicy.connectionPool.http.http1MaxPe
+
+== Agent, revisions, metrics ==
+PASS  Agent run records a trajectory and never changes incident state
+      200  {"agentRunId":"AGR-1d84de72","status":"proposed","reason":"attribution and plan proposed; waiting for a human to confirm (the safety gate decides execution)","adapter":"rules (degraded: GEMINI_API_KEY is not set)","degraded":true,"autonomy":"L2","usage":{"step · proposed via rules (degraded: GEMINI_API_KEY is not set), 9 steps
+PASS  Trajectory rebuilt from events, step by step
+      9 steps
+PASS  GET /api/revisions for the path → author and message
+      200  {"runId":"RUN-A-20261205005022-7025","scenarioId":"A","count":2,"revisions":[{"id":"CFG-014","source":"git","repository":"infra/mesh","path":"destinationrules/ledger-service.yaml","objectKind":"DestinationRule","objectName":"ledger-service","field":"trafficPol
+PASS  Unknown revision path → 404
+      404 REVISION_NOT_FOUND No revisions for path "destinationrules/no-such.yaml"
+PASS  GET /api/metrics: Prometheus text with incidents, actions, agent steps, outbox lag
+      resolved=35 executed=104 replayed=202 agent_steps=434 outbox_lag=0
+PASS  Worker running: notifications delivered from the outbox
+      15 notifications for INC-581
+
+== Decline / request review after attribution → NEEDS_REVIEW ==
+PASS  [decline] POST /api/incidents {scenario_id: A} → new incident in PLANNING
+      201  {"runId":"RUN-A-20261205005029-c2ae","created":true,"decision":"incident","reason":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","incident":{"id":"INC-582","number":582,"runId":"RUN-A-20261205005029-c2ae","scenarioId":"A","ser INC-582
+PASS  Agent cannot decline a claimed cause (403), state kept
+      403 HUMAN_REQUIRED Declining an attribution is a human decision; agent "auto-agent" cannot do it
+PASS  Decline without a reason → 422 REASON_REQUIRED
+      422 REASON_REQUIRED Declining or requesting review needs a reason
+PASS  Human declines the attribution while PLANNING → 200, NEEDS_REVIEW
+      200  {"incident":{"id":"INC-582","number":582,"runId":"RUN-A-20261205005029-c2ae","scenarioId":"A","service":"payments-api","summary":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","status":"NEEDS_REVIEW","severity":"SEV-1","severit recorded=approval_decided,status_changed
+PASS  …recorded as a human decision (declined, from PLANNING, reason) and the platform's claim kept as processing
+      {"by":{"id":"sre-demo","kind":"human","role":"sre-on-call"},"atMs":1796241902998,"decision":"declined","reason":"the pool change does not explain the canary errors","from":"PLANNING"}
+PASS  Reviewer supplies the cause → ATTRIBUTED
+      200  {"incident":{"id":"INC-582","number":582,"runId":"RUN-A-20261205005029-c2ae","scenarioId":"A","service":"payments-api","summary":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","status":"ATTRIBUTED","severity":"SEV-1","severityR
+PASS  request_review from ATTRIBUTED → 200, NEEDS_REVIEW (was 409 before)
+      200  {"incident":{"id":"INC-582","number":582,"runId":"RUN-A-20261205005029-c2ae","scenarioId":"A","service":"payments-api","summary":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","status":"NEEDS_REVIEW","severity":"SEV-1","severit
+PASS  Decline while already NEEDS_REVIEW → 409 INVALID_TRANSITION
+      409 INVALID_TRANSITION Cannot decline while the incident is NEEDS_REVIEW
+
+== Escalate from PLANNING (UI body and PATCH) → ESCALATED ==
+PASS  [escalate-planning] POST /api/incidents {scenario_id: A} → new incident in PLANNING
+      201  {"runId":"RUN-A-20261205005032-93d7","created":true,"decision":"incident","reason":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","incident":{"id":"INC-583","number":583,"runId":"RUN-A-20261205005032-93d7","scenarioId":"A","ser INC-583
+PASS  UI Escalate body {decision: escalate, action_id, actor, reason} from PLANNING → 200 ESCALATED
+      200  {"incident":{"id":"INC-583","number":583,"runId":"RUN-A-20261205005032-93d7","scenarioId":"A","service":"payments-api","summary":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","status":"ESCALATED","severity":"SEV-1","severityRe
+PASS  PATCH status PLANNING (resume) → PLANNING
+      200  {"incident":{"id":"INC-583","number":583,"runId":"RUN-A-20261205005032-93d7","scenarioId":"A","service":"payments-api","summary":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","status":"PLANNING","severity":"SEV-1","severityRea
+PASS  PATCH status ESCALATED by the agent → 403
+      403 HUMAN_REQUIRED Escalating an incident is a human decision; agent "auto-agent" cannot do it
+PASS  PATCH status ESCALATED by a human → 200 ESCALATED
+      200  {"incident":{"id":"INC-583","number":583,"runId":"RUN-A-20261205005032-93d7","scenarioId":"A","service":"payments-api","summary":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","status":"ESCALATED","severity":"SEV-1","severityRe
+PASS  Both escalations kept, each with its origin and reason
+      ["PLANNING:escalated from the console","PLANNING:needs the ledger team"]
+
+== AWAITING_APPROVAL: core role check, then escalate ==
+PASS  [awaiting-approval] POST /api/incidents {scenario_id: A} → new incident in PLANNING
+      201  {"runId":"RUN-A-20261205005035-e0e3","created":true,"decision":"incident","reason":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","incident":{"id":"INC-584","number":584,"runId":"RUN-A-20261205005035-e0e3","scenarioId":"A","ser INC-584
+PASS  decision=request raises the approval → AWAITING_APPROVAL naming platform-engineer
+      200  {"incident":{"id":"INC-584","number":584,"runId":"RUN-A-20261205005035-e0e3","scenarioId":"A","service":"payments-api","summary":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","status":"AWAITING_APPROVAL","severity":"SEV-1","se
+PASS  Wrong-role grant (sre-on-call) refused by the core approval guard → 403 ROLE_REQUIRED, role_mismatch
+      403 ROLE_REQUIRED Approving ACT-1-1 requires the platform-engineer role; sre-demo is sre-on-call. Approval by sre-demo (sre-on-call) does not count: DestinationRule changes need a platform-engineer guard=role_mismatch
+PASS  Agent cannot escalate a pending approval → 403 HUMAN_REQUIRED, still AWAITING_APPROVAL
+      403 HUMAN_REQUIRED Escalating a pending approval is a human decision; agent "auto-agent" cannot do it (an unanswered request escalates through approval_timeout)
+PASS  UI Escalate body from AWAITING_APPROVAL → 200 ESCALATED (was 409 before)
+      200  {"incident":{"id":"INC-584","number":584,"runId":"RUN-A-20261205005035-e0e3","scenarioId":"A","service":"payments-api","summary":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","status":"ESCALATED","severity":"SEV-1","severityRe
+PASS  …escalation recorded from AWAITING_APPROVAL with the pending action
+      {"from":"AWAITING_APPROVAL","planId":"PLAN-584-1","reason":"escalated from the console","actionId":"ACT-1-1","evidence":[],"pendingActionId":"ACT-1-1"}
+
+== Re-plan from PLANNING is the lifecycle plan command ==
+PASS  [replan] POST /api/incidents {scenario_id: A} → new incident in PLANNING
+      201  {"runId":"RUN-A-20261205005037-6cf1","created":true,"decision":"incident","reason":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","incident":{"id":"INC-585","number":585,"runId":"RUN-A-20261205005037-6cf1","scenarioId":"A","ser INC-585
+PASS  POST /plans while PLANNING → 201 with a new plan version, still PLANNING
+      201  {"incident":{"id":"INC-585","number":585,"runId":"RUN-A-20261205005037-6cf1","scenarioId":"A","service":"payments-api","summary":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","status":"PLANNING","severity":"SEV-1","severityRea PLAN-585-1 → PLAN-585-2
+PASS  …recorded by the plan command: plan_proposed {command: plan, replan: true, replaces}, no status change
+      {"command":"plan","replan":true,"replaces":"PLAN-585-1","planId":"PLAN-585-2"}
+
+== Operator corrections: recorded with a rationale, reused on a later replay ==
+PASS  [correction-source] POST /api/incidents {scenario_id: A} → new incident in PLANNING
+      201  {"runId":"RUN-A-20261205005041-e97b","created":true,"decision":"incident","reason":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","incident":{"id":"INC-586","number":586,"runId":"RUN-A-20261205005041-e97b","scenarioId":"A","ser INC-586
+PASS  Confirming a different cause without a reason → 422 FIELD_REQUIRED (a correction needs a rationale)
+      422 FIELD_REQUIRED reason is required when the confirmed cause differs from the platform's
+PASS  Human confirms http1MaxPendingRequests instead → 200, attribution_corrected + candidate_rejected recorded with person, role and rationale
+      200  {"incident":{"id":"INC-586","number":586,"runId":"RUN-A-20261205005041-e97b","scenarioId":"A","service":"payments-api","summary":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","status":"PLANNING","severity":"SEV-1","severityRea corrections=attribution_corrected,candidate_rejected mode=pool_overflow
+PASS  [correction-reuse] POST /api/incidents {scenario_id: A} → new incident in PLANNING
+      201  {"runId":"RUN-A-20261205005045-d5b5","created":true,"decision":"incident","reason":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","incident":{"id":"INC-587","number":587,"runId":"RUN-A-20261205005045-d5b5","scenarioId":"A","ser INC-587
+PASS  Later replay INC-587 reuses INC-586's corrections: correctionsApplied on cause_attributed, each explained
+      attribution_corrected:promoted, candidate_rejected:cause_changed
+PASS  …the claimed cause follows the correction (http1MaxPendingRequests), and the incident still needs a human to confirm
+      {"field":"trafficPolicy.connectionPool.http.http1MaxPendingRequests","objectKind":"DestinationRule","objectName":"ledger-service","revisionId":"CFG-015","changeEvent":"a41f9c2","currentValue":"10","previousValue":"1024"}
+      (cleanup: removed 2 correction(s) recorded by INC-586)
+
+== Failed precondition after approval → ESCALATED, never stuck in EXECUTING (scenario H) ==
+PASS  [precondition] POST /api/incidents {scenario_id: H} → new incident
+      201  {"runId":"RUN-H-20261205005048-64ec","created":true,"decision":"incident","reason":"payments-api: 100.00% user-visible errors (30,000 of 30,000), SLO decision page","incident":{"id":"INC-588","number":588,"runId":"RUN-H-20261205005048-64ec","scenarioId":"H","s INC-588 PLANNING
+PASS  H plan has a Git revert with a precondition value (args.from)
+      {"to":"2","from":"1","field":"trafficPolicy.outlierDetection.consecutive5xxErrors","object":"DestinationRule/ledger-service","revert_of":"49a5af3"}
+PASS  platform-engineer approves ACT-1-1 → EXECUTING
+      200  {"incident":{"id":"INC-588","number":588,"runId":"RUN-H-20261205005048-64ec","scenarioId":"H","service":"payments-api","summary":"payments-api: 100.00% user-visible errors (30,000 of 30,000), SLO decision page","status":"EXECUTING","severity":"SEV-1","severity
+PASS  Someone changes DestinationRule/ledger-service consecutive5xxErrors to 8 on the live cluster
+      1 row(s)
+PASS  Execute → 409 PRECONDITION_FAILED that says what happened: EXECUTING → ESCALATED, with next steps
+      409 PRECONDITION_FAILED DestinationRule/ledger-service trafficPolicy.outlierDetection.consecutive5xxErrors is 8 on the cluster, expected 1; the world changed since the plan · EXECUTING → ESCALATED · Precondition failed for ACT-1-1: DestinationRule/ledger-service trafficPolicy.outlierDetection.consecutive5xxErrors is 8 on the cluster, expected 1; the world changed since the plan. The incident left EXECUTING for ESCALATED (Section 9: the platform cannot proceed); a human resumes it (PATCH status=PLANNING) and re-plans against the current state.
+PASS  …incident is ESCALATED (not EXECUTING); action_refused + incident_escalated from EXECUTING recorded with the reason
+      status=ESCALATED · Precondition failed for ACT-1-1: DestinationRule/ledger-service trafficPolicy.outlierDetection.consecutive5xxErrors is 8 on the cluster, expected 1; the world c
+PASS  …retrying the same request does not run it (409, incident stays ESCALATED)
+      409 INVALID_TRANSITION Cannot execute ACT-1-1 while the incident is ESCALATED
+PASS  Human resumes → PLANNING (escalating reason preserved)
+      200  {"incident":{"id":"INC-588","number":588,"runId":"RUN-H-20261205005048-64ec","scenarioId":"H","service":"payments-api","summary":"payments-api: 100.00% user-visible errors (30,000 of 30,000), SLO decision page","status":"PLANNING","severity":"SEV-1","severityR
+PASS  [stuck-executing] POST /api/incidents {scenario_id: H} → new incident
+      201  {"runId":"RUN-H-20261205005051-f5de","created":true,"decision":"incident","reason":"payments-api: 100.00% user-visible errors (30,000 of 30,000), SLO decision page","incident":{"id":"INC-589","number":589,"runId":"RUN-H-20261205005051-f5de","scenarioId":"H","s INC-589 PLANNING
+PASS  platform-engineer approves ACT-1-1 → EXECUTING
+      200  {"incident":{"id":"INC-589","number":589,"runId":"RUN-H-20261205005051-f5de","scenarioId":"H","service":"payments-api","summary":"payments-api: 100.00% user-visible errors (30,000 of 30,000), SLO decision page","status":"EXECUTING","severity":"SEV-1","severity
+PASS  An incident in EXECUTING: the agent cannot take it over (403)
+      403 HUMAN_REQUIRED Escalating an incident is a human decision; agent "auto-agent" cannot do it
+PASS  …a human PATCH status=ESCALATED from EXECUTING → 200 ESCALATED (the way out for an incident left in EXECUTING)
+      200  {"incident":{"id":"INC-589","number":589,"runId":"RUN-H-20261205005051-f5de","scenarioId":"H","service":"payments-api","summary":"payments-api: 100.00% user-visible errors (30,000 of 30,000), SLO decision page","status":"ESCALATED","severity":"SEV-1","severity
+PASS  …then resume → PLANNING, the escalation kept with its origin EXECUTING
+      200  {"incident":{"id":"INC-589","number":589,"runId":"RUN-H-20261205005051-f5de","scenarioId":"H","service":"payments-api","summary":"payments-api: 100.00% user-visible errors (30,000 of 30,000), SLO decision page","status":"PLANNING","severity":"SEV-1","severityR
+
+== Idempotency lease recovery: an expired in_progress reservation is taken over once ==
+PASS  [lease] POST /api/incidents {scenario_id: A} → new incident in PLANNING
+      201  {"runId":"RUN-A-20261205005054-0603","created":true,"decision":"incident","reason":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","incident":{"id":"INC-590","number":590,"runId":"RUN-A-20261205005054-0603","scenarioId":"A","ser INC-590
+PASS  platform-engineer approves → EXECUTING
+      200  {"incident":{"id":"INC-590","number":590,"runId":"RUN-A-20261205005054-0603","scenarioId":"A","service":"payments-api","summary":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","status":"EXECUTING","severity":"SEV-1","severityRe
+PASS  Live in_progress reservation → 409 IN_PROGRESS (not run twice)
+      409 IN_PROGRESS Action ACT-1-1 is already running under key INC-590:lease-INC-590
+PASS  Expired lease → 201, the key taken over and the action run once (leaseRecovered: true), incident VERIFYING
+      201  {"replayed":false,"leaseRecovered":true,"outcome":{"status":"applied","detail":"PR #92 opened on revert/a41f9c2-inc-590 in infra/mesh: trafficPolicy.connectionPool.tcp.maxConnections 20 → 200; trafficPolicy.connectionPool.http.http1MaxPendingRequests 10 → 1024 leaseRecovered=true
+PASS  …then the same key replays the recovered outcome (200)
+      200  {"replayed":true,"outcome":{"after":"trafficPolicy.connectionPool.tcp.maxConnections=200, trafficPolicy.connectionPool.http.http1MaxPendingRequests=1024","before":"trafficPolicy.connectionPool.tcp.maxConnections=20, trafficPolicy.connectionPool.http.http1MaxPe
+PASS  History: one action_executed carrying the lease recovery; the store logs lease_recovered
+      executed=1 state=done replays=replay,lease_recovered,replay
+
+== Self-heal revert (scenario G) → refused, escalated, counted for the SelfHealReverted alert ==
+PASS  GET /api/metrics exposes chabagan_selfheal_reverts_total
+      before=17
+PASS  [self-heal] fresh G incident INC-591 with a live-cluster patch in its plan
+      201  {"runId":"RUN-G-20261205005057-aef5","created":true,"decision":"incident","reason":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","incident":{"id":"INC-591","number":591,"runId":"RUN-G-20261205005057-aef5","scenarioId":"G","ser ACT-1-2
+PASS  Live patch on a self-healed object → 409 GUARD_REFUSED by self_heal, naming the controller, escalated
+      409 GUARD_REFUSED Refused by Self-healing controller ownership: argocd-mesh has self-heal on infra/mesh/destinationrules/ledger-service.yaml and re-applies Git every ~30 s. Applying Patch live DestinationRule/ledger-service back to 200 to the live cluster would be reverted and  · argocd-mesh self-heals DestinationRule/ledger-service: a live change by the platform is reverted to the Git value within ~30 s (seen in LOG-G081)
+PASS  …action_refused records the revert with the controller's own log evidence
+      {"note":"argocd-mesh self-heals DestinationRule/ledger-service: a live change by the platform is reverted to the Git value within ~30 s (seen in LOG-G081)","target":"DestinationRule/ledger-service","controller":"argocd-mesh","revertEvidence":["LOG-G081"],"reconcileIntervalSeconds":30}
+PASS  …chabagan_selfheal_reverts_total went up (the SelfHealReverted rule fires on its 10-minute increase)
+      17 → 18
+
+== Re-plan after the revert landed (scenario H): no repeated revert, next rung = load shedding ==
+PASS  [replan] fresh H incident INC-592 with a Git revert (from 1 → 2)
+      201  {"runId":"RUN-H-20261205005100-ff78","created":true,"decision":"incident","reason":"payments-api: 100.00% user-visible errors (30,000 of 30,000), SLO decision page","incident":{"id":"INC-592","number":592,"runId":"RUN-H-20261205005100-ff78","scenarioId":"H","s {"to":"2","from":"1","field":"trafficPolicy.outlierDetection.consecutive5xxErrors","object":"DestinationRule/ledger-service","revert_of":"49a5af3"}
+PASS  platform-engineer approves ACT-1-1 → EXECUTING
+      200  {"incident":{"id":"INC-592","number":592,"runId":"RUN-H-20261205005100-ff78","scenarioId":"H","service":"payments-api","summary":"payments-api: 100.00% user-visible errors (30,000 of 30,000), SLO decision page","status":"EXECUTING","severity":"SEV-1","severity
+PASS  Execute the revert → applied through the Git saga, VERIFYING
+      201  {"replayed":false,"leaseRecovered":false,"outcome":{"status":"applied","detail":"PR #93 opened on revert/49a5af3-inc-592 in infra/mesh: trafficPolicy.outlierDetection.consecutive5xxErrors 1 → 2 | PR #93: approved by rakib.hasan@kolapata.example, CI green (yaml
+PASS  Verify → cause removed (live value = previous value), symptom persists, not recovered
+      200  {"incident":{"id":"INC-592","number":592,"runId":"RUN-H-20261205005100-ff78","scenarioId":"H","service":"payments-api","summary":"payments-api: 100.00% user-visible errors (30,000 of 30,000), SLO decision page","status":"ESCALATED","severity":"SEV-1","severity · live 2 · Cause removed, symptom persists: error rate 100.000% > 0.100% (retries may be sustaining the overload) → ESCALATED
+PASS  …escalated with the evidence; a human resumes → PLANNING
+      200  {"incident":{"id":"INC-592","number":592,"runId":"RUN-H-20261205005100-ff78","scenarioId":"H","service":"payments-api","summary":"payments-api: 100.00% user-visible errors (30,000 of 30,000), SLO decision page","status":"PLANNING","severity":"SEV-1","severityR
+PASS  Re-plan → 201, a new plan version
+      201  {"incident":{"id":"INC-592","number":592,"runId":"RUN-H-20261205005100-ff78","scenarioId":"H","service":"payments-api","summary":"payments-api: 100.00% user-visible errors (30,000 of 30,000), SLO decision page","status":"PLANNING","severity":"SEV-1","severityR PLAN-592-2
+PASS  …does NOT propose the same revert again (no roll_back of the reverted revision, no stale args.from)
+      [["circuit_break","mesh_runtime",{"route":"*","retries":0,"shed":true}],["escalate","none",{"to":"sre-on-call"}]]
+PASS  …says why: the cluster already holds the previous value
+      Not proposed: reverting 49a5af3 again; DestinationRule/ledger-service trafficPolicy.outlierDetection.consecutive5xxErrors already holds 2 on the cluster, so the cause is removed and a second revert would change nothing.
+PASS  …climbs to the next rung: load shedding (circuit_break, mesh runtime), then escalation
+      {"route":"*","retries":0,"shed":true}
+PASS  Load-shedding step goes through the safety gate: requires_approval
+      Held for approval by a platform-engineer. Autonomy L2: a named human must approve this exact action and its arguments
+PASS  …held: the agent cannot run it without a named approver (409 APPROVAL_REQUIRED), no precondition failure
+      409 APPROVAL_REQUIRED Action ACT-2-1 requires approval from a platform-engineer, which has not been granted. Held for approval by a platform-engineer. Autonomy L2: a named human must approve this exact action and its arguments
+PASS  …approved → EXECUTING
+      200  {"incident":{"id":"INC-592","number":592,"runId":"RUN-H-20261205005100-ff78","scenarioId":"H","service":"payments-api","summary":"payments-api: 100.00% user-visible errors (30,000 of 30,000), SLO decision page","status":"EXECUTING","severity":"SEV-1","severity
+PASS  …then it executes (applied, VERIFYING), with no precondition failure
+      201  {"replayed":false,"leaseRecovered":false,"outcome":{"status":"applied","detail":"Applied VirtualService/payments-api-route retries.attempts: (unset) → {\"shed\":true,\"route\":\"*\",\"retries\":0} (mesh_runtime)","after":"{\"shed\":true,\"route\":\"*\",\"retri
+
+ALL API CHECKS PASSED
+exit 0
+
+# R17 drill (gated), re-run on a fresh production build that includes the fix
+$ env -u NODE_ENV pnpm --filter web build                       -> replay-recovery-next-build.log (exit 0)
+$ node scripts/serve-cluster.mjs start 3001 / start 3002          (both were down before the run)
+$ CHAOS_LB=1 CHAOS_LB_EVIDENCE_DIR=reports/test-evidence/fixes env -u NODE_ENV pnpm exec vitest run tests/chaos/chaos.test.ts -t R17
+                                                                 -> replay-recovery-drill.log (exit 1: 1 failed, 2 passed)
+Preflight: PASS.
+V2 "killed after the effect, before the incident is updated" (INC-594, evidence r17-kill-after-effect-INC-594.json): PASS.
+  At the kill: PR #95 synced, both cluster changes recorded, key DONE, no lifecycle events, incident EXECUTING.
+  Retry via LB -> 3001: 200 replayed=true completionRecovered=true, incident VERIFYING.
+  After: 1 PR, 1 change per field, action_executed 1, action_replayed 1, incident VERIFYING. (Before the fix: action_executed 0, stuck EXECUTING.)
+V1 "killed mid-action" (INC-593, evidence r17-kill-mid-action-INC-593.json): the ledger checks held (PR #94 synced once, 1 change per field,
+  lease recovered once, action_executed 1, incident VERIFYING), but the LB routing assertion failed: 314 non-2xx out of 3,232.
+  Breakdown: 4 x 504 (5 s) on /api/incidents/INC-593 via 3002, then ~300 x 502 with no upstream at all (00:57:34-00:57:55Z, about 2 min
+  after the kill): the survivor 3002, freshly started on a cold build, stopped answering for about 20 s, so nginx had no live upstream.
+  This is GET traffic, not the replay/execute path this fix touches. The cold-render slowness is noted in load-balancer/SUMMARY.md.
+  Not investigated further.

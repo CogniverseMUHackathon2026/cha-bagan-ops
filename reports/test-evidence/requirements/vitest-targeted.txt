@@ -1,0 +1,14 @@
+2026-12-05T05:30:36+06:00
+
+ RUN  v5.1.2 D:/CODING/MU-hackathon
+
+
+ Test Files  15 passed (15)
+      Tests  619 passed (619)
+   Start at  05:30:39
+   Duration  117.18s (tests 87%, import 12%)
+
+    Isolate  15 workers spawned · ~437ms startup each (spawn + environment, per file)
+             at least ~6.11s faster with isolate: false — reuses workers across files instead of one per file
+
+exit=0

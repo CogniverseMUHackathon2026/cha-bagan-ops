@@ -21,7 +21,10 @@ import {
   type BlastRadius,
   type ChangeSearchResult,
   type ConfigRevision,
+  type CorrelationResult,
   type FailureMechanism,
+  type LatencyFinding,
+  type PostRemediationFinding,
   type GitOpsOwnership,
   type LogLine,
   type MetricSample,
@@ -64,6 +67,12 @@ export interface RunAnalysis {
   requestsPer30s: number;
   /** Which telemetry path served metrics/logs/traces, its gaps and evidence links; degraded + label on failover. */
   telemetry: TelemetrySource;
+  /** Part II N: the latency SLI beside availability (gray failure); null when the run declares no latency SLO. */
+  latency: LatencyFinding | null;
+  /** Part II O: the run's firing alerts grouped into incidents by the dependency graph; null below two alerts. */
+  correlation: CorrelationResult | null;
+  /** Part II M / R12: a fix already applied in the window, cause removed vs symptom resolved; null when none. */
+  postRemediation: PostRemediationFinding | null;
 }
 
 interface CacheEntry {
@@ -71,7 +80,7 @@ interface CacheEntry {
   /** Fixture analyses never expire (same inputs, same answer); live ones are re-read so an outage or recovery shows. */
   expiresAtMs: number;
 }
-const g = globalThis as unknown as { __opsAnalysisV3?: Map<string, CacheEntry> };
+const g = globalThis as unknown as { __opsAnalysisV4?: Map<string, CacheEntry> };
 const MAX_CACHED = 24;
 /** Live mode: a healthy read is reused for 60 s, a degraded (failed-over) one for 10 s so recovery shows quickly. */
 const LIVE_TTL_MS = 60_000;
@@ -81,8 +90,8 @@ const DEGRADED_TTL_MS = 10_000;
 export const mechanismFor: (att: AttributionResult) => FailureMechanism = mechanismOf;
 
 export function analyzeRun(ctx: Ctx, run: ScenarioRun): Promise<RunAnalysis> {
-  g.__opsAnalysisV3 ??= new Map();
-  const cache = g.__opsAnalysisV3;
+  g.__opsAnalysisV4 ??= new Map();
+  const cache = g.__opsAnalysisV4;
   const live = ctx.telemetry.name === "live";
   return ctx.config.current().then(({ version }) => {
     // The adapter is part of the key: a fixture analysis is never served for a live read, or the reverse.
@@ -267,5 +276,8 @@ async function computeStages(ctx: Ctx, run: ScenarioRun, root: Span): Promise<Ru
     baselineErrorRate,
     requestsPer30s,
     telemetry: read.source,
+    latency: state.latency ?? null,
+    correlation: state.correlation ?? null,
+    postRemediation: state.postRemediation ?? null,
   };
 }

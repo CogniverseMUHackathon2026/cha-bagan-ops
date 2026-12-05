@@ -17,7 +17,8 @@
 import type { Actor, EventContext, IncidentEvent, Result } from "../lifecycle/types";
 
 export interface ExecutionOutcome {
-  status: "applied" | "failed";
+  /** "accepted": the effect was started asynchronously (a GitOps PR was opened); completion is reported later, never assumed. */
+  status: "applied" | "failed" | "accepted";
   detail: string;
   before?: unknown;
   after?: unknown;
@@ -197,7 +198,7 @@ export async function executeOnce<W>(
         outcome,
         replayed: false,
         ...(recoveredFrom ? { leaseRecovered: true } : {}),
-        events: [ev(outcome.status === "applied" ? "action_executed" : "action_refused", { before: outcome.before, after: outcome.after, detail: outcome.detail, status: outcome.status, ...marker })],
+        events: [ev(outcome.status === "applied" ? "action_executed" : outcome.status === "accepted" ? "remediation_started" : "action_refused", { before: outcome.before, after: outcome.after, detail: outcome.detail, status: outcome.status, ...marker })],
       },
     };
   };

@@ -1,0 +1,124 @@
+
+=== H2: HTTP/2 pool limit
+  ATTRIBUTED · ATTRIBUTED · mode pool_overflow · variant [HTTP/2]
+  3,558 failing attempts are upstream connection-pool / pending-request overflow (response flag UO). Cause: DestinationRule/ledger-service trafficPolicy.connectionPool.http.http2MaxRequests 1000 → 128 (commit 550c41b). payments-api is the symptom, not the cause. Variant: HTTP/2 — binding limit trafficPolicy.connectionPool.http.http2MaxRequests (max_requests (rq_open)).
+  #1 [direct] DestinationRule/ledger-service trafficPolicy.connectionPool.http.http2MaxRequests: trafficPolicy.connectionPool.http.http2MaxRequests sets max_requests (rq_open), the breaker that refused the requests (envoy_cluster_circuit_breakers_default_rq_open = 1 (open); envoy_cluster_circuit_breakers_default_rq_pending_open = 0, envoy_cluster_circuit_breakers_default_cx_open = 0; upstream_rq_active = 128; upstream_rq_pending_active = 0); 1000 → 128 is the binding change.
+  #2 [none] DestinationRule/ledger-service trafficPolicy.connectionPool.http.http1MaxPendingRequests: trafficPolicy.connectionPool.http.http1MaxPendingRequests 1024 → 16 is on the same DestinationRule, but under HTTP/2 requests multiplex on few connections, so http1MaxPendingRequests did not bind: envoy_cluster_circuit_breakers_default_rq_open = 1 (open); envoy_cluster_circuit_breakers_default_rq_pending_open = 0, envoy_cluster_circuit_breakers_default_cx_open = 0; upstream_rq_active = 128; upstream_rq_pending_active = 0. The binding field is trafficPolicy.connectionPool.http.http2MaxRequests
+  discriminator: 503s by reporter (source vs destination sidecar): 3,558 × 503 UO at reporter=source vs 0 × 503 at reporter=destination
+  discriminator: CLIENT span without a SERVER span: 1 failing CLIENT span(s) to ledger-service with no ledger-service SERVER span
+  discriminator: Which connection-pool breaker opened: envoy_cluster_circuit_breakers_default_rq_open = 1 (open); envoy_cluster_circuit_breakers_default_rq_pending_open = 0, envoy_cluster_circuit_breakers_default_cx_open = 0; upstream_rq_active = 128; upstream_rq_pending_active = 0
+  note: HTTP/2 to ledger-service: upstream connections are HTTP/2 (envoy_cluster_upstream_cx_http2_total = 6; no HTTP/1.1 connections). Requests multiplex as streams on a few connections, so the pending queue (http1MaxPendingRequests) and maxConnections rarely bind; the limit that refuses requests is max_requests (http2MaxRequests) or, when every connection is at maxConcurrentStreams, the pending queue behind them.
+  note: Sidecar mode: the limit is enforced per payments-api pod by its own sidecar, so the aggregate cap scales with payments-api's replica count (errata #7).
+    PASS  raw telemetry: HTTP/2 upstream and the open breaker is envoy_cluster_circuit_breakers_default_rq_open → http2MaxRequests
+    PASS  upstream_rq_active (128) is pinned at the new http2MaxRequests (128)
+    PASS  mechanism pool overflow (UO), protocol recognised as HTTP/2
+    PASS  attributed to trafficPolicy.connectionPool.http.http2MaxRequests (CFG-H2703)
+    PASS  the look-alike connectionPool change(s) ranked below, ruled out by the breaker reading — not by recency
+    PASS  the decoy is MORE recent than the cause (a recency ranking would be fooled)
+    PASS  every evidence id exists
+
+=== AMB: Ambient waypoint
+  ATTRIBUTED · ATTRIBUTED · mode pool_overflow · variant [ambient waypoint]
+  3,879 failing attempts are upstream connection-pool / pending-request overflow (response flag UO). Cause: DestinationRule/ledger-service trafficPolicy.connectionPool.http.http1MaxPendingRequests 1024 → 32 (commit 09fef58). payments-api is the symptom, not the cause. Variant: ambient waypoint — binding limit trafficPolicy.connectionPool.http.http1MaxPendingRequests (max_pending_requests (rq_pending_open)) — enforced at ledger-service-waypoint (shared waypoint for ledger-service).
+  #1 [direct] DestinationRule/ledger-service trafficPolicy.connectionPool.http.http1MaxPendingRequests: trafficPolicy.connectionPool.http.http1MaxPendingRequests sets max_pending_requests (rq_pending_open), the breaker that refused the requests (envoy_cluster_circuit_breakers_default_rq_pending_open = 1 (open); envoy_cluster_circuit_breakers_default_cx_open = 0); 1024 → 32 is the binding change. It is enforced at ledger-service-waypoint (shared waypoint for ledger-service), shared by every caller pod.
+  #2 [none] Deployment/ledger-service spec.template.spec.containers[0].image: an application change to ledger-service would make ledger-service's pods answer 503 (reporter=destination); 3,879 × 503 UO at reporter=waypoint vs 0 × 503 at reporter=destination; ledger-service's own server counter: 0 × 5xx; no caller sidecar exists to report them, so ledger-service-waypoint (shared waypoint for ledger-service) refused them before any ledger-service pod — the new build is not involved
+  #3 [none] Deployment/payments-api spec.replicas: scaling payments-api 6 → 12 adds callers, not capacity: the limit sits at ledger-service-waypoint (shared waypoint for ledger-service)
+  discriminator: CLIENT span without a SERVER span: 1 failing CLIENT span(s) to ledger-service with no ledger-service SERVER span
+  discriminator: Which connection-pool breaker opened: envoy_cluster_circuit_breakers_default_rq_pending_open = 1 (open); envoy_cluster_circuit_breakers_default_cx_open = 0
+  discriminator: 503s by reporter (ambient: waypoint vs destination): 3,879 × 503 UO at reporter=waypoint vs 0 × 503 at reporter=destination; ledger-service's own server counter: 0 × 5xx; no caller sidecar exists to report them
+  discriminator: Effect of scaling payments-api: 6 → 12 replicas; edge 503/s 12.6 → 13.3
+  note: Ambient mode: the http1MaxPendingRequests limit is enforced once at ledger-service-waypoint (shared waypoint for ledger-service), shared by every caller pod, not in each payments-api sidecar. payments-api was scaled 6 → 12 replicas (CFG-AMB109) and the edge error rate went 12.6/s → 13.3/s (MET-AMB245, MET-AMB246): more callers did not add capacity. Scaling payments-api is not a remediation.
+    PASS  raw telemetry: 3879 × 503 at reporter=waypoint (ledger-service-waypoint) = 3879 failing rows; no reporter=source series; upstream's own 5xx = 0
+    PASS  attributed to trafficPolicy.connectionPool.http.http1MaxPendingRequests via the open breaker envoy_cluster_circuit_breakers_default_rq_pending_open
+    PASS  data plane recognised as ambient, enforced at ledger-service-waypoint
+    PASS  the ledger-service release is ruled out (no 503 from its pods)
+    PASS  scaling payments-api 6→12 did not reduce errors (12.6/s → 13.3/s) and the platform says why
+    PASS  summary names the waypoint
+    PASS  every evidence id exists
+
+=== EJF: Full ejection
+  ATTRIBUTED · ATTRIBUTED · mode host_ejection · variant [full ejection]
+  10,500 failing attempts are no healthy upstream: hosts ejected by outlier detection (response flag UH). Cause: DestinationRule/ledger-service trafficPolicy.outlierDetection.maxEjectionPercent 10 → 100 (commit 54def60). payments-api is the symptom, not the cause. Variant: full ejection.
+  #1 [direct] DestinationRule/ledger-service trafficPolicy.outlierDetection.maxEjectionPercent: UH needs every host ejected: 6/6 = 100% is only possible because maxEjectionPercent went 10 → 100; at 10% at most 1 of 6 hosts could be out and the rest would still serve
+  #2 [possible] DestinationRule/ledger-service trafficPolicy.outlierDetection.baseEjectionTime: trafficPolicy.outlierDetection.baseEjectionTime 30s → 60s changes how fast or how long hosts are ejected, not how many may be out at once; by itself it cannot take all 6 hosts out — the raised cap (CFG-EJF017) is what allows full ejection
+  discriminator: 503s by reporter (source vs destination sidecar): 10,500 × 503 UH at reporter=source vs 98 × 503 at reporter=destination
+  discriminator: Ejection scope (ejected hosts vs maxEjectionPercent): 6 of 6 ledger-service hosts ejected (100%), maxEjectionPercent 100%; 99% of failing attempts carry UH
+  note: Full ejection: 6/6 hosts out of rotation; UH is the mesh refusing for lack of healthy hosts, not ledger-service answering.
+    PASS  raw telemetry: 6/6 hosts ejected (100%), UH on 10500/10598 failing attempts
+    PASS  mechanism host ejection (UH), scope full
+    PASS  attributed to the change that allows 100% ejection: trafficPolicy.outlierDetection.maxEjectionPercent 10→100
+    PASS  other outlierDetection change(s) ranked below and not direct (how long, not how many)
+    PASS  the other outlierDetection change is more recent than the cause
+    PASS  every evidence id exists
+
+=== EJP: Partial ejection
+  EXTERNAL · NEEDS_REVIEW · mode upstream_error · variant [partial ejection]
+  1,783 failing attempts are genuine errors from ledger-service, reported by both caller and callee. No mesh configuration change explains them. Needs ledger-service's owner. Variant: partial ejection.
+  #1 [none] DestinationRule/ledger-service trafficPolicy.outlierDetection.interval: partial ejection (1/8 hosts = 12.5%): healthy hosts keep serving, so outlier detection is containing a host fault, not causing the failures; trafficPolicy.outlierDetection.interval 10s → 30s does not explain them
+  discriminator: 503s by reporter (source vs destination sidecar): 1,783 × 503 (no flag) at reporter=source vs 1,783 × 503 at reporter=destination
+  discriminator: SERVER span status at the upstream: 1 ledger-service SERVER span(s) with status 503
+  discriminator: Ejection scope (ejected hosts vs maxEjectionPercent): 1 of 8 ledger-service hosts ejected (12.5%), maxEjectionPercent 20%, 42 ejection(s) refused by the cap; 0% of failing attempts carry UH
+  note: Partial ejection at the cap: 1/8 = 12.5% ejected, maxEjectionPercent 20%, but 3 hosts are failing, so 2 stay in rotation and keep answering 503. Raising maxEjectionPercent to ≥ 38% would contain more of them — a mitigation to propose for approval, not the cause.
+    PASS  raw telemetry: 1/8 hosts ejected, cap 20%, 3 hosts answering 503, 0 UH
+    PASS  not attributed to outlier detection: partial ejection recognised
+    PASS  kind external: the upstream itself answers 503 (both reporters), named
+    PASS  the failing hosts are named
+    PASS  the outlierDetection commit is ruled out with the partial-ejection reason
+    PASS  maxEjectionPercent cap named as a mitigation (≥ 38%), not a cause
+    PASS  every evidence id exists
+
+=== RC: Revert conflict
+  ATTRIBUTED · ATTRIBUTED · mode pool_overflow · variant []
+  3,656 failing attempts are upstream connection-pool / pending-request overflow (response flag UO). Cause: DestinationRule/ledger-service trafficPolicy.connectionPool.http.http1MaxPendingRequests 1024 → 20 (commit a99dce5). payments-api is the symptom, not the cause.
+  #1 [direct] DestinationRule/ledger-service trafficPolicy.connectionPool.http.http1MaxPendingRequests: trafficPolicy.connectionPool.http.http1MaxPendingRequests caps connections/pending requests to ledger-service; overflow (UO) is exactly this limit being hit
+  #2 [none] DestinationRule/ledger-service metadata.labels.capacity-tier: metadata.labels.capacity-tier is metadata only (annotation/label): it changes no limit, route or code, so it cannot affect traffic
+  #3 [none] DestinationRule/ledger-service trafficPolicy.connectionPool.http.maxRequestsPerConnection: trafficPolicy.connectionPool.http.maxRequestsPerConnection was raised 0 → 100; a higher limit cannot cause this overflow
+  discriminator: 503s by reporter (source vs destination sidecar): 3,656 × 503 UO at reporter=source vs 0 × 503 at reporter=destination
+  discriminator: CLIENT span without a SERVER span: 1 failing CLIENT span(s) to ledger-service with no ledger-service SERVER span
+  note: Sidecar mode: the limit is enforced per payments-api pod by its own sidecar, so the aggregate cap scales with payments-api's replica count (errata #7).
+    PASS  attributed to the pool commit a99dce5
+  revert: 1 later commit(s) touched infra/mesh/destinationrules/ledger-service.yaml: 26ba02b (maxRequestsPerConnection).
+  revert: Reverting a99dce5 conflicts (same block): the platform will not resolve a conflict blindly. It proposes a forward-fix of only trafficPolicy.connectionPool.http.http1MaxPendingRequests, keeping 1 later change(s).
+  revert: 1 non-causing field(s) from a99dce5 are left as they are; a whole-commit revert would have undone them.
+  conflict [same_block]: 26ba02b (nusrat.jahan@kolapata.example) changed trafficPolicy.connectionPool.http.maxRequestsPerConnection (0 → 100), next to trafficPolicy.connectionPool.http.http1MaxPendingRequests in the same trafficPolicy.connectionPool.http block: the revert hunk no longer applies
+  forward-fix: trafficPolicy.connectionPool.http.http1MaxPendingRequests 20 → 1024
+    PASS  revert conflict detected (1 later change(s) in the reverted lines)
+    PASS  conflict kinds: same_block
+    PASS  forward-fix changes ONLY the causing field trafficPolicy.connectionPool.http.http1MaxPendingRequests: 20 (HEAD) → 1024
+    PASS  later change(s) kept: maxRequestsPerConnection
+    PASS  non-causing field(s) of the same commit left alone: metadata.labels.capacity-tier
+    PASS  a later change to the causing field itself is raised as a human decision
+  gate @L3: requires_approval — Held for approval by a platform-engineer. Git remediation (R11) always needs human approval and CI, even at L3
+    PASS  forward-fix PR at L3 without approval: requires approval (never autonomous)
+    PASS  approved by a named human (platform-engineer) for these exact arguments: executes
+  saga: completed — safety → dry_run → open_forward_fix:http1MaxPendingRequests → approval_ci → sync → verify
+    PASS  saga opens the forward-fix PR (only the causing field), never the conflicting revert
+  saga (CI fails): compensated — safety → dry_run → open_forward_fix:http1MaxPendingRequests → approval_ci → close_pr
+    PASS  CI failure compensates (PR closed) and escalates
+    PASS  every evidence id exists
+
+=== SR: Flux silent regression
+  ATTRIBUTED · ATTRIBUTED · mode pool_overflow · variant []
+  2,127 failing attempts are upstream connection-pool / pending-request overflow (response flag UO). Cause: DestinationRule/ledger-service trafficPolicy.connectionPool.http.http1MaxPendingRequests 1024 → 16 (commit 49cbab4). payments-api is the symptom, not the cause.
+  #1 [direct] DestinationRule/ledger-service trafficPolicy.connectionPool.http.http1MaxPendingRequests: trafficPolicy.connectionPool.http.http1MaxPendingRequests caps connections/pending requests to ledger-service; overflow (UO) is exactly this limit being hit
+  #2 [none] DestinationRule/ledger-service trafficPolicy.connectionPool.http.http1MaxPendingRequests: trafficPolicy.connectionPool.http.http1MaxPendingRequests was raised 16 → 1024; a higher limit cannot cause this overflow
+  discriminator: 503s by reporter (source vs destination sidecar): 2,127 × 503 UO at reporter=source vs 0 × 503 at reporter=destination
+  discriminator: CLIENT span without a SERVER span: 1 failing CLIENT span(s) to ledger-service with no ledger-service SERVER span
+  note: Sidecar mode: the limit is enforced per payments-api pod by its own sidecar, so the aggregate cap scales with payments-api's replica count (errata #7).
+    PASS  attributed to the Git commit 49cbab4; the live patch CFG-SR460 stopped the errors (0 after it)
+  prediction: flux-system/kustomize-controller is Flux-style: it re-applies infra/mesh every 10 min and overwrites drift — self_heal=false does not stop it.
+  prediction: Git still declares trafficPolicy.connectionPool.http.http1MaxPendingRequests = 16; the live fix sets 1024.
+  prediction: At the next reconciliation, 2026-12-02T20:10:40.000Z, 16 comes back without any new commit or change event: a silent regression in 6 min.
+  recommendation: Change trafficPolicy.connectionPool.http.http1MaxPendingRequests to 1024 in infra/mesh/destinationrules/ledger-service.yaml through a pull request first; then the controller applies the fix instead of undoing it.
+    PASS  controller recognised as Flux-style from "flux-system/kustomize-controller" (self_heal=false is not trusted)
+    PASS  silent regression predicted at the next reconcile 2026-12-02T20:10:40.000Z (5.7 min)
+    PASS  Git value 16 comes back over the live 1024
+    PASS  the same fix through Git is not predicted to regress
+  self_heal guard: pass — flux-system/kustomize-controller manages destinationrules/ledger-service.yaml but self-heal is off; an out-of-band change will drift until the next sync
+  silent_regression guard: hold — Silent regression predicted: flux-system/kustomize-controller is Flux-style: it re-applies infra/mesh every 10 min and overwrites drift — self_heal=false does not stop it. Git still declares trafficPolicy.connectionPool.http.http1MaxPendingRequests = 16; the live fix sets 1024. At the next reconciliation, 2026-12-02T21:10:40.000Z, 16 comes back without any new commit or change event: a silent regression in 6 min. Change trafficPolicy.connectionPool.http.http1MaxPendingRequests to 1024 in infra/mesh/destinationrules/ledger-service.yaml through a pull request first; then the controller applies the fix instead of undoing it.
+    PASS  the self-heal guard alone lets the live patch through (self_heal=false)
+    PASS  the silent-regression guard holds it before acting (no existing guard changed)
+    PASS  every evidence id exists
+
+ALL VARIANT CHECKS PASSED (fixtures: D:\CODING\MU-hackathon\fixtures, seed 42)
+exit=0

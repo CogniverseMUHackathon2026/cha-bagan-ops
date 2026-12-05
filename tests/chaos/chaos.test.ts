@@ -6,7 +6,8 @@
 //   - an executor dies mid-action → a retry never applies the side effect a second time;
 //   - the outbox worker is killed mid-delivery → the message is delivered later, exactly once;
 //   - Postgres is unreachable → remediation execution fails closed (no side effect).
-// Collector and API-instance kills need running infrastructure (nginx, two Next.js instances): todos.
+//   - one real API instance is killed behind nginx mid-action (R17) → opt-in with CHAOS_LB=1, end of file.
+// The Collector outage drill lives in tests/chaos/collector-outage.test.ts (opt-in).
 
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -22,6 +23,7 @@ import {
 import { PgIdempotencyStore, ReasoningHttpError, ResilientReasoning, RulesReasoning, createDb, createFixtureTools, evidenceFromScenario, type FixtureToolExecutor, type Sql } from "@ops/adapters";
 import { bundleFor, config, human, optionalModule, scenario, steppingClock, symptomServiceOf } from "../helpers";
 import { PG_SKIP_REASON, openTestDb, pgAvailable, type TestDb } from "../contracts/pg";
+import * as lb from "./lbDrill";
 
 const A = scenario("A");
 const services = bundleFor(A, evidenceFromScenario(A)).services;
@@ -344,7 +346,205 @@ describe("chaos: Postgres unreachable (14C)", () => {
 
 describe("chaos: process kills that need running infrastructure", () => {
   // In-process equivalents are covered above (executor killed mid-action, concurrent replays, worker killed mid-delivery).
-  it.todo("stop the OpenTelemetry Collector for 90 s: labelled degraded mode, no double counting (R7) — needs `pnpm infra:up` + docker stop; run `tsx scripts/telemetry/check-live.ts --outage`");
-  it.todo("kill one API instance behind nginx mid-incident: a replayed action is still applied once (R17) — needs two Next.js instances behind nginx; the test lane must not start servers");
+  // The Collector outage (R7) is a real drill in tests/chaos/collector-outage.test.ts, opt-in with CHAOS_DOCKER=1.
+  // The API-instance kill (R17) is the real drill below, opt-in with CHAOS_LB=1.
   it.todo("Postgres unreachable: the API labels read-only degraded mode on /api/health (14C) — needs a running API instance (apps/web, server lane)");
+});
+
+// ---------- R17: kill one real API instance behind nginx, mid-incident (opt-in: CHAOS_LB=1) ----------
+// Needs: nginx on :8088 (pnpm infra:up), two production instances on 3001/3002 (a production build, then
+// `node scripts/serve-cluster.mjs --no-worker`), Postgres. The drill kills an instance (taskkill /T /F, or SIGKILL)
+// while it is provably inside an action execution, and brings it back with `serve-cluster.mjs start <port>`.
+// Spec L1405-1407: "One API instance killed mid-incident: the balancer stops routing to it within its health-check
+// interval, the UI keeps working, and a replayed action is still applied once." L1442: "no action lost or duplicated."
+// Run: CHAOS_LB=1 CHAOS_LB_EVIDENCE_DIR=reports/test-evidence/load-balancer pnpm exec vitest run tests/chaos/chaos.test.ts -t R17
+const CHAOS_LB = process.env.CHAOS_LB === "1";
+describe.skipIf(!CHAOS_LB)("chaos R17: one API instance killed behind nginx mid-incident (CHAOS_LB=1, real servers)", () => {
+  const [A1, A2] = lb.PORTS;
+  const evidenceDir = process.env.CHAOS_LB_EVIDENCE_DIR;
+  let sql: Sql;
+  afterAll(async () => {
+    // Never leave an instance down: bring back any that the drill killed.
+    for (const port of lb.PORTS) if (!lb.pidListening(port)) lb.restartInstance(port, evidenceDir);
+    await sql?.end({ timeout: 2 });
+  });
+
+  it("preflight: nginx and both instances answer, each through the balancer", async () => {
+    expect((await lb.call(lb.LB, "GET", "/lb/health")).status).toBe(200);
+    for (const port of lb.PORTS) {
+      const r = await lb.call(`http://localhost:${port}`, "GET", "/api/livez");
+      expect(r.status, `api-${port} must be running (node scripts/serve-cluster.mjs --no-worker)`).toBe(200);
+      expect(lb.pidListening(port)).toBeGreaterThan(0);
+    }
+    const seen = new Set<number>();
+    for (let i = 0; i < 6; i++) {
+      const r = await lb.call(lb.LB, "GET", "/api/readyz");
+      expect(r.status).toBe(200);
+      expect(r.json?.checks?.database?.ok).toBe(true);
+      seen.add(r.upstream.at(-1)!);
+    }
+    expect([...seen].sort()).toEqual([...lb.PORTS].sort());
+    sql = lb.openDb();
+  });
+
+  // Variant 1: the victim dies in the middle of the side effect (PR opened, CI passed, merged; blocked writing the
+  // GitOps sync to the cluster). Its reservation is IN_PROGRESS with a 180 s lease that nobody renews any more.
+  it(`kill api-${A1} in the middle of a Git revert: traffic keeps succeeding via api-${A2}, the retried action is applied once and the incident moves on`, async () => {
+    await lb.withDrillSettings(async () => {
+      const p = await lb.prepareExecutingIncident();
+      lb.log(`incident ${p.id} (run ${p.runId}) EXECUTING, action ${p.actionId}`);
+      const traffic = lb.startTraffic(() => ["/api/livez", "/api/readyz", `/api/incidents/${p.id}`, "/api/slo", "/slo", "/incidents"]);
+      try {
+        await lb.sleep(3_000);
+        const baseline = new Set(traffic.samples.map((s) => s.upstream.at(-1)));
+        expect([...baseline].sort(), "before the kill both instances serve").toEqual([A1, A2].sort());
+
+        const key = `r17-kill-${p.runId}`;
+        const body = { plan_id: p.planId, action_id: p.actionId, actor: "auto-agent", idempotency_key: key };
+        const lock = await lb.holdLock(sql, (tx) => tx`SELECT field FROM sim_cluster_objects WHERE run_id = ${p.runId} AND object_ref = ${p.objectRef} FOR UPDATE`);
+        expect(lock.rows).toBeGreaterThan(0);
+        const inflight = lb.call(`http://localhost:${A1}`, "POST", `/api/incidents/${p.id}/actions`, body, 120_000);
+        await lb.waitFor("the victim to be blocked inside the execution", async () => (await lb.waitersOn(sql, lock.pid)) > 0 && (await lb.ledger(sql, p, key)).idempotency?.status === "IN_PROGRESS", 20_000);
+        const midAction = await lb.ledger(sql, p, key);
+        lb.log("mid-action ledger", JSON.stringify(midAction));
+        const victimPid = lb.pidListening(A1)!;
+        const killAt = Date.now();
+        lb.killTree(victimPid);
+        lb.log(`killed api-${A1} (pid ${victimPid})`);
+        await lb.waitFor("the port to close", async () => !lb.pidListening(A1), 10_000);
+        const terminateSessions = process.env.CHAOS_LB_TERMINATE_SESSIONS === "1";
+        if (terminateSessions) {
+          // Variant: the victim's database sessions die with it (its in-flight statement never commits).
+          await sql`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE ${lock.pid}::int = ANY(pg_blocking_pids(pid))`;
+        }
+        await lock.release();
+        const lost = await inflight;
+        lb.log(`in-flight request to the victim: ${lost.status} ${lost.error ?? ""}`);
+        expect(lost.status, "the in-flight request died with the instance").toBe(0);
+        await lb.sleep(500);
+        const afterKill = await lb.ledger(sql, p, key);
+        lb.log("after-kill ledger", JSON.stringify(afterKill));
+
+        // The client retries the same key through the balancer at once: the survivor answers; nothing runs twice.
+        const early = await lb.call(lb.LB, "POST", `/api/incidents/${p.id}/actions`, body);
+        lb.log(`immediate retry via LB: ${early.status} ${early.json?.error ?? ""} upstream=${early.upstream}`);
+
+        // Retry every 5 s until the dead executor's lease (180 s for git_pr) runs out and the survivor takes it over.
+        const retries: { at: number; status: number; error?: string; upstream: number[] }[] = [];
+        const final = await lb.waitFor(
+          "lease recovery",
+          async () => {
+            const r = await lb.call(lb.LB, "POST", `/api/incidents/${p.id}/actions`, body);
+            retries.push({ at: Date.now() - killAt, status: r.status, error: r.json?.error, upstream: r.upstream });
+            // A client retries the same key on IN_PROGRESS and on transport errors (the key makes that safe).
+            return (r.status === 409 && r.json?.error === "IN_PROGRESS") || [0, 502, 503, 504].includes(r.status) ? null : r;
+          },
+          240_000,
+          5_000,
+        );
+        lb.log(`recovery answered via ${final.upstream}: ${final.status} ${final.json?.error ?? ""} ${String(final.json?.outcome?.detail ?? final.json?.message ?? "").slice(0, 200)}`);
+        const replay = await lb.call(lb.LB, "POST", `/api/incidents/${p.id}/actions`, body);
+        const after = await lb.ledger(sql, p, key);
+        lb.log("final ledger", JSON.stringify(after));
+
+        // Restart the victim and watch nginx put it back in rotation.
+        const restartAt = Date.now();
+        lb.restartInstance(A1, evidenceDir);
+        await lb.waitFor(`api-${A1} back`, async () => (await lb.call(`http://localhost:${A1}`, "GET", "/api/livez", undefined, 2_000)).status === 200, 90_000, 500);
+        await lb.waitFor(`nginx routing to api-${A1} again`, async () => traffic.samples.some((s) => s.at > restartAt && s.upstream.at(-1) === A1 && s.status === 200), lb.FAIL_TIMEOUT_MS + 30_000, 250);
+        const backAt = traffic.samples.find((s) => s.at > restartAt && s.upstream.at(-1) === A1 && s.status === 200)!.at;
+        await traffic.stop();
+        const routing = lb.routingReport(traffic.samples, A1, A2, killAt, restartAt);
+        lb.writeEvidence(`r17-kill-mid-action-${p.id}.json`, {
+          variant: terminateSessions ? "process killed and its database sessions terminated" : "process killed; its in-flight SQL statement left to Postgres",
+          incident: p, key, killAt: new Date(killAt).toISOString(), victimPid, midAction, afterKill, inflight: lost,
+          early: { status: early.status, error: early.json?.error, upstream: early.upstream },
+          retries, final: { status: final.status, upstream: final.upstream, body: final.json }, replay: { status: replay.status, replayed: replay.json?.replayed, error: replay.json?.error, upstream: replay.upstream }, after,
+          restart: { restartAt: new Date(restartAt).toISOString(), backInRotationAfterMs: backAt - restartAt }, routing,
+          samples: traffic.samples.map((s) => ({ ...s, at: s.at - killAt })),
+        });
+        lb.log("routing", JSON.stringify({ ...routing, victimAttemptOffsetsMs: undefined, failures: routing.failures.slice(0, 5) }));
+
+        // R17 "the balancer stops routing to it ... the UI keeps working": no request that started after the kill
+        // was answered by the dead instance or failed; every attempt nginx made on it was retried on the survivor.
+        expect(routing.requests).toBeGreaterThan(50);
+        expect(routing.non2xx, JSON.stringify(routing.failures.slice(0, 5))).toBe(0);
+        expect(routing.servedByVictim).toBe(0);
+        expect(routing.failedOverInline).toBe(routing.attemptsOnVictim);
+        // "... within its health-check interval": after one fail_timeout nginx only re-probes the dead upstream.
+        expect(routing.attemptsOnVictimAfterFirstFailTimeout).toBeLessThan(routing.requests * 0.25);
+
+        // While the dead executor's lease lives, the survivor refuses to run the action a second time.
+        expect(early.upstream.at(-1)).toBe(A2);
+        expect(early.status).toBe(409);
+        expect(early.json?.error).toBe("IN_PROGRESS");
+        // "A replayed action is still applied once": one PR, one cluster change per reverted field, one execution.
+        expect(after.prs).toHaveLength(1);
+        const fields = after.clusterChanges.map((c) => c.field);
+        expect(new Set(fields).size).toBe(fields.length);
+        expect(after.events.action_executed ?? 0).toBeLessThanOrEqual(1);
+        // "No action lost": the survivor finished the dead instance's work; the incident did not stall.
+        expect(final.status, `recovery answered ${final.status} ${final.json?.error}: ${final.json?.message}`).toBe(201);
+        expect(final.json?.outcome?.status).toBe("applied");
+        expect(after.prs[0].status).toBe("synced");
+        expect(after.idempotency).toMatchObject({ status: "DONE", leaseRecovered: 1 });
+        expect(after.events.action_executed).toBe(1);
+        expect(after.incidentStatus).toBe("VERIFYING");
+        expect(replay.status).toBe(200);
+        expect(replay.json?.replayed).toBe(true);
+      } finally {
+        await traffic.stop();
+      }
+    });
+  }, 420_000);
+
+  // Variant 2: the victim dies after the side effect and its idempotency record are committed, while it waits to
+  // record the lifecycle transition (EXECUTING → VERIFYING). The retry must not apply the effect again, and must not
+  // leave the incident stranded in EXECUTING either.
+  it(`kill api-${A2} after the effect is recorded but before the incident moves on: the retry is a replay and the incident is not stranded`, async () => {
+    await lb.withDrillSettings(async () => {
+      const p = await lb.prepareExecutingIncident();
+      lb.log(`incident ${p.id} (run ${p.runId}) EXECUTING, action ${p.actionId}`);
+      const key = `r17-kill-after-effect-${p.runId}`;
+      const body = { plan_id: p.planId, action_id: p.actionId, actor: "auto-agent", idempotency_key: key };
+      const lock = await lb.holdLock(sql, (tx) => tx`SELECT id FROM incidents WHERE id = ${p.id} FOR UPDATE`);
+      const inflight = lb.call(`http://localhost:${A2}`, "POST", `/api/incidents/${p.id}/actions`, body, 120_000);
+      await lb.waitFor("the effect recorded and the victim waiting to append", async () => (await lb.waitersOn(sql, lock.pid)) > 0 && (await lb.ledger(sql, p, key)).idempotency?.status === "DONE", 20_000);
+      const midAction = await lb.ledger(sql, p, key);
+      lb.log("mid-action ledger", JSON.stringify(midAction));
+      const victimPid = lb.pidListening(A2)!;
+      const killAt = Date.now();
+      lb.killTree(victimPid);
+      lb.log(`killed api-${A2} (pid ${victimPid})`);
+      await lb.waitFor("the port to close", async () => !lb.pidListening(A2), 10_000);
+      await lock.release();
+      const lost = await inflight;
+      await lb.sleep(500);
+
+      const retry = await lb.call(lb.LB, "POST", `/api/incidents/${p.id}/actions`, body);
+      lb.log(`retry via LB: ${retry.status} replayed=${retry.json?.replayed} upstream=${retry.upstream} incident=${retry.json?.incident?.status}`);
+      const after = await lb.ledger(sql, p, key);
+      lb.log("final ledger", JSON.stringify(after));
+      const restartAt = Date.now();
+      lb.restartInstance(A2, evidenceDir);
+      await lb.waitFor(`api-${A2} back`, async () => (await lb.call(`http://localhost:${A2}`, "GET", "/api/livez", undefined, 2_000)).status === 200, 90_000, 500);
+      lb.writeEvidence(`r17-kill-after-effect-${p.id}.json`, {
+        incident: p, key, killAt: new Date(killAt).toISOString(), victimPid, midAction, inflight: lost,
+        retry: { status: retry.status, upstream: retry.upstream, body: retry.json }, after, restartAt: new Date(restartAt).toISOString(),
+      });
+
+      expect(lost.status, "the in-flight request died with the instance").toBe(0);
+      // Not duplicated: the retry is answered from the record; the PR and each cluster change exist once.
+      expect(retry.upstream.at(-1)).toBe(A1);
+      expect(retry.status).toBe(200);
+      expect(retry.json?.replayed).toBe(true);
+      expect(after.prs).toHaveLength(1);
+      expect(after.prs[0].status).toBe("synced");
+      const fields = after.clusterChanges.map((c) => c.field);
+      expect(new Set(fields).size).toBe(fields.length);
+      // Not lost: the execution the dead instance performed reaches the incident's history and the incident moves on.
+      expect(after.events.action_executed ?? 0, "action_executed recorded once for the applied effect").toBe(1);
+      expect(after.incidentStatus, "the incident must not stay EXECUTING after its action was applied").toBe("VERIFYING");
+    });
+  }, 300_000);
 });

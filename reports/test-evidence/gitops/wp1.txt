@@ -1,0 +1,74 @@
+=== WP1 evidence 2026-12-05T06:08:55+06:00 ===
+--- pnpm --filter @ops/core typecheck
+$ tsc -p .
+exit=0
+--- pnpm exec vitest run tests/core tests/architecture
+
+ RUN  v5.1.2 D:/CODING/MU-hackathon
+
+ ❯ tests/core/pipeline-split.test.ts (50 tests | 1 failed) 131378ms
+   ❯ the app's two pipeline halves equal the previous hand-written analysis and console view (50)
+     × scenario N: analysis (via the four change sources), plan and gates are identical 4720ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario N: analysis (via the four change sources), plan and gates are identical
+AssertionError: expected { edge: { …(16) }, …(12) } to deeply equal { edge: { …(16) }, …(12) }
+
+- Expected
++ Received
+
+@@ -857,11 +857,11 @@
+      "basis": [
+        "user-visible error rate 0.030% (9 of 30,000)",
+        "internal attempt error rate 0.03%",
+        "burn 0.3× (60m) / 0.3× (5m)",
+      ],
+-     "reason": "Anomaly with no measured user-visible budget burn (0.3×, below every tier). Cause not yet attributed (UNATTRIBUTED): the evidence does not support a specific cause — no metric series supports the mechanism; no log line supports the mechanism; no trace span for a failing request (traces may be sampled out).",
+-     "severity": "SEV-3",
++     "reason": "Latency SLI (≤ 500 ms, objective 99.00%) fires at tier 1: 19.83% of user requests slow, burn 19.8× over 60 min and 19.8× over 5 min vs 14.4×; availability burn 0.3× pages nobody. Degradation confined to /v1/payments/refund, /v1/payments/charge (unaffected: /v1/payments/status); slow pods ledger-service-513e5-13848 (readiness green), ledger-service-513e5-c7ee5 (readiness green). Cause not yet attributed (UNATTRIBUTED): the evidence does not support a specific cause — no metric series supports the mechanism; no log line supports the mechanism; no trace span for a failing request (traces may be sampled out).",
++     "severity": "SEV-2",
+      "threshold": 14.4,
+      "unattributed": true,
+    },
+  }
+
+ ❯ tests/core/pipeline-split.test.ts:231:33
+    229|       const want = before(s, s.revisions, autonomy, killSwitch);
+    230|       const got = after(s, search.revisions, autonomy, killSwitch);
+    231|       expect(plain(got.result)).toEqual(plain(want));
+       |                                 ^
+    232|       // the whole six-stage chain agrees with its two halves
+    233|       const whole = analyzeIncident(
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 17 passed (18)
+      Tests  1 failed | 667 passed (668)
+   Start at  06:09:39
+   Duration  254.91s (tests 86%, import 12%, transform 1%)
+
+    Isolate  18 workers spawned · ~1.42s startup each (spawn + environment, per file)
+             at least ~24.09s faster with isolate: false — reuses workers across files instead of one per file
+
+exit=1
+
+--- WP1 note (2026-12-05T06:17:37+06:00)
+The single failure above (tests/core/pipeline-split.test.ts "scenario N") is NOT caused by WP1: it is a severity/latency-SLI
+reason text change and reproduces with only that file run; the working tree has concurrent uncommitted edits by other work
+packages in packages/core/src/impact/severity.ts, pipeline/incident.ts, agent/guardrails.ts and apps/web analysis.ts.
+WP1 touched none of those. GitOps + architecture subset re-run:
+
+ RUN  v5.1.2 D:/CODING/MU-hackathon
+
+
+ Test Files  6 passed (6)
+      Tests  124 passed (124)
+   Start at  06:17:44
+   Duration  9.04s (import 52%, transform 24%, tests 17%, worker 6%)
+
+     Import  131 modules were evaluated 203 times · 2.14s total, 52% of tracked time
+             ~760ms faster with isolate: false — shared modules are evaluated once per worker instead of once per file
+             learn more: https://vitest.dev/guide/improving-performance#test-isolation
+

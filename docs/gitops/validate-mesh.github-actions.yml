@@ -1,0 +1,54 @@
+# GitHub Actions workflow for a mesh repository connected to CHA-BAGAN OPS AI (reports/gitops-design.md §8).
+# Copy to .github/workflows/validate-mesh.yml in the mesh repository, together with ci/validate-mesh.mjs
+# (copied from demo-mesh/ci/validate-mesh.mjs). It runs the same validation the local GitOps provider runs on every
+# remediation PR head, so a PR opened by the platform is never merged on an unchecked configuration.
+#
+# Add "validate-mesh" to the connection's required_checks so the platform waits for this check run.
+# The workflow needs no secrets and only read access to the repository contents.
+
+name: validate-mesh
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-mesh-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  validate-mesh:
+    name: validate-mesh
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Files changed by this pull request
+        id: changed
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          files="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" -- '*.json' | tr '\n' ' ')"
+          echo "files=$files" >> "$GITHUB_OUTPUT"
+
+      - name: Validate mesh objects
+        env:
+          CHANGED: ${{ steps.changed.outputs.files }}
+        run: |
+          # shellcheck disable=SC2086
+          node ci/validate-mesh.mjs . --changed $CHANGED

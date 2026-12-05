@@ -1,0 +1,34 @@
+# WP4 evidence (platform API, lifecycle integration, worker driver, UI) — 2026-12-05T00:30:44Z
+
+## pnpm --filter web typecheck
+$ tsc --noEmit
+exit 0
+
+## pnpm --filter worker typecheck
+$ tsc -p .
+exit 0
+
+## npx vitest run tests/gitops tests/integration/gitops-loop.test.ts tests/worker tests/replay (after final edits)
+ RUN  v5.1.2 D:/CODING/MU-hackathon
+ Test Files  7 passed | 1 skipped (8)
+      Tests  64 passed | 1 skipped (65)
+   Start at  06:30:58
+   Duration  6.69s (tests 49%, import 39%, transform 11%, worker 1%)
+    Isolate  8 workers spawned · ~225ms startup each (spawn + environment, per file)
+             at least ~1.57s faster with isolate: false — reuses workers across files instead of one per file
+
+## npx vitest run (full suite, before the final pendingEffects/hook-idempotency edits)
+ RUN  v5.1.2 D:/CODING/MU-hackathon
+ Test Files  51 passed | 4 skipped (55)
+      Tests  1203 passed | 25 skipped | 2 todo (1230)
+   Start at  06:22:45
+   Duration  391.81s (tests 91%, import 8%)
+    Isolate  55 workers spawned · ~371ms startup each (spawn + environment, per file)
+             at least ~20.01s faster with isolate: false — reuses workers across files instead of one per file
+exit 0
+
+## pnpm exec tsx scripts\/check-gitops-loop.ts --help (e2e not run: demo-mesh is running in working-tree mode; needs pnpm mesh --gitops --self-heal)
+check-gitops-loop — drive the real GitOps remediation loop against a running stack
+
+Usage: pnpm check:gitops
+       pnpm exec tsx scripts/check-gitops-loop.ts [--help] [--skip-self-heal]

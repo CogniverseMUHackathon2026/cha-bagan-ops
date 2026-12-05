@@ -1,0 +1,991 @@
+{
+  "scenario": "D",
+  "startedAt": "2026-12-04T23:40:08.480Z",
+  "calls": {
+    "play": {
+      "method": "POST",
+      "path": "/api/scenarios/D/play",
+      "status": 201,
+      "ms": 4054,
+      "json": {
+        "run": {
+          "id": "RUN-D-20261204234008-9a3e",
+          "scenarioId": "D",
+          "title": "Retries amplified it",
+          "description": "ledger-service genuinely fails 4% of user requests; the mesh retries 5xx up to 2 times, so failed attempts are 3,600 / 32,400 = 11.1% internally.",
+          "seed": 42,
+          "windowStartMs": 1796241600000,
+          "windowEndMs": 1796241900000,
+          "evaluationMs": 1796241900000,
+          "startedAtMs": 1796427608715
+        },
+        "counts": {
+          "requestObservations": 32400,
+          "metricSeries": 5,
+          "logLines": 1,
+          "traceSpans": 2,
+          "configRevisions": 1
+        },
+        "summary": {
+          "configVersion": 7,
+          "objective": 0.999,
+          "historyAssumption": "sustained",
+          "rawErrorRate": 0.1111111111111111,
+          "userVisibleErrorRate": 0.04,
+          "removedByRule": {
+            "off_edge_path": 0,
+            "canary": 0,
+            "rate_limited": 0,
+            "retry_attempt": 2400
+          },
+          "decision": "page",
+          "firingTier": 1,
+          "singleWindowBurn": 39.999999999999964,
+          "budgetConsumedFraction": 0.004629629629629626,
+          "metricPathAgrees": true
+        },
+        "incident": {
+          "id": "INC-485",
+          "status": "NEEDS_REVIEW"
+        }
+      }
+    },
+    "incidentsByRun": {
+      "method": "GET",
+      "path": "/api/incidents?run=RUN-D-20261204234008-9a3e",
+      "status": 200,
+      "ms": 22,
+      "json": {
+        "count": 1,
+        "newlyCreated": [],
+        "incidents": [
+          {
+            "id": "INC-485",
+            "number": 485,
+            "runId": "RUN-D-20261204234008-9a3e",
+            "scenarioId": "D",
+            "service": "payments-api",
+            "summary": "payments-api: 4.00% user-visible errors (1,200 of 30,000), SLO decision page",
+            "status": "NEEDS_REVIEW",
+            "severity": "SEV-1",
+            "severityReason": "User-visible failures burn the 30-day budget at 40.0× over 60 min and 40.0× over 5 min, both above the tier 1 page threshold of 14.4×.",
+            "version": 6,
+            "attributedCause": null,
+            "attributionConfirmedBy": null,
+            "pendingApproval": null,
+            "createdAt": "2026-12-04T23:40:12.472Z",
+            "updatedAt": "2026-12-04T23:40:12.472Z"
+          }
+        ]
+      }
+    },
+    "detail": {
+      "method": "GET",
+      "path": "/api/incidents/INC-485",
+      "status": 200,
+      "ms": 51,
+      "json": {
+        "incident": {
+          "id": "INC-485",
+          "number": 485,
+          "runId": "RUN-D-20261204234008-9a3e",
+          "scenarioId": "D",
+          "service": "payments-api",
+          "summary": "payments-api: 4.00% user-visible errors (1,200 of 30,000), SLO decision page",
+          "status": "NEEDS_REVIEW",
+          "severity": "SEV-1",
+          "severityReason": "User-visible failures burn the 30-day budget at 40.0× over 60 min and 40.0× over 5 min, both above the tier 1 page threshold of 14.4×.",
+          "version": 6,
+          "attributedCause": null,
+          "attributionConfirmedBy": null,
+          "pendingApproval": null,
+          "createdAt": "2026-12-04T23:40:12.472Z",
+          "updatedAt": "2026-12-04T23:40:12.472Z",
+          "allowedCommands": [
+            "reviewer_input"
+          ],
+          "clock": {
+            "nowMs": 1796241910059,
+            "now": "2026-12-02T20:05:10.059Z",
+            "note": "incident time = scenario evaluation time + wall time since the replay"
+          }
+        },
+        "indicator": {
+          "configVersion": 7,
+          "objective": 0.999,
+          "historyAssumption": "sustained",
+          "rawErrorRate": 0.1111111111111111,
+          "userVisibleErrorRate": 0.04,
+          "removedByRule": {
+            "off_edge_path": 0,
+            "canary": 0,
+            "rate_limited": 0,
+            "retry_attempt": 2400
+          },
+          "decision": "page",
+          "firingTier": 1,
+          "singleWindowBurn": 39.999999999999964,
+          "budgetConsumedFraction": 0.004629629629629626,
+          "metricPathAgrees": true,
+          "measured": {
+            "total": 30000,
+            "good": 28800,
+            "bad": 1200,
+            "errorRate": 0.04,
+            "sli": 0.96,
+            "noData": false
+          },
+          "raw": {
+            "total": 32400,
+            "good": 28800,
+            "bad": 3600,
+            "errorRate": 0.1111111111111111,
+            "sli": 0.8888888888888888,
+            "noData": false
+          },
+          "exclusions": [
+            {
+              "ruleId": "off_edge_path",
+              "label": "Off the edge request path",
+              "reason": "service is not on the edge request path (edgePath: false in the platform config)",
+              "removed": 0,
+              "samples": [],
+              "sliWithout": 0.96,
+              "errorRateWithout": 0.04,
+              "burnWithout": 39.999999999999964,
+              "operatorNotes": []
+            },
+            {
+              "ruleId": "canary",
+              "label": "Active canary route",
+              "reason": "rollout = canary",
+              "removed": 0,
+              "samples": [],
+              "sliWithout": 0.96,
+              "errorRateWithout": 0.04,
+              "burnWithout": 39.999999999999964,
+              "operatorNotes": []
+            },
+            {
+              "ruleId": "rate_limited",
+              "label": "Shed by mesh local rate limiter",
+              "reason": "mesh_rejected = true (429, response flag RL)",
+              "removed": 0,
+              "samples": [],
+              "sliWithout": 0.96,
+              "errorRateWithout": 0.04,
+              "burnWithout": 39.999999999999964,
+              "operatorNotes": []
+            },
+            {
+              "ruleId": "retry_attempt",
+              "label": "Retried attempts of one user request",
+              "reason": "attempt_number > 1 of the same request; the user sees one outcome",
+              "removed": 2400,
+              "samples": [
+                "REQ-00033",
+                "REQ-00034",
+                "REQ-00083",
+                "REQ-00084",
+                "REQ-00087"
+              ],
+              "sliWithout": 0.8888888888888888,
+              "errorRateWithout": 0.1111111111111111,
+              "burnWithout": 111.111111111111,
+              "operatorNotes": []
+            }
+          ],
+          "exclusionNotesApplied": [],
+          "tiers": [
+            {
+              "tier": 1,
+              "threshold": 14.4,
+              "action": "page",
+              "long": {
+                "minutes": 60,
+                "coverage": 0.08333333333333333,
+                "counts": {
+                  "total": 30000,
+                  "good": 28800,
+                  "bad": 1200,
+                  "errorRate": 0.04,
+                  "sli": 0.96,
+                  "noData": false
+                },
+                "errorRateSustained": 0.04,
+                "errorRateCleanPrior": 0.0033333333333333335,
+                "errorRate": 0.04,
+                "burn": 39.999999999999964
+              },
+              "short": {
+                "minutes": 5,
+                "coverage": 1,
+                "counts": {
+                  "total": 30000,
+                  "good": 28800,
+                  "bad": 1200,
+                  "errorRate": 0.04,
+                  "sli": 0.96,
+                  "noData": false
+                },
+                "errorRateSustained": 0.04,
+                "errorRateCleanPrior": 0.04,
+                "errorRate": 0.04,
+                "burn": 39.999999999999964
+              },
+              "fires": true,
+              "explanation": "Tier 1: 1h burn 40.0× and 5m burn 40.0× vs 14.4× → both over threshold, PAGE"
+            },
+            {
+              "tier": 2,
+              "threshold": 6,
+              "action": "page",
+              "long": {
+                "minutes": 360,
+                "coverage": 0.013888888888888888,
+                "counts": {
+                  "total": 30000,
+                  "good": 28800,
+                  "bad": 1200,
+                  "errorRate": 0.04,
+                  "sli": 0.96,
+                  "noData": false
+                },
+                "errorRateSustained": 0.04,
+                "errorRateCleanPrior": 0.0005555555555555556,
+                "errorRate": 0.04,
+                "burn": 39.999999999999964
+              },
+              "short": {
+                "minutes": 30,
+                "coverage": 0.16666666666666666,
+                "counts": {
+                  "total": 30000,
+                  "good": 28800,
+                  "bad": 1200,
+                  "errorRate": 0.04,
+                  "sli": 0.96,
+                  "noData": false
+                },
+                "errorRateSustained": 0.04,
+                "errorRateCleanPrior": 0.006666666666666667,
+                "errorRate": 0.04,
+                "burn": 39.999999999999964
+              },
+              "fires": true,
+              "explanation": "Tier 2: 6h burn 40.0× and 30m burn 40.0× vs 6× → both over threshold, PAGE"
+            },
+            {
+              "tier": 3,
+              "threshold": 3,
+              "action": "ticket",
+              "long": {
+                "minutes": 1440,
+                "coverage": 0.003472222222222222,
+                "counts": {
+                  "total": 30000,
+                  "good": 28800,
+                  "bad": 1200,
+                  "errorRate": 0.04,
+                  "sli": 0.96,
+                  "noData": false
+                },
+                "errorRateSustained": 0.04,
+                "errorRateCleanPrior": 0.0001388888888888889,
+                "errorRate": 0.04,
+                "burn": 39.999999999999964
+              },
+              "short": {
+                "minutes": 120,
+                "coverage": 0.041666666666666664,
+                "counts": {
+                  "total": 30000,
+                  "good": 28800,
+                  "bad": 1200,
+                  "errorRate": 0.04,
+                  "sli": 0.96,
+                  "noData": false
+                },
+                "errorRateSustained": 0.04,
+                "errorRateCleanPrior": 0.0016666666666666668,
+                "errorRate": 0.04,
+                "burn": 39.999999999999964
+              },
+              "fires": true,
+              "explanation": "Tier 3: 1d burn 40.0× and 2h burn 40.0× vs 3× → both over threshold, TICKET"
+            },
+            {
+              "tier": 4,
+              "threshold": 1,
+              "action": "ticket",
+              "long": {
+                "minutes": 4320,
+                "coverage": 0.0011574074074074073,
+                "counts": {
+                  "total": 30000,
+                  "good": 28800,
+                  "bad": 1200,
+                  "errorRate": 0.04,
+                  "sli": 0.96,
+                  "noData": false
+                },
+                "errorRateSustained": 0.04,
+                "errorRateCleanPrior": 0.000046296296296296294,
+                "errorRate": 0.04,
+                "burn": 39.999999999999964
+              },
+              "short": {
+                "minutes": 360,
+                "coverage": 0.013888888888888888,
+                "counts": {
+                  "total": 30000,
+                  "good": 28800,
+                  "bad": 1200,
+                  "errorRate": 0.04,
+                  "sli": 0.96,
+                  "noData": false
+                },
+                "errorRateSustained": 0.04,
+                "errorRateCleanPrior": 0.0005555555555555556,
+                "errorRate": 0.04,
+                "burn": 39.999999999999964
+              },
+              "fires": true,
+              "explanation": "Tier 4: 3d burn 40.0× and 6h burn 40.0× vs 1× → both over threshold, TICKET"
+            }
+          ],
+          "budget": {
+            "requestRatePerSec": 100,
+            "allowedFailures": 259200.00000000023,
+            "consumedFailures": 1200,
+            "consumedFraction": 0.004629629629629626,
+            "remainingFraction": 0.9953703703703703
+          }
+        },
+        "attribution": {
+          "processing": null,
+          "declined": {
+            "reason": "Cause outside the mesh: ledger-service fails at both reporters; its owner must act (2,400 failing attempts are genuine errors from ledger-service, reported by both caller and callee. No mesh configuration change explains them. VirtualService/payments-to-ledger spec.http[0].retries.attempts amplifies it. Needs ledger-service's owner.)",
+            "missing": [
+              "a change that explains the mechanism"
+            ],
+            "atMs": 1796241900000
+          },
+          "confirmedBy": null,
+          "correctionsApplied": [],
+          "reviewRequests": [],
+          "corrections": [],
+          "analysis": {
+            "kind": "external",
+            "summary": "2,400 failing attempts are genuine errors from ledger-service, reported by both caller and callee. No mesh configuration change explains them. VirtualService/payments-to-ledger spec.http[0].retries.attempts amplifies it. Needs ledger-service's owner.",
+            "mechanism": {
+              "mode": "upstream_error",
+              "label": "Genuine upstream error",
+              "signal": "5xx with no response flag, reported by both the caller and the callee",
+              "configuredLimit": false,
+              "restartHelps": false,
+              "attempts": 2400,
+              "userVisible": 0,
+              "canaryAttempts": 0,
+              "statusCodes": [
+                503
+              ],
+              "flags": [],
+              "services": [
+                "payments-api"
+              ],
+              "sampleIds": [
+                "REQ-00032",
+                "REQ-00033",
+                "REQ-00082",
+                "REQ-00083",
+                "REQ-00086"
+              ],
+              "caller": "payments-api",
+              "upstream": "ledger-service",
+              "segment": "all",
+              "pod": null
+            },
+            "candidates": [
+              {
+                "rank": 1,
+                "revision": {
+                  "id": "CFG-D760",
+                  "source": "git",
+                  "repository": "infra/mesh",
+                  "path": "virtualservices/payments-to-ledger.yaml",
+                  "objectKind": "VirtualService",
+                  "objectName": "payments-to-ledger",
+                  "field": "spec.http[0].retries.attempts",
+                  "previousValue": "0",
+                  "currentValue": "2",
+                  "commitSha": "72bb676",
+                  "author": "imran.chowdhury@kolapata.example",
+                  "authorKind": "human",
+                  "mergedBy": "rakib.hasan@kolapata.example",
+                  "committedAtMs": 1796148000000,
+                  "mergedAtMs": 1796148300000,
+                  "syncedAtMs": 1796148360000,
+                  "message": "enable retries on 5xx for ledger writes",
+                  "isEmergency": false
+                },
+                "fit": "amplifier",
+                "fitReason": "spec.http[0].retries.attempts multiplies attempts to ledger-service; it amplifies load but does not create the upstream errors",
+                "target": "ledger",
+                "timing": {
+                  "committedAtMs": 1796148000000,
+                  "mergedAtMs": 1796148300000,
+                  "syncedAtMs": 1796148360000,
+                  "effectiveAtMs": 1796148360000,
+                  "minutesBeforeOnset": 1554,
+                  "beforeOnset": true
+                },
+                "principals": {
+                  "author": "imran.chowdhury@kolapata.example",
+                  "authorKind": "human",
+                  "mergedBy": "rakib.hasan@kolapata.example",
+                  "mergedByKind": "human"
+                }
+              }
+            ],
+            "relatedChanges": [],
+            "intent": {
+              "reading": "not_applicable",
+              "declaredEmergency": false,
+              "recentHuman": false,
+              "hints": []
+            },
+            "ruledOut": [
+              {
+                "alternative": "payments-api itself is broken",
+                "reason": "6/6 pods ready, 0 restarts; restarting or scaling it would not change a limit set elsewhere"
+              },
+              {
+                "alternative": "Requests timing out",
+                "reason": "no 504 / UT among 3,600 failing attempts"
+              },
+              {
+                "alternative": "Mesh rate limiting",
+                "reason": "no 429 / RL responses in the window"
+              },
+              {
+                "alternative": "A failing canary",
+                "reason": "no failing requests on a canary route"
+              }
+            ],
+            "unknowns": [
+              "Root cause inside ledger-service (TEAM-LEDGER): the mesh only relays its errors.",
+              "Only 2 trace span(s) available; traces are sampled."
+            ],
+            "missingEvidence": []
+          }
+        },
+        "evidence": {
+          "refs": {
+            "metrics": [
+              {
+                "kind": "metric",
+                "id": "MET-D438",
+                "why": "upstream_rq_total = 32,400 (attempts incl. retries)"
+              },
+              {
+                "kind": "metric",
+                "id": "MET-D439",
+                "why": "upstream_rq_retry = 2,400 (attempts incl. retries)"
+              },
+              {
+                "kind": "metric",
+                "id": "MET-D440",
+                "why": "ledger-service reports 3,600 × 503"
+              }
+            ],
+            "logs": [
+              {
+                "kind": "log",
+                "id": "LOG-D248",
+                "why": "ledger-service: level=error msg=\"ledger write rejected: lock wait timeout exceeded\" request_id=rq-d33fe707e785 attempt=3"
+              }
+            ],
+            "spans": [
+              {
+                "kind": "span",
+                "id": "SPN-D074",
+                "why": "payments-api CLIENT span 503 URX"
+              },
+              {
+                "kind": "span",
+                "id": "SPN-D075",
+                "why": "ledger-service SERVER span 503"
+              }
+            ],
+            "orphanClientSpans": []
+          },
+          "metrics": [
+            {
+              "id": "MET-D438",
+              "name": "upstream_rq_total",
+              "labels": {
+                "cluster": "outbound|8080||ledger-service.payments.svc.cluster.local",
+                "reporter": "payments-api"
+              },
+              "windowStartMs": 1796241600000,
+              "windowEndMs": 1796241900000,
+              "value": 32400
+            },
+            {
+              "id": "MET-D439",
+              "name": "upstream_rq_retry",
+              "labels": {
+                "cluster": "outbound|8080||ledger-service.payments.svc.cluster.local",
+                "reporter": "payments-api"
+              },
+              "windowStartMs": 1796241600000,
+              "windowEndMs": 1796241900000,
+              "value": 2400
+            },
+            {
+              "id": "MET-D440",
+              "name": "http_requests_errors_total",
+              "labels": {
+                "status": "503",
+                "service": "ledger-service",
+                "reporter": "ledger-service",
+                "response_flags": "-"
+              },
+              "windowStartMs": 1796241600000,
+              "windowEndMs": 1796241900000,
+              "value": 3600
+            }
+          ],
+          "logs": [
+            {
+              "id": "LOG-D248",
+              "tsMs": 1796241600240,
+              "service": "ledger-service",
+              "level": "error",
+              "message": "level=error msg=\"ledger write rejected: lock wait timeout exceeded\" request_id=rq-d33fe707e785 attempt=3",
+              "traceId": "69b070d85a11486b0be90bbeddccc3cd"
+            }
+          ],
+          "spans": [
+            {
+              "id": "SPN-D074",
+              "traceId": "69b070d85a11486b0be90bbeddccc3cd",
+              "spanId": "b1acb525acbdc09a",
+              "parentSpanId": null,
+              "service": "payments-api",
+              "spanKind": "CLIENT",
+              "statusCode": 503,
+              "attributes": {
+                "peer.service": "ledger-service",
+                "envoy.response_flags": "URX",
+                "http.request.resend_count": 2,
+                "http.response.status_code": 503
+              }
+            },
+            {
+              "id": "SPN-D075",
+              "traceId": "69b070d85a11486b0be90bbeddccc3cd",
+              "spanId": "7c45dc7917c6359d",
+              "parentSpanId": "b1acb525acbdc09a",
+              "service": "ledger-service",
+              "spanKind": "SERVER",
+              "statusCode": 503,
+              "attributes": {
+                "db.error": "lock wait timeout",
+                "http.route": "/v1/ledger/entries",
+                "http.response.status_code": 503
+              }
+            }
+          ],
+          "revisions": [
+            {
+              "id": "CFG-D760",
+              "source": "git",
+              "repository": "infra/mesh",
+              "path": "virtualservices/payments-to-ledger.yaml",
+              "objectKind": "VirtualService",
+              "objectName": "payments-to-ledger",
+              "field": "spec.http[0].retries.attempts",
+              "previousValue": "0",
+              "currentValue": "2",
+              "commitSha": "72bb676",
+              "author": "imran.chowdhury@kolapata.example",
+              "authorKind": "human",
+              "mergedBy": "rakib.hasan@kolapata.example",
+              "committedAtMs": 1796148000000,
+              "mergedAtMs": 1796148300000,
+              "syncedAtMs": 1796148360000,
+              "message": "enable retries on 5xx for ledger writes",
+              "isEmergency": false
+            }
+          ]
+        },
+        "blastRadius": {
+          "userVisible": {
+            "total": 30000,
+            "good": 28800,
+            "bad": 1200,
+            "errorRate": 0.04,
+            "sli": 0.96,
+            "noData": false
+          },
+          "internal": {
+            "total": 32400,
+            "good": 28800,
+            "bad": 3600,
+            "errorRate": 0.1111111111111111,
+            "sli": 0.8888888888888888,
+            "noData": false
+          },
+          "amplification": {
+            "userRequests": 30000,
+            "attempts": 32400,
+            "retryAttempts": 2400,
+            "failedUserRequests": 1200,
+            "failedAttempts": 3600,
+            "attemptsPerFailedRequest": 3,
+            "loadAmplification": 1.08,
+            "fromMetrics": {
+              "upstreamRqTotal": 32400,
+              "upstreamRqRetry": 2400,
+              "loadAmplification": 1.08,
+              "seriesIds": [
+                "MET-D438",
+                "MET-D439"
+              ]
+            }
+          },
+          "affectedServices": [
+            {
+              "service": "payments-api",
+              "owner": "TEAM-PAYMENTS",
+              "role": "symptom",
+              "reason": "returns the errors users see; it is the victim, not the cause"
+            },
+            {
+              "service": "ledger-service",
+              "owner": "TEAM-LEDGER",
+              "role": "cause",
+              "reason": "returns genuine errors to payments-api"
+            }
+          ],
+          "excludedServices": [],
+          "routes": [
+            {
+              "route": "/v1/payments/charge",
+              "requests": 17945,
+              "failed": 720,
+              "errorRate": 0.04012259682362775
+            },
+            {
+              "route": "/v1/payments/status",
+              "requests": 6144,
+              "failed": 244,
+              "errorRate": 0.039713541666666664
+            },
+            {
+              "route": "/v1/payments/refund",
+              "requests": 5911,
+              "failed": 236,
+              "errorRate": 0.039925562510573505
+            }
+          ],
+          "pods": [
+            {
+              "pod": "payments-api-60728-e0dfb",
+              "attempts": 5346,
+              "failed": 645,
+              "errorRate": 0.12065095398428732
+            },
+            {
+              "pod": "payments-api-60728-50b23",
+              "attempts": 5502,
+              "failed": 633,
+              "errorRate": 0.11504907306434024
+            },
+            {
+              "pod": "payments-api-60728-1e947",
+              "attempts": 5445,
+              "failed": 621,
+              "errorRate": 0.1140495867768595
+            },
+            {
+              "pod": "payments-api-60728-f7d9b",
+              "attempts": 5363,
+              "failed": 582,
+              "errorRate": 0.10852134999067686
+            },
+            {
+              "pod": "payments-api-60728-a487a",
+              "attempts": 5390,
+              "failed": 564,
+              "errorRate": 0.10463821892393321
+            },
+            {
+              "pod": "payments-api-60728-2abb9",
+              "attempts": 5354,
+              "failed": 555,
+              "errorRate": 0.10366081434441539
+            }
+          ],
+          "canary": null,
+          "shed": null,
+          "subset": null
+        },
+        "severity": {
+          "current": "SEV-1",
+          "reason": "User-visible failures burn the 30-day budget at 40.0× over 60 min and 40.0× over 5 min, both above the tier 1 page threshold of 14.4×.",
+          "assessed": {
+            "severity": "SEV-1",
+            "reason": "User-visible failures burn the 30-day budget at 40.0× over 60 min and 40.0× over 5 min, both above the tier 1 page threshold of 14.4×.",
+            "threshold": 14.4,
+            "basis": [
+              "user-visible error rate 4.000% (1,200 of 30,000)",
+              "internal attempt error rate 11.11%",
+              "burn 40.0× (60m) / 40.0× (5m)"
+            ],
+            "unattributed": false
+          }
+        },
+        "plan": null,
+        "planHistory": [],
+        "pendingApproval": null,
+        "decisions": {
+          "approvals": [],
+          "corrections": [],
+          "reviewRequests": []
+        },
+        "verification": null,
+        "processing": {
+          "failedVerifications": 0,
+          "declined": {
+            "reason": "Cause outside the mesh: ledger-service fails at both reporters; its owner must act (2,400 failing attempts are genuine errors from ledger-service, reported by both caller and callee. No mesh configuration change explains them. VirtualService/payments-to-ledger spec.http[0].retries.attempts amplifies it. Needs ledger-service's owner.)",
+            "missing": [
+              "a change that explains the mechanism"
+            ],
+            "atMs": 1796241900000
+          }
+        },
+        "closures": [],
+        "reopenings": [],
+        "escalations": [],
+        "remediation": {
+          "executions": [],
+          "cluster": [
+            {
+              "objectRef": "VirtualService/payments-to-ledger",
+              "field": "spec.http[0].retries.attempts",
+              "value": "2",
+              "version": 1,
+              "updatedBy": "seed:CFG-D760",
+              "updatedAtMs": 1796427612597
+            }
+          ],
+          "clusterChanges": [],
+          "pullRequests": []
+        },
+        "liveRemediations": [],
+        "settings": {
+          "autonomy": "L2",
+          "killSwitch": false,
+          "effectiveAutonomy": "L2",
+          "gitCiDelayMs": 0,
+          "updatedBy": "manager-demo",
+          "updatedAtMs": 1796427525644
+        },
+        "notifications": [
+          {
+            "id": "2704",
+            "outbox_id": "2705",
+            "channel": "oncall",
+            "subject": "INC-485: cause declined",
+            "body": "Cause outside the mesh: ledger-service fails at both reporters; its owner must act (2,400 failing attempts are genuine errors from ledger-service, reported by both caller and callee. No mesh configuration change explains them. VirtualService/payments-to-ledger spec.http[0].retries.attempts amplifies it. Needs ledger-service's owner.)",
+            "entity_id": "INC-485",
+            "created_at": "2026-12-04T23:40:12.793Z"
+          },
+          {
+            "id": "2703",
+            "outbox_id": "2704",
+            "channel": "incident",
+            "subject": "INC-485: severity changed",
+            "body": "User-visible failures burn the 30-day budget at 40.0× over 60 min and 40.0× over 5 min, both above the tier 1 page threshold of 14.4×.",
+            "entity_id": "INC-485",
+            "created_at": "2026-12-04T23:40:12.793Z"
+          },
+          {
+            "id": "2701",
+            "outbox_id": "2702",
+            "channel": "oncall",
+            "subject": "INC-485: incident detected",
+            "body": "payments-api: 4.00% user-visible errors (1,200 of 30,000), SLO decision page",
+            "entity_id": "INC-485",
+            "created_at": "2026-12-04T23:40:12.793Z"
+          }
+        ],
+        "history": [
+          {
+            "version": 1,
+            "id": "EVT-be336732-2862-4846-ae6f-cbdd3f4c71a7",
+            "type": "incident_detected",
+            "actor": {
+              "id": "platform",
+              "kind": "system",
+              "role": "platform"
+            },
+            "ts": "2026-12-02T20:05:00.000Z",
+            "tsMs": 1796241900000,
+            "recordedAt": "2026-12-04T23:40:12.472Z",
+            "lifecycle": true,
+            "payload": {
+              "summary": "payments-api: 4.00% user-visible errors (1,200 of 30,000), SLO decision page",
+              "severity": "SEV-1",
+              "severityReason": "User-visible failures burn the 30-day budget at 40.0× over 60 min and 40.0× over 5 min, both above the tier 1 page threshold of 14.4×."
+            }
+          },
+          {
+            "version": 2,
+            "id": "EVT-9d96589b-81da-4df9-a199-6baf4b4c4104",
+            "type": "severity_changed",
+            "actor": {
+              "id": "platform",
+              "kind": "system",
+              "role": "platform"
+            },
+            "ts": "2026-12-02T20:05:00.000Z",
+            "tsMs": 1796241900000,
+            "recordedAt": "2026-12-04T23:40:12.472Z",
+            "lifecycle": true,
+            "payload": {
+              "to": "SEV-1",
+              "reason": "User-visible failures burn the 30-day budget at 40.0× over 60 min and 40.0× over 5 min, both above the tier 1 page threshold of 14.4×."
+            }
+          },
+          {
+            "version": 3,
+            "id": "EVT-586196a1-d525-43ec-bc4e-767859923e7e",
+            "type": "indicator_computed",
+            "actor": {
+              "id": "platform",
+              "kind": "system",
+              "role": "platform"
+            },
+            "ts": "2026-12-02T20:05:00.000Z",
+            "tsMs": 1796241900000,
+            "recordedAt": "2026-12-04T23:40:12.472Z",
+            "lifecycle": true,
+            "payload": {
+              "runId": "RUN-D-20261204234008-9a3e",
+              "decision": "page",
+              "objective": 0.999,
+              "firingTier": 1,
+              "scenarioId": "D",
+              "rawErrorRate": 0.1111111111111111,
+              "configVersion": 7,
+              "removedByRule": {
+                "canary": 0,
+                "rate_limited": 0,
+                "off_edge_path": 0,
+                "retry_attempt": 2400
+              },
+              "metricPathAgrees": true,
+              "singleWindowBurn": 39.999999999999964,
+              "historyAssumption": "sustained",
+              "userVisibleErrorRate": 0.04,
+              "budgetConsumedFraction": 0.004629629629629626
+            }
+          },
+          {
+            "version": 4,
+            "id": "EVT-a6149549-1166-4dee-9112-61e3cf908203",
+            "type": "status_changed",
+            "actor": {
+              "id": "attribution-engine",
+              "kind": "system",
+              "role": "platform"
+            },
+            "ts": "2026-12-02T20:05:00.000Z",
+            "tsMs": 1796241900000,
+            "recordedAt": "2026-12-04T23:40:12.472Z",
+            "lifecycle": true,
+            "payload": {
+              "to": "ATTRIBUTING",
+              "from": "DETECTED",
+              "command": "start_attribution"
+            }
+          },
+          {
+            "version": 5,
+            "id": "EVT-3954e184-ad8c-43be-8919-792753aa6ed5",
+            "type": "cause_declined",
+            "actor": {
+              "id": "attribution-engine",
+              "kind": "system",
+              "role": "platform"
+            },
+            "ts": "2026-12-02T20:05:00.000Z",
+            "tsMs": 1796241900000,
+            "recordedAt": "2026-12-04T23:40:12.472Z",
+            "lifecycle": true,
+            "payload": {
+              "reason": "Cause outside the mesh: ledger-service fails at both reporters; its owner must act (2,400 failing attempts are genuine errors from ledger-service, reported by both caller and callee. No mesh configuration change explains them. VirtualService/payments-to-ledger spec.http[0].retries.attempts amplifies it. Needs ledger-service's owner.)",
+              "missing": [
+                "a change that explains the mechanism"
+              ]
+            }
+          },
+          {
+            "version": 6,
+            "id": "EVT-ce52290c-6c90-40a6-9c37-c91a6bf55200",
+            "type": "status_changed",
+            "actor": {
+              "id": "attribution-engine",
+              "kind": "system",
+              "role": "platform"
+            },
+            "ts": "2026-12-02T20:05:00.000Z",
+            "tsMs": 1796241900000,
+            "recordedAt": "2026-12-04T23:40:12.472Z",
+            "lifecycle": true,
+            "payload": {
+              "to": "NEEDS_REVIEW",
+              "from": "ATTRIBUTING",
+              "reason": "Cause outside the mesh: ledger-service fails at both reporters; its owner must act (2,400 failing attempts are genuine errors from ledger-service, reported by both caller and callee. No mesh configuration change explains them. VirtualService/payments-to-ledger spec.http[0].retries.attempts amplifies it. Needs ledger-service's owner.)",
+              "command": "decline"
+            }
+          }
+        ]
+      }
+    },
+    "plans": {
+      "method": "GET",
+      "path": "/api/incidents/INC-485/plans",
+      "status": 200,
+      "ms": 56,
+      "json": {
+        "incidentId": "INC-485",
+        "currentPlanId": null,
+        "autonomy": "L2",
+        "effectiveAutonomy": "L2",
+        "plans": []
+      }
+    }
+  },
+  "runId": "RUN-D-20261204234008-9a3e",
+  "incidentId": "INC-485",
+  "statusPolls": [
+    {
+      "at": "2026-12-04T23:40:12.612Z",
+      "key": "NEEDS_REVIEW@6"
+    },
+    {
+      "at": "2026-12-04T23:40:14.670Z",
+      "key": "NEEDS_REVIEW@6"
+    },
+    {
+      "at": "2026-12-04T23:40:16.723Z",
+      "key": "NEEDS_REVIEW@6"
+    }
+  ],
+  "finishedAt": "2026-12-04T23:40:18.842Z"
+}

@@ -1,0 +1,45 @@
+2026-12-04T23:41:52Z
+== Backends ==
+PASS  OTel Collector health_check :13133
+PASS  Prometheus ready :9090
+PASS  Loki ready :3110
+PASS  Tempo ready :3200
+
+== Live adapters vs fixture: scenario A, run A ==
+PASS  Prometheus metric_series count (PromQL)  — 8 / 8 expected
+PASS  Prometheus metric_series values and names match fixture
+PASS  Prometheus labels translated back (no transport labels leak)
+PASS  Prometheus name+label filter  — 1 series
+PASS  Prometheus edge_requests_total sums to the fixture's request count  — 30000 / 30000
+PASS  Prometheus edge error count matches fixture  — 4260 / 4260
+FAIL  Prometheus exemplars on edge errors (metric -> trace join key)  — 0 / 1
+PASS  Loki log line count (LogQL)  — 3 / 3
+PASS  Loki log ids, trace ids and levels match fixture
+PASS  Loki filter by trace_id  — 3 lines
+PASS  Tempo error trace 8a0bfb810e64… complete (tail_sampling keeps errors)  — 3 / 3 spans
+PASS  Tempo span ids/parents translated back to fixture ids
+INFO  Tempo non-error trace 709d0977fea1…  — sampled out by tail_sampling (expected for ~90% of healthy traces)
+PASS  Tempo TraceQL search {span.http.response.status_code = 503}  — 3 / 3 spans
+PASS  Join logs <-> spans by trace_id with no gaps  — 3 logs, 3 spans, 0 gaps
+PASS  Orphan CLIENT spans surfaced as evidence  — SPN-A188 payments-api->ledger-service
+PASS  Join by x-request-id rq-a723332e3943  — 2 logs -> 3 spans
+FAIL  Join metric -> trace by exemplar  — 0 exemplar(s) -> 0 spans, 0 logs
+PASS  Pipeline status healthy (collector up, breakers closed)  — live telemetry healthy
+INFO  Evidence link (opens the real query)  — http://localhost:3300/explore?schemaVersion=1&orgId=1&panes=%7B%22ev%22%3A%7B%22datasource%22%3A%22prometheus%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22prometheus%22%2C%22uid%22%3A%22prometheus%22%7D%2C%22expr%22%3A%22edge_requests_total%7Bops_run%3D%5C%22A%5C%22%2C%20outcome%3D%5C%22error%5C%22%7D%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%221796241600000%22%2C%22to%22%3A%221796241900000%22%7D%7D%7D
+
+== Injected pipeline faults noticed: scenario A, run A-faults (all) ==
+PASS  Dropped exemplars noticed (exemplar_missing gap, not silence)  — no exemplars on the edge error counter for this run: the metric -> trace join is unavailable (exemplars dropped in the pipeline?); fall back to x-request-id via logs
+INFO  Fallback join by x-request-id  — 2 logs -> 1 spans
+INFO  Trace as seen in Tempo  — 1 of 3 fixture spans under trace 8a0bfb810e64…
+PASS  Broken traceparent noticed (logs reference spans missing from the trace; re-rooted spans are orphans)  — trace 8a0bfb810e642ba6559c67e2792f216c: logs from payments-api reference it but the trace has no span from that service (broken traceparent or split sampling)
+PASS  Split tail sampler noticed (span parents missing from the trace)  — 2 span(s) lost; gaps: trace_incomplete
+      gaps reported:
+        - exemplar_missing [prometheus] no exemplars on the edge error counter for this run: the metric -> trace join is unavailable (exemplars dropped in the pipeline?); fall back to x-request-id via
+        - trace_incomplete [tempo] trace 8a0bfb810e642ba6559c67e2792f216c: logs from payments-api reference it but the trace has no span from that service (broken traceparent or split sampling)
+        - orphan_span [tempo] span SPN-A188 (payments-api CLIENT) names parent bdd6eb8c73893068, which is not in trace d5e663d43ffde1ec46f3cafdd135f482: broken traceparent or a split tail-sa
+
+== Circuit breaker on a dead backend ==
+PASS  Dead backend raises TelemetryDegradedError (never a silent [])  — backend_unavailable in 2 ms, backend_unavailable in 1 ms, circuit_open in 0 ms, circuit_open in 0 ms, circuit_open in 1 ms
+PASS  Breaker opens and later calls fail fast  — open
+
+FAILURES: 25 passed, 2 failed

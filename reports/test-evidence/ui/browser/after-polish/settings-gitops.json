@@ -1,0 +1,27 @@
+{
+  "page": "settings-gitops",
+  "url": "http://localhost:3000/settings/gitops",
+  "httpStatus": 200,
+  "navError": null,
+  "loadMs": 3986,
+  "consoleMessages": [],
+  "pageErrors": [],
+  "failedRequests": [],
+  "nonGetRequests": [],
+  "detailsExpanded": 0,
+  "dom": {
+    "title": "GitOps · Cha-Bagan Ops",
+    "h1": [
+      "Fix config through Git. Never against the controller."
+    ],
+    "mainTextLength": 4239,
+    "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 18 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K A Replay Connection pool collapsed SR Settings · GitOps Fix config through Git. Never against the controller. Connect the repository a GitOps controller syncs. A fix to an object it",
+    "alerts": [],
+    "errorPhrases": [],
+    "brokenImgs": [],
+    "loadingIndicatorsRemaining": 0,
+    "detailsCount": 0,
+    "docHeight": 1995
+  },
+  "screenshot": "settings-gitops.png"
+}

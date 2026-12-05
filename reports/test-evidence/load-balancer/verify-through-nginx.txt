@@ -1,0 +1,23 @@
+# 2026-12-04T23:44:19Z verify through nginx :8088
+GET /lb/health -> 200 0.006214s 35B upstream=
+GET /api/livez -> 200 0.080026s 57B upstream=192.168.65.254:3001
+GET /api/livez -> 200 0.067900s 58B upstream=192.168.65.254:3001
+GET /api/readyz -> 200 0.430010s 467B upstream=192.168.65.254:3002
+GET /api/readyz -> 200 0.074613s 465B upstream=192.168.65.254:3001
+GET /api/health -> 200 0.256217s 10126B upstream=192.168.65.254:3002
+GET /api/settings -> 200 0.080233s 893B upstream=192.168.65.254:3001
+GET /api/slo -> 200 0.091158s 1315B upstream=192.168.65.254:3002
+GET /api/services -> 200 0.083378s 1166B upstream=192.168.65.254:3001
+GET /api/scenarios -> 200 0.174292s 27968B upstream=192.168.65.254:3002
+GET /api/incidents/INC-436 -> 200 1.238570s 230735B upstream=192.168.65.254:3001
+GET /api/metrics -> 200 0.143269s 3074B upstream=192.168.65.254:3002
+GET / -> 200 2.826035s 142439B upstream=192.168.65.254:3001
+GET /incidents -> 200 30.019172s 40930B upstream=192.168.65.254:3002
+GET /slo -> 200 1.803887s 99166B upstream=192.168.65.254:3001
+GET /topology -> 200 3.840367s 73460B upstream=192.168.65.254:3002
+
+livez bodies:
+{"status":"ok","pid":15128,"instance":"3001","uptimeS":61}
+{"status":"ok","pid":3304,"instance":"3002","uptimeS":61}
+{"status":"ok","pid":15128,"instance":"3001","uptimeS":62}
+{"status":"ok","pid":3304,"instance":"3002","uptimeS":62}

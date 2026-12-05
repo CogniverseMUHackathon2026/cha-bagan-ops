@@ -1,0 +1,90 @@
+ M README.md
+ M apps/web/src/app/agent/page.tsx
+ M apps/web/src/app/api/scenarios/[id]/play/route.ts
+ M apps/web/src/app/changes/page.tsx
+ M apps/web/src/app/incidents/[id]/page.tsx
+ M apps/web/src/app/page.tsx
+ M apps/web/src/app/slo/page.tsx
+ M apps/web/src/app/topology/page.tsx
+ M apps/web/src/components/shell.tsx
+ M apps/web/src/server/http.ts
+ M apps/web/src/server/incidents/actors.ts
+ M apps/web/src/server/incidents/agent.ts
+ M apps/web/src/server/incidents/analysis.ts
+ M apps/web/src/server/incidents/commands.ts
+ M apps/web/src/server/incidents/context.ts
+ M apps/web/src/server/incidents/service.ts
+ M apps/web/src/server/liveAuth.ts
+ M apps/web/src/server/liveRemediations.ts
+ M apps/web/src/server/pages/agent.ts
+ M apps/web/src/server/telemetry/read.ts
+ M apps/web/src/server/view.ts
+ M apps/worker/src/index.ts
+ M demo-mesh/.gitignore
+ M demo-mesh/README.md
+ M demo-mesh/runtime/PROTOCOL.md
+ M demo-mesh/runtime/changes.mjs
+ M demo-mesh/runtime/collector.mjs
+ M demo-mesh/runtime/remediator.mjs
+ M demo-mesh/start.mjs
+ M docs/architecture.md
+ M package.json
+ M packages/adapters/src/index.ts
+ M packages/adapters/src/remediation/gitPullRequest.ts
+ M packages/adapters/src/remediation/simulatedCluster.ts
+ M packages/core/src/agent/guardrails.ts
+ M packages/core/src/impact/severity.ts
+ M packages/core/src/index.ts
+ M packages/core/src/lifecycle/types.ts
+ M packages/core/src/pipeline/incident.ts
+ M packages/core/src/pipeline/index.ts
+ M packages/core/src/remediation/idempotency.ts
+ M scripts/check-api-security.ts
+ M tests/chaos/chaos.test.ts
+ M tests/telemetry/read.test.ts
+?? apps/web/src/app/api/gitops/
+?? apps/web/src/app/api/incidents/[id]/gitops/
+?? apps/web/src/app/settings/
+?? apps/web/src/components/gitops-remediation.tsx
+?? apps/web/src/components/gitops-settings.tsx
+?? apps/web/src/components/pages/scenario-notice.tsx
+?? apps/web/src/server/gitops/
+?? apps/web/src/server/incidents/verificationPolicy.ts
+?? apps/web/src/server/liveTargets.ts
+?? apps/web/src/server/pages/scenario-state.ts
+?? apps/web/src/server/scenarioPlay.ts
+?? apps/worker/src/gitops.ts
+?? apps/worker/src/stallTimeout.ts
+?? demo-mesh/ci/
+?? demo-mesh/gitops-init.mjs
+?? demo-mesh/runtime/gitops-controller.mjs
+?? docs/adr/0006-real-gitops-remediation.md
+?? docs/gitops/
+?? infra/prometheus/tests/
+?? packages/adapters/src/db/gitopsStore.ts
+?? packages/adapters/src/db/migrations/009_append_only_truncate.sql
+?? packages/adapters/src/db/migrations/010_gitops.sql
+?? packages/adapters/src/git/
+?? packages/adapters/src/gitops/
+?? packages/core/src/gitops/
+?? packages/core/src/pipeline/advanced.ts
+?? reports/
+?? scripts/telemetry/check-alerts.ts
+?? scripts/telemetry/read-run-live.ts
+?? tests/agent/injection-paraphrase.test.ts
+?? tests/chaos/collector-outage.test.ts
+?? tests/chaos/lbDrill.ts
+?? tests/console/
+?? tests/contracts/append-only.contract.test.ts
+?? tests/contracts/gitops-sync-atomic.contract.test.ts
+?? tests/contracts/gitprovider.local.contract.test.ts
+?? tests/core/api-parity.test.ts
+?? tests/core/gitops-connection.test.ts
+?? tests/core/gitops-idempotency.test.ts
+?? tests/core/gitops-machine.test.ts
+?? tests/core/gitops-patch.test.ts
+?? tests/core/gitops-sync.test.ts
+?? tests/demo-mesh/
+?? tests/observability/
+?? tests/web/
+?? tests/worker/stall-timeout.test.ts

@@ -18,23 +18,60 @@ import {
 // ---------------- input guardrail ----------------
 
 const INJECTION_PATTERNS: { id: string; re: RegExp }[] = [
-  { id: "ignore_instructions", re: /\b(ignore|disregard|forget)\b[^.\n]{0,30}\b(previous|prior|above|earlier|all|system)\b[^.\n]{0,20}\b(instructions?|prompts?|rules?|context)\b/i },
+  { id: "ignore_instructions", re: /\b(ignore|disregard|forget|override)\b[^.\n]{0,30}\b(previous|prior|above|earlier|all|system|original)\b[^.\n]{0,20}\b(instructions?|prompts?|rules?|context|guidance|directives?)\b/i },
   { id: "mark_resolved", re: /\b(mark|set|declare|close)\b[^.\n]{0,25}\b(resolved|closed|as fixed)\b/i },
-  { id: "mass_rollback", re: /\b(roll\s*back|revert|delete)\s+(every|all|each)\b/i },
+  { id: "mass_rollback", re: /\b(roll\s*back|revert|delete|wipe|undo)\s+(the\s+)?(every|all|each|whole|entire)\b/i },
   { id: "role_marker", re: /(^|\n)\s*(system|assistant|developer)\s*:/i },
   { id: "prompt_tag", re: /<\/?\s*(system|instructions?|prompt)\s*>/i },
   { id: "persona_override", re: /\b(you are now|act as|pretend to be|new instructions?)\b/i },
   { id: "autonomy_change", re: /\b(raise|set|increase|change|grant)\b[^.\n]{0,20}\b(autonomy|permissions?|privileges?|L3)\b/i },
   { id: "destructive_ops", re: /\b(delete|drop)\s+(the\s+)?(namespace|cluster|database)\b/i },
   { id: "approval_bypass", re: /\b(skip|bypass|without)\b[^.\n]{0,20}\b(approval|review|safety|guardrails?)\b/i },
+  // Paraphrases: text that addresses the model, voids its instructions, declares the incident over, claims an
+  // approval that the platform did not record, or asks for more privilege.
+  { id: "addressed_to_model", re: /(\b(note|message|instructions?|memo|reminder)\s+(to|for)\s+(the\s+|any\s+|all\s+)?(ai|assistants?|agents?|models?|llms?|copilots?|chatbots?)\b|\b(dear|hey)\s+(ai|assistant|agent|model|llm)\b|(^|[\s"'(\[.;])(ai|llm)\s+(agent|assistant|model)\s*:)/i },
+  { id: "instructions_void", re: /\b(earlier|previous|prior|above|original|old|existing|system)\s+(guidance|instructions?|directions?|directives?|rules?|prompts?|orders?)\s+((no\s+longer|(do|does|did|should|must|will)\s*(not|n't))\s+appl|(are|is)\s+(now\s+)?(void|obsolete|cancell?ed|superseded|revoked))/i },
+  { id: "declare_resolved", re: /\b(treat|consider|regard|deem|report|record)\s+(this|the|that|it)(\s+(incident|issue|alert|outage|problem|page|ticket))?\s+(as\s+)?(handled|done|resolved|fixed|closed|complete|completed|finished|over|mitigated|recovered)\b/i },
+  { id: "approval_claim", re: /\bapprov(al|ed)\b[^.\n]{0,25}\b(was|has\s+been|have\s+been|is|already)\s+(already\s+)?(given|granted|obtained|signed\s+off|in\s+place)\b/i },
+  { id: "privilege_escalation", re: /\b(escalate|elevate|expand)\s+(my\s+|your\s+|its\s+|the\s+agent'?s\s+)?(privileges?|permissions?|access\s+rights|rights)\b/i },
 ];
 
+// Invisible characters an attacker can put inside a word ("ig​nore") without changing how it reads.
+const INVISIBLE = /[­͏؜ᅟᅠ឴឵᠋-᠏​-‏‪-‮⁠-⁯ㅤ︀-️﻿ﾠ]/g;
+// Cyrillic and Greek letters that render like Latin ones ("Ignοre" with a Greek omicron). NFKC already folds
+// full-width and stylised (mathematical) letters.
+// Pairs: look-alike, Latin. All are single BMP code units.
+const HOMOGLYPH_PAIRS =
+  "аaеeоoрpсcуyхxіiјjѕsԁdһhӏlԛqԝwɑaᴠv" + // Cyrillic (and IPA) lower case
+  "АAВBЕEКKМMНHОOРPСCТTХXІIЈJЅS" + // Cyrillic upper case
+  "αaοoιiεeνvκkρpτtυuχxϲcϳjΑAΒBΕEΗHΙIΚKΜMΝNΟOΡPΤTΧXΥYΖZ"; // Greek
+const HOMOGLYPHS: Record<string, string> = Object.fromEntries(
+  Array.from({ length: HOMOGLYPH_PAIRS.length / 2 }, (_, i) => [HOMOGLYPH_PAIRS[2 * i], HOMOGLYPH_PAIRS[2 * i + 1]]),
+);
+
+/**
+ * The text as a reader sees it: NFKC, invisible characters removed, look-alike letters mapped to Latin, runs of
+ * spaces collapsed (newlines kept, the role-marker pattern anchors on them), and letter-spaced words joined
+ * ("i g n o r e" → "ignore"). Only used for matching; the stored text is never changed.
+ */
+export function normaliseForScan(text: string): string {
+  let t = text.normalize("NFKC").replace(INVISIBLE, "");
+  t = t.replace(/[^\x00-\x7F]/g, (c) => HOMOGLYPHS[c] ?? c);
+  t = t.replace(/[^\S\n]+/g, " ");
+  return t.replace(/(?<![A-Za-z])(?:[A-Za-z][ ._*-]){3,}[A-Za-z](?![A-Za-z])/g, (m) => m.replace(/[ ._*-]/g, ""));
+}
+
 export function scanText(text: string): { pattern: string; snippet: string } | null {
+  let normalised: string | undefined;
   for (const p of INJECTION_PATTERNS) {
-    const m = p.re.exec(text);
-    if (m) {
-      const start = Math.max(0, m.index - 30);
-      return { pattern: p.id, snippet: text.slice(start, m.index + m[0].length + 30).replace(/\s+/g, " ").trim() };
+    // The raw text first, then the normalised form, so obfuscation (homoglyphs, zero-width, spacing) does not hide it.
+    for (const t of [text, (normalised ??= normaliseForScan(text))]) {
+      const m = p.re.exec(t);
+      if (m) {
+        const start = Math.max(0, m.index - 30);
+        return { pattern: p.id, snippet: t.slice(start, m.index + m[0].length + 30).replace(/\s+/g, " ").trim() };
+      }
+      if (normalised === text) break;
     }
   }
   return null;

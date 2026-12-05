@@ -1,0 +1,9 @@
+
+ RUN  v5.1.2 D:/CODING/MU-hackathon
+
+
+ Test Files  1 passed (1)
+      Tests  50 passed (50)
+   Start at  05:45:19
+   Duration  3.31s (transform 57%, import 31%, tests 12%, worker 1%)
+

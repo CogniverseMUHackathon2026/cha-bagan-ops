@@ -1,2 +1,4 @@
 # runtime state of the demo mesh (applied config, revision history)
 .state/
+# GitOps mode: the local "remote" mesh repo and its work clone (pnpm mesh:gitops-init)
+.gitops/

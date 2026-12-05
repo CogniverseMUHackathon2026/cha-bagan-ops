@@ -1,0 +1,64 @@
+$ next build
+▲ Next.js 16.5.0 (Turbopack)
+✓ Running next.config.ts took 176ms
+- Cache Components enabled
+- Partial Prefetching enabled
+- Experiments (use with caution):
+  · instantInsights
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 16.6s
+  Running TypeScript ...
+  Finished TypeScript in 22.0s ...
+  Collecting page data using 7 workers ...
+  Generating static pages using 7 workers (0/26) ...
+  Generating static pages using 7 workers (6/26) 
+  Generating static pages using 7 workers (12/26) 
+  Generating static pages using 7 workers (19/26) 
+✓ Generating static pages using 7 workers (26/26) in 2.1s
+  Finalizing page optimization ...
+
+Route (app)                           Revalidate  Expire
+┌ ◐ /                                        15m      1y
+├ ○ /_not-found                              15m      1y
+├ ◐ /agent                                   15m      1y
+├ ƒ /api/health
+├ ƒ /api/history
+├ ƒ /api/history/[entity]
+├ ƒ /api/incidents
+├ ƒ /api/incidents/[id]
+├ ƒ /api/incidents/[id]/actions
+├ ƒ /api/incidents/[id]/agent/run
+├ ƒ /api/incidents/[id]/approvals
+├ ƒ /api/incidents/[id]/attribution
+├ ƒ /api/incidents/[id]/closure
+├ ƒ /api/incidents/[id]/plans
+├ ƒ /api/incidents/[id]/trajectory
+├ ƒ /api/incidents/[id]/verification
+├ ƒ /api/live/remediations
+├ ƒ /api/live/remediations/[id]
+├ ƒ /api/live/runs
+├ ƒ /api/livez
+├ ƒ /api/metrics
+├ ƒ /api/observations
+├ ƒ /api/readyz
+├ ƒ /api/revisions
+├ ƒ /api/scenarios
+├ ƒ /api/scenarios/[id]/play
+├ ƒ /api/services
+├ ƒ /api/settings
+├ ƒ /api/slo
+├ ◐ /audit                                   15m      1y
+├ ◐ /changes                                 15m      1y
+├ ◐ /incidents                               15m      1y
+├   /incidents/[id]                          15m      1y
+│ └ ◐ /incidents/[id]                        15m      1y
+├ ◐ /reliability                             15m      1y
+├ ◐ /slo                                     15m      1y
+└ ◐ /topology                                15m      1y
+
+
+○  (Static)             prerendered as static content
+◐  (Partial Prerender)  prerendered as static HTML with dynamic server-streamed content
+ƒ  (Dynamic)            server-rendered on demand
+

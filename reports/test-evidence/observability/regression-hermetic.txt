@@ -1,0 +1,8 @@
+ Test Files  3 passed | 3 skipped (6)
+      Tests  47 passed | 19 skipped | 1 todo (67)
+   Start at  06:10:12
+   Duration  18.91s (import 50%, transform 29%, tests 19%, worker 1%)
+
+    Isolate  6 workers spawned · ~1.58s startup each (spawn + environment, per file)
+             at least ~7.89s faster with isolate: false — reuses workers across files instead of one per file
+

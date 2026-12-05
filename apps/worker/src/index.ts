@@ -8,12 +8,16 @@
 // - A heartbeat row every loop is the input of the dead-man's switch (/api/readyz, /api/metrics).
 // - Every APPROVAL_SWEEP_MS it escalates approvals left undecided past the timeout (approvalTimeout.ts):
 //   core approval_timeout, applied once even with several workers (SKIP LOCKED + status re-check + version).
+//   On the same tick it bounds the platform's own work (stallTimeout.ts): an incident with no progress in EXECUTING
+//   past STALL_TIMEOUT_MS is escalated (the action is never re-run), one in ATTRIBUTING goes to human review.
 //
 // Run: pnpm worker   (env: DATABASE_URL from the root .env; WORKER_POLL_MS, WORKER_BATCH, GIT_SIM_CI_FAIL,
 //                     NOTIFIER (console | webhook), NOTIFY_WEBHOOK_URL, NOTIFY_WEBHOOK_SECRET, NOTIFY_WEBHOOK_TIMEOUT_MS,
 //                     APPROVAL_TIMEOUT_MS (default: config safety.approvalTimeoutMinutes, else 15 min),
-//                     APPROVAL_SWEEP_MS (default 15000; 0 disables the sweep),
-//                     APPROVAL_SWEEP_INCIDENTS (optional comma list: sweep only these incidents, e.g. for a demo))
+//                     APPROVAL_SWEEP_MS (default 15000; 0 disables the sweep, approvals and stalls alike),
+//                     STALL_TIMEOUT_MS (default: config safety.stallTimeoutMinutes, else 15 min),
+//                     APPROVAL_SWEEP_INCIDENTS (optional comma list: sweep only these incidents, e.g. for a demo),
+//                     GITOPS_DRIVER_MS (default 5000; 0 disables the GitOps remediation driver, gitops.ts))
 
 import { existsSync } from "node:fs";
 import { hostname } from "node:os";
@@ -26,6 +30,8 @@ import { SimulatedCluster } from "@ops/adapters/src/remediation/simulatedCluster
 import { GitPullRequestRemediation } from "@ops/adapters/src/remediation/gitPullRequest";
 import { resolveApprovalTimeout, sweepApprovalTimeouts } from "./approvalTimeout";
 import { deliverNotification, workerNotifier } from "./notifications";
+import { resolveStallTimeout, sweepStalledIncidents } from "./stallTimeout";
+import { createGitOpsLoop } from "./gitops";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -59,6 +65,8 @@ const outbox = new PgOutbox(sql);
 // One notifier for the process: a webhook notifier keeps its circuit breaker and retry budget across messages.
 const notifier = workerNotifier(process.env);
 const heartbeat = new PgHeartbeat(sql);
+// GitOps remediation driver (gitops.ts): every GITOPS_DRIVER_MS (default 5000; 0 disables), stats in the heartbeat.
+const gitops = createGitOpsLoop({ sql, workerId: WORKER_ID, log: (m, e) => log(m, e) });
 const stats = {
   startedAt: new Date().toISOString(),
   loops: 0,
@@ -69,6 +77,9 @@ const stats = {
   approvalSweeps: 0,
   approvalTimeouts: 0,
   approvalTimeoutMs: null as number | null,
+  stallSweeps: 0,
+  stallRecoveries: 0,
+  stallTimeoutMs: null as number | null,
   lastError: null as string | null,
 };
 let lastSweepAt = 0;
@@ -86,6 +97,20 @@ async function sweepApprovals() {
     log("approval_timeout", { incident: e.incidentId, action: e.actionId, waitedS: Math.round(e.waitedMs / 1000), timeoutS: Math.round(timeout.ms / 1000), timeoutSource: timeout.source, actor: "scheduler" });
   }
   for (const e of r.errors) log("approval_timeout_error", { incident: e.incidentId, error: e.error });
+  await sweepStalled().catch((e) => log("stall_sweep_error", { error: e instanceof Error ? e.message : String(e) }));
+}
+
+/** Same tick: escalate EXECUTING / send ATTRIBUTING to review once no progress was made past the bound (stallTimeout.ts). */
+async function sweepStalled() {
+  const timeout = await resolveStallTimeout(sql);
+  stats.stallTimeoutMs = timeout.ms;
+  const r = await sweepStalledIncidents(sql, { timeoutMs: timeout.ms, workerId: WORKER_ID, incidentIds: SWEEP_ONLY });
+  stats.stallSweeps++;
+  stats.stallRecoveries += r.recovered.length;
+  for (const e of r.recovered) {
+    log("stall_timeout", { incident: e.incidentId, from: e.from, to: e.to, action: e.actionId, stalledS: Math.round(e.stalledMs / 1000), timeoutS: Math.round(timeout.ms / 1000), timeoutSource: timeout.source, finding: e.finding, actor: "scheduler" });
+  }
+  for (const e of r.errors) log("stall_timeout_error", { incident: e.incidentId, error: e.error });
 }
 
 const log = (msg: string, extra: Record<string, unknown> = {}) =>
@@ -152,11 +177,12 @@ async function loop() {
     stats.loops++;
     try {
       await sweepApprovals().catch((e) => log("approval_sweep_error", { error: e instanceof Error ? e.message : String(e) }));
+      await gitops.tick();
       const r = await outbox.drain(WORKER_ID, BATCH, dispatch);
       stats.dispatched += r.dispatched;
       stats.failed += r.failed;
       const s = await outbox.stats();
-      await heartbeat.beat(WORKER_ID, { ...stats, outboxPending: s.pending, outboxLagS: s.oldestPendingAgeS });
+      await heartbeat.beat(WORKER_ID, { ...stats, outboxPending: s.pending, outboxLagS: s.oldestPendingAgeS, gitops: gitops.stats });
       if (r.dispatched === BATCH) continue; // more due: go again without sleeping
     } catch (e) {
       stats.lastError = e instanceof Error ? e.message : String(e);

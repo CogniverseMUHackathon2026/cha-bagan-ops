@@ -1,0 +1,35 @@
+
+ RUN  v5.1.2 D:/CODING/MU-hackathon
+
+ ❯ tests/telemetry/read.test.ts (12 tests | 1 failed) 61ms
+   ❯ run telemetry reader (12)
+     ❯ a Collector outage that is over but fell inside the run's window (mocked pipeline history) (3)
+       × is remembered: labelled degraded, a collector_outage gap with the interval, and the backup path serves the run 21ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/telemetry/read.test.ts > run telemetry reader > a Collector outage that is over but fell inside the run's window (mocked pipeline history) > is remembered: labelled degraded, a collector_outage gap with the interval, and the backup path serves the run
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/telemetry/read.test.ts:175:72
+    173|     it("is remembered: labelled degraded, a collector_outage gap with …
+    174|       const r = await readRunTelemetry({ telemetry: liveSel({ pastOuta…
+    175|       expect(r.source.signals.every((s) => s.servedBy === "fallback"))…
+       |                                                                        ^
+    176|       expect(r.source.signals[0].reason).toMatch(/Collector was down .…
+    177|       expect(r.source.degraded).toBe(true);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 11 passed (12)
+   Start at  05:55:52
+   Duration  3.04s (transform 74%, import 22%, tests 3%, worker 1%)
+

@@ -1,0 +1,2 @@
+../../packages/adapters/src/git/gitCli.ts(123,11): error TS2741: Property 'NODE_ENV' is missing in type '{}' but required in type 'ProcessEnv'.
+exit=2

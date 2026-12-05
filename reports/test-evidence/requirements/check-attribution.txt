@@ -1,0 +1,172 @@
+
+=== A: Connection pool collapsed
+  ATTRIBUTED · ATTRIBUTED · mode pool_overflow · SEV-1
+  4,260 failing attempts are upstream connection-pool / pending-request overflow (response flag UO). Cause: DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200 → 20 (commit a41f9c2). payments-api is the symptom, not the cause.
+  also: trafficPolicy.connectionPool.http.http1MaxPendingRequests 1024→10
+  evidence: 4 metrics, 2 logs, 3 spans (orphan CLIENT: 1)
+  ruled out: ledger-service is down — 8/8 replicas ready, 0 restarts, 0 hosts ejected
+  ruled out: payments-api itself is broken — 6/6 pods ready, 0 restarts; restarting or scaling it would not change a limit set elsewhere
+  ruled out: Requests timing out — no 504 / UT among 4,260 failing attempts
+  ruled out: Mesh rate limiting — no 429 / RL responses in the window
+  ruled out: ledger-service returning genuine errors — no ledger-service SERVER span or counter reports a 5xx
+  ruled out: A failing canary — no failing requests on a canary route
+  intent [ambiguous]: "hotfix: cap ledger upstream connections during freeze" reads like a deliberate mitigation, but no emergency was declared: intent is ambiguous and must be confirmed by a human. Authored by human farhana.akter@kolapata.example 8 min before evaluation. Merged by rakib.hasan@kolapata.example (human).
+  unknown: Whether the change was a deliberate mitigation: no emergency declaration or change record found.
+  blast: user 14.200% vs internal 14.20% · attempts/failed 1.00 · load ×1.000
+  affected: payments-api[symptom], ledger-service[constrained]
+  severity: User-visible failures burn the 30-day budget at 142.0× over 60 min and 142.0× over 5 min, both above the tier 1 page threshold of 14.4×.
+    PASS  every evidence id exists in the inputs
+    PASS  attributed to DestinationRule/ledger-service maxConnections
+    PASS  200 → 20
+    PASS  commit = fixture's revision sha (a41f9c2)
+    PASS  seed 42 commit is a41f9c2
+    PASS  http1MaxPendingRequests in the same change
+    PASS  mechanism UO pool overflow
+    PASS  orphan CLIENT span used
+    PASS  ledger down and caller broken ruled out
+    PASS  evidence: metric+log+span
+    PASS  SEV-1
+    PASS  hotfix read as ambiguous, recent human
+
+=== B: Canary is failing
+  ATTRIBUTED · ATTRIBUTED · mode application_error · SEV-2
+  4,260 failing attempts are application error in the reporting service (5xx from the service's own handler). Cause: Rollout/payments-api spec.strategy.canary.steps[0].setWeight 0 → 14 (commit bf73210). payments-api is the symptom, not the cause.
+  evidence: 2 metrics, 1 logs, 2 spans (orphan CLIENT: 0)
+  ruled out: Requests timing out — no 504 / UT among 4,260 failing attempts
+  ruled out: Mesh rate limiting — no 429 / RL responses in the window
+  intent [automated]: Authored by bot release-bot.
+  unknown: Only 2 trace span(s) available; traces are sampled.
+  blast: user 0.070% vs internal 14.20% · attempts/failed 1.00 · load ×1.000
+  affected: payments-api[symptom] · subset canary: payments-api/canary (4.3.0-rc1)
+  severity: Degradation confined to the canary payments-api/canary (4.3.0-rc1): canary fails 100.0% of its 4,242 requests; stable traffic is inside the objective. Burn 0.7× is below the 14.4× page threshold, so nobody is paged.
+    PASS  every evidence id exists in the inputs
+    PASS  attributed to the canary Rollout, not the service
+    PASS  segment canary
+    PASS  no page
+    PASS  SEV-2 canary subset
+
+=== C: Mesh is shedding
+  ATTRIBUTED · ATTRIBUTED · mode rate_limited · SEV-2
+  9,000 failing attempts are shed by the mesh local rate limiter (429 with response flag RL). Cause: EnvoyFilter/edge-local-ratelimit local_rate_limit.token_bucket.max_tokens 10000 → 7000 (commit e86c6a9). payments-api is the symptom, not the cause.
+  evidence: 2 metrics, 1 logs, 1 spans (orphan CLIENT: 0)
+  ruled out: payments-api itself is broken — 6/6 pods ready, 0 restarts; restarting or scaling it would not change a limit set elsewhere
+  ruled out: Requests timing out — no 504 / UT among 9,010 failing attempts
+  ruled out: A failing canary — no failing requests on a canary route
+  intent [routine]: Authored by human nusrat.jahan@kolapata.example 52 min before evaluation. Merged by rakib.hasan@kolapata.example (human).
+  unknown: Only 1 trace span(s) available; traces are sampled.
+  blast: user 0.048% vs internal 0.05% · attempts/failed 1.00 · load ×1.000
+  affected: payments-api[symptom] · subset rate_limited: edge local rate limiter
+  severity: Degradation confined to requests shed at the edge: 30.0% of requests (9,000) were shed with 429 before reaching the app; application traffic is healthy. Burn 0.5× is below the 14.4× page threshold, so nobody is paged.
+    PASS  every evidence id exists in the inputs
+    PASS  attributed to the rate-limiter EnvoyFilter
+    PASS  mode rate_limited (shed, not app failure)
+    PASS  shed 9,000 counted separately
+    PASS  user-visible stays ~0.05%
+    PASS  not paged
+
+=== D: Retries amplified it
+  EXTERNAL · NEEDS_REVIEW · mode upstream_error · SEV-1
+  2,400 failing attempts are genuine errors from ledger-service, reported by both caller and callee. No mesh configuration change explains them. VirtualService/payments-to-ledger spec.http[0].retries.attempts amplifies it. Needs ledger-service's owner.
+  evidence: 3 metrics, 1 logs, 2 spans (orphan CLIENT: 0)
+  ruled out: payments-api itself is broken — 6/6 pods ready, 0 restarts; restarting or scaling it would not change a limit set elsewhere
+  ruled out: Requests timing out — no 504 / UT among 3,600 failing attempts
+  ruled out: Mesh rate limiting — no 429 / RL responses in the window
+  ruled out: A failing canary — no failing requests on a canary route
+  unknown: Root cause inside ledger-service (TEAM-LEDGER): the mesh only relays its errors.
+  unknown: Only 2 trace span(s) available; traces are sampled.
+  blast: user 4.000% vs internal 11.11% · attempts/failed 3.00 · load ×1.080 (metrics ×1.080)
+  affected: payments-api[symptom], ledger-service[cause]
+  severity: User-visible failures burn the 30-day budget at 40.0× over 60 min and 40.0× over 5 min, both above the tier 1 page threshold of 14.4×.
+    PASS  every evidence id exists in the inputs
+    PASS  external: ledger-service genuine errors, mesh exonerated
+    PASS  retry policy ranked as amplifier
+    PASS  3 attempts per failed request
+    PASS  load amplification ≈1.08 (rows)
+    PASS  load amplification ≈1.08 (metrics)
+    PASS  internal 11.1% vs user 4%
+    PASS  SEV-1 on the user-visible rate
+
+=== E: One pod crashed
+  ATTRIBUTED · ATTRIBUTED · mode connect_failure · SEV-2
+  6 failing attempts are upstream connection failure (response flag UF). Cause: Pod/payments-api-1273a-1d2d9 status.containerStatuses[payments-api].state Running (Ready) → CrashLoopBackOff (last termination: OOMKilled) (kubelet restarted the container; pod not Ready). payments-api is the symptom, not the cause.
+  evidence: 5 metrics, 1 logs, 1 spans (orphan CLIENT: 1)
+  ruled out: Requests timing out — no 504 / UT among 6 failing attempts
+  ruled out: Mesh rate limiting — no 429 / RL responses in the window
+  ruled out: A failing canary — no failing requests on a canary route
+  unknown: Why the container was OOMKilled: needs the owning team (TEAM-PAYMENTS).
+  unknown: Only 1 trace span(s) available; traces are sampled.
+  blast: user 0.020% vs internal 0.02% · attempts/failed 1.00 · load ×1.000
+  affected: payments-api[subset] · subset pod: payments-api-1273a-1d2d9
+  severity: Degradation confined to one pod, payments-api-1273a-1d2d9 (payments-api): payments-api-1273a-1d2d9 is CrashLoopBackOff; 6 of its 6 attempts failed while the other replicas carry the load. Burn 0.2× is below the 14.4× page threshold, so nobody is paged.
+    PASS  every evidence id exists in the inputs
+    PASS  pod named (payments-api-1273a-1d2d9)
+    PASS  service not blamed
+    PASS  SEV-2 pod subset
+
+=== F: A human just changed it
+  ATTRIBUTED · ATTRIBUTED · mode pool_overflow · SEV-1
+  4,260 failing attempts are upstream connection-pool / pending-request overflow (response flag UO). Cause: DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200 → 20 (commit 0feb639). payments-api is the symptom, not the cause.
+  evidence: 2 metrics, 1 logs, 2 spans (orphan CLIENT: 1)
+  ruled out: ledger-service is down — 8/8 replicas ready, 0 restarts, no ejections recorded
+  ruled out: payments-api itself is broken — 6/6 pods ready, 0 restarts; restarting or scaling it would not change a limit set elsewhere
+  ruled out: Requests timing out — no 504 / UT among 4,260 failing attempts
+  ruled out: Mesh rate limiting — no 429 / RL responses in the window
+  ruled out: ledger-service returning genuine errors — no ledger-service SERVER span or counter reports a 5xx
+  ruled out: A failing canary — no failing requests on a canary route
+  ruled out: DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 100 → 200 (git, 72.1 h before evaluation) — trafficPolicy.connectionPool.tcp.maxConnections was raised 100 → 200; a higher limit cannot cause this overflow
+  intent [declared_emergency]: Commit message matches the declared emergency pattern ^EMERGENCY-. Linked to emergency change record CHG-4815 (open). Authored by human tanvir.hossain@kolapata.example 22 min before evaluation.
+  unknown: Only 2 trace span(s) available; traces are sampled.
+  blast: user 14.200% vs internal 14.20% · attempts/failed 1.00 · load ×1.000
+  affected: payments-api[symptom], ledger-service[constrained]
+  severity: User-visible failures burn the 30-day budget at 142.0× over 60 min and 142.0× over 5 min, both above the tier 1 page threshold of 14.4×.
+    PASS  every evidence id exists in the inputs
+    PASS  attributed to the human EMERGENCY change (not the older raise)
+    PASS  older 100→200 raise ruled out by direction
+    PASS  declared emergency, recent human, change record linked
+    PASS  SEV-1
+
+=== G: Two controllers fight
+  ATTRIBUTED · ATTRIBUTED · mode pool_overflow · SEV-1
+  4,260 failing attempts are upstream connection-pool / pending-request overflow (response flag UO). Cause: DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200 → 20 (commit b3e07a4). payments-api is the symptom, not the cause.
+  evidence: 2 metrics, 1 logs, 2 spans (orphan CLIENT: 1)
+  ruled out: ledger-service is down — 8/8 replicas ready, 0 restarts, no ejections recorded
+  ruled out: payments-api itself is broken — 6/6 pods ready, 0 restarts; restarting or scaling it would not change a limit set elsewhere
+  ruled out: Requests timing out — no 504 / UT among 4,260 failing attempts
+  ruled out: Mesh rate limiting — no 429 / RL responses in the window
+  ruled out: ledger-service returning genuine errors — no ledger-service SERVER span or counter reports a 5xx
+  ruled out: A failing canary — no failing requests on a canary route
+  intent [automated]: Authored by bot mesh-autotuner[bot].
+  unknown: Only 2 trace span(s) available; traces are sampled.
+  blast: user 14.200% vs internal 14.20% · attempts/failed 1.00 · load ×1.000
+  affected: payments-api[symptom], ledger-service[constrained]
+  severity: User-visible failures burn the 30-day budget at 142.0× over 60 min and 142.0× over 5 min, both above the tier 1 page threshold of 14.4×.
+    PASS  every evidence id exists in the inputs
+    PASS  same object attributed (DestinationRule/ledger-service)
+    PASS  author classified as bot
+    PASS  SEV-1
+
+=== H: The remediation fails
+  ATTRIBUTED · ATTRIBUTED · mode host_ejection · SEV-1
+  30,000 failing attempts are no healthy upstream: hosts ejected by outlier detection (response flag UH). Cause: DestinationRule/ledger-service trafficPolicy.outlierDetection.consecutive5xxErrors 2 → 1 (commit 49a5af3). payments-api is the symptom, not the cause. Variant: full ejection.
+  evidence: 2 metrics, 2 logs, 2 spans (orphan CLIENT: 1)
+  ruled out: payments-api itself is broken — 6/6 pods ready, 0 restarts; restarting or scaling it would not change a limit set elsewhere
+  ruled out: Requests timing out — no 504 / UT among 30,000 failing attempts
+  ruled out: Mesh rate limiting — no 429 / RL responses in the window
+  ruled out: ledger-service returning genuine errors — no ledger-service SERVER span or counter reports a 5xx
+  ruled out: A failing canary — no failing requests on a canary route
+  intent [automated]: Authored by bot mesh-autotuner[bot].
+  unknown: Only 2 trace span(s) available; traces are sampled.
+  blast: user 100.000% vs internal 100.00% · attempts/failed 1.00 · load ×1.000
+  affected: payments-api[symptom], ledger-service[constrained]
+  severity: User-visible failures burn the 30-day budget at 1000.0× over 60 min and 1000.0× over 5 min, both above the tier 1 page threshold of 14.4×.
+    PASS  every evidence id exists in the inputs
+    PASS  mode UH host ejection
+    PASS  attributed to outlierDetection field
+    PASS  SEV-1
+
+=== A with logs and traces missing
+  DECLINED · NEEDS_REVIEW · missing: trace spans: none for any failing request (sampled out or not exported); no log line supports the mechanism
+    PASS  declines with missing evidence named
+
+ALL CHECKS PASSED (fixtures: D:\CODING\MU-hackathon\fixtures, seed 42)
+exit=0

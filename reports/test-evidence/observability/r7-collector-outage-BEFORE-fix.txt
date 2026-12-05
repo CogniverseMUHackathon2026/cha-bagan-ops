@@ -1,0 +1,75 @@
+
+ RUN  v5.1.2 D:/CODING/MU-hackathon
+
+stdout | tests/chaos/collector-outage.test.ts > chaos R7: the OpenTelemetry Collector stopped for 90 s mid-stream (CHAOS_DOCKER=1, real stack) > stop the Collector 90 s mid-stream: labelled degraded mode during the outage, nothing lost or double counted after it, gap remembered
+[chaos-r7] 2026-12-04T23:59:32.373Z replay planned {"run":"A-chaos-r7-mx9nb3v1","speed":2,"window":["2026-12-04T23:59:35.173Z","2026-12-05T00:02:05.173Z"],"batches":38,"expected":{"requests":30000,"errorRequests":4260,"requestSeries":6,"metricSeries":8,"logs":3,"spans":5,"traces":2,"errorTraceIds":["8a0bfb810e642ba6559c67e2792f216c"],"nonErrorTraceIds":["709d0977fea1ce35c90dbef73fd15087"],"exemplars":1},"spoolDir":"C:\\Users\\munna\\AppData\\Local\\Temp\\cha-bagan-obs-spool-Up6iC4"}
+
+stdout | tests/chaos/collector-outage.test.ts > chaos R7: the OpenTelemetry Collector stopped for 90 s mid-stream (CHAOS_DOCKER=1, real stack) > stop the Collector 90 s mid-stream: labelled degraded mode during the outage, nothing lost or double counted after it, gap remembered
+[chaos-r7] 2026-12-05T00:00:12.700Z docker compose stop otel-collector 
+
+stdout | tests/chaos/collector-outage.test.ts > chaos R7: the OpenTelemetry Collector stopped for 90 s mid-stream (CHAOS_DOCKER=1, real stack) > stop the Collector 90 s mid-stream: labelled degraded mode during the outage, nothing lost or double counted after it, gap remembered
+[chaos-r7] 2026-12-05T00:00:32.280Z collector stopped {"healthUp":false}
+
+stdout | tests/chaos/collector-outage.test.ts > chaos R7: the OpenTelemetry Collector stopped for 90 s mid-stream (CHAOS_DOCKER=1, real stack) > stop the Collector 90 s mid-stream: labelled degraded mode during the outage, nothing lost or double counted after it, gap remembered
+[chaos-r7] 2026-12-05T00:00:42.713Z during outage {"collector":"down","degraded":true,"alert":"inactive","readDegraded":true,"servedBy":["metrics:fallback","logs:fallback","traces:fallback"],"readLabel":"telemetry degraded: reading metrics, logs, traces from the Postgres copy (last-known source) (Prometheus holds no metrics for this run (no_data: not replayed, or lost in the pipeline); the OpenTelemetry Collector is down","sentOk":12,"spooled":6}
+
+stdout | tests/chaos/collector-outage.test.ts > chaos R7: the OpenTelemetry Collector stopped for 90 s mid-stream (CHAOS_DOCKER=1, real stack) > stop the Collector 90 s mid-stream: labelled degraded mode during the outage, nothing lost or double counted after it, gap remembered
+[chaos-r7] 2026-12-05T00:00:53.193Z during outage {"collector":"down","degraded":true,"alert":"pending","readDegraded":true,"servedBy":["metrics:fallback","logs:fallback","traces:fallback"],"readLabel":"telemetry degraded: reading metrics, logs, traces from the Postgres copy (last-known source) (Prometheus holds no metrics for this run (no_data: not replayed, or lost in the pipeline); the OpenTelemetry Collector is down","sentOk":12,"spooled":8}
+
+stdout | tests/chaos/collector-outage.test.ts > chaos R7: the OpenTelemetry Collector stopped for 90 s mid-stream (CHAOS_DOCKER=1, real stack) > stop the Collector 90 s mid-stream: labelled degraded mode during the outage, nothing lost or double counted after it, gap remembered
+[chaos-r7] 2026-12-05T00:01:03.581Z during outage {"collector":"down","degraded":true,"alert":"firing","readDegraded":true,"servedBy":["metrics:fallback","logs:fallback","traces:fallback"],"readLabel":"telemetry degraded: reading metrics, logs, traces from the Postgres copy (last-known source) (Prometheus holds no metrics for this run (no_data: not replayed, or lost in the pipeline); the OpenTelemetry Collector is down","sentOk":12,"spooled":10}
+
+stdout | tests/chaos/collector-outage.test.ts > chaos R7: the OpenTelemetry Collector stopped for 90 s mid-stream (CHAOS_DOCKER=1, real stack) > stop the Collector 90 s mid-stream: labelled degraded mode during the outage, nothing lost or double counted after it, gap remembered
+[chaos-r7] 2026-12-05T00:01:14.053Z during outage {"collector":"down","degraded":true,"alert":"firing","readDegraded":true,"servedBy":["metrics:fallback","logs:fallback","traces:fallback"],"readLabel":"telemetry degraded: reading metrics, logs, traces from the Postgres copy (last-known source) (Prometheus holds no metrics for this run (no_data: not replayed, or lost in the pipeline); the OpenTelemetry Collector is down","sentOk":12,"spooled":12}
+
+stdout | tests/chaos/collector-outage.test.ts > chaos R7: the OpenTelemetry Collector stopped for 90 s mid-stream (CHAOS_DOCKER=1, real stack) > stop the Collector 90 s mid-stream: labelled degraded mode during the outage, nothing lost or double counted after it, gap remembered
+[chaos-r7] 2026-12-05T00:01:25.565Z during outage {"collector":"down","degraded":true,"alert":"firing","readDegraded":true,"servedBy":["metrics:fallback","logs:fallback","traces:fallback"],"readLabel":"telemetry degraded: reading metrics, logs, traces from the Postgres copy (last-known source) (Prometheus holds no metrics for this run (no_data: not replayed, or lost in the pipeline); the OpenTelemetry Collector is down","sentOk":12,"spooled":15}
+
+stdout | tests/chaos/collector-outage.test.ts > chaos R7: the OpenTelemetry Collector stopped for 90 s mid-stream (CHAOS_DOCKER=1, real stack) > stop the Collector 90 s mid-stream: labelled degraded mode during the outage, nothing lost or double counted after it, gap remembered
+[chaos-r7] 2026-12-05T00:01:35.818Z during outage {"collector":"down","degraded":true,"alert":"firing","readDegraded":true,"servedBy":["metrics:fallback","logs:fallback","traces:fallback"],"readLabel":"telemetry degraded: reading metrics, logs, traces from the Postgres copy (last-known source) (Prometheus holds no metrics for this run (no_data: not replayed, or lost in the pipeline); the OpenTelemetry Collector is down","sentOk":12,"spooled":17}
+
+stdout | tests/chaos/collector-outage.test.ts > chaos R7: the OpenTelemetry Collector stopped for 90 s mid-stream (CHAOS_DOCKER=1, real stack) > stop the Collector 90 s mid-stream: labelled degraded mode during the outage, nothing lost or double counted after it, gap remembered
+[chaos-r7] 2026-12-05T00:01:46.045Z during outage {"collector":"down","degraded":true,"alert":"firing","readDegraded":true,"servedBy":["metrics:fallback","logs:fallback","traces:fallback"],"readLabel":"telemetry degraded: reading metrics, logs, traces from the Postgres copy (last-known source) (Prometheus holds no metrics for this run (no_data: not replayed, or lost in the pipeline); the OpenTelemetry Collector is down","sentOk":12,"spooled":19}
+
+stdout | tests/chaos/collector-outage.test.ts > chaos R7: the OpenTelemetry Collector stopped for 90 s mid-stream (CHAOS_DOCKER=1, real stack) > stop the Collector 90 s mid-stream: labelled degraded mode during the outage, nothing lost or double counted after it, gap remembered
+[chaos-r7] 2026-12-05T00:01:56.380Z during outage {"collector":"down","degraded":true,"alert":"firing","readDegraded":true,"servedBy":["metrics:fallback","logs:fallback","traces:fallback"],"readLabel":"telemetry degraded: reading metrics, logs, traces from the Postgres copy (last-known source) (Prometheus holds no metrics for this run (no_data: not replayed, or lost in the pipeline); the OpenTelemetry Collector is down","sentOk":12,"spooled":21}
+
+stdout | tests/chaos/collector-outage.test.ts > chaos R7: the OpenTelemetry Collector stopped for 90 s mid-stream (CHAOS_DOCKER=1, real stack) > stop the Collector 90 s mid-stream: labelled degraded mode during the outage, nothing lost or double counted after it, gap remembered
+[chaos-r7] 2026-12-05T00:02:06.669Z during outage {"collector":"down","degraded":true,"alert":"firing","readDegraded":true,"servedBy":["metrics:fallback","logs:fallback","traces:fallback"],"readLabel":"telemetry degraded: reading metrics, logs, traces from the Postgres copy (last-known source) (Prometheus holds no metrics for this run (no_data: not replayed, or lost in the pipeline); the OpenTelemetry Collector is down","sentOk":12,"spooled":26}
+
+stdout | tests/chaos/collector-outage.test.ts > chaos R7: the OpenTelemetry Collector stopped for 90 s mid-stream (CHAOS_DOCKER=1, real stack) > stop the Collector 90 s mid-stream: labelled degraded mode during the outage, nothing lost or double counted after it, gap remembered
+[chaos-r7] 2026-12-05T00:02:06.673Z docker compose start otel-collector 
+
+stdout | tests/chaos/collector-outage.test.ts > chaos R7: the OpenTelemetry Collector stopped for 90 s mid-stream (CHAOS_DOCKER=1, real stack) > stop the Collector 90 s mid-stream: labelled degraded mode during the outage, nothing lost or double counted after it, gap remembered
+[chaos-r7] 2026-12-05T00:02:18.884Z collector back {"healthUp":true,"outageS":101}
+
+ × tests/chaos/collector-outage.test.ts > chaos R7: the OpenTelemetry Collector stopped for 90 s mid-stream (CHAOS_DOCKER=1, real stack) > stop the Collector 90 s mid-stream: labelled degraded mode during the outage, nothing lost or double counted after it, gap remembered 166995ms
+   → expected 'Prometheus holds no metrics for this …' to match /Collector is down since/
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/chaos/collector-outage.test.ts > chaos R7: the OpenTelemetry Collector stopped for 90 s mid-stream (CHAOS_DOCKER=1, real stack) > stop the Collector 90 s mid-stream: labelled degraded mode during the outage, nothing lost or double counted after it, gap remembered
+AssertionError: expected 'Prometheus holds no metrics for this …' to match /Collector is down since/
+
+- Expected:
+/Collector is down since/
+
++ Received:
+"Prometheus holds no metrics for this run (no_data: not replayed, or lost in the pipeline)"
+
+ ❯ tests/chaos/collector-outage.test.ts:136:75
+    134|       // (a signal with nothing ingested before the stop, e.g. a trace…
+    135|       expect(d.read?.signals.every((s) => s.servedBy === "fallback" &&…
+    136|       expect(d.read?.signals.find((s) => s.signal === "metrics")?.reas…
+       |                                                                           ^
+    137|       expect(d.read?.label).toMatch(/^telemetry degraded: reading metr…
+    138|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  05:59:28
+   Duration  170.32s (tests 99%, transform 1%)
+

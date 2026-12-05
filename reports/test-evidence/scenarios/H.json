@@ -1,0 +1,1991 @@
+{
+  "scenario": "H",
+  "startedAt": "2026-12-04T23:40:54.529Z",
+  "calls": {
+    "play": {
+      "method": "POST",
+      "path": "/api/scenarios/H/play",
+      "status": 201,
+      "ms": 3739,
+      "json": {
+        "run": {
+          "id": "RUN-H-20261204234054-79f1",
+          "scenarioId": "H",
+          "title": "The remediation fails",
+          "description": "Outlier detection ejects every ledger-service host (503 UH on 100% of requests); the previous revision is also broken, so a rollback does not recover the service.",
+          "seed": 42,
+          "windowStartMs": 1796241600000,
+          "windowEndMs": 1796241900000,
+          "evaluationMs": 1796241900000,
+          "startedAtMs": 1796427654763
+        },
+        "counts": {
+          "requestObservations": 30000,
+          "metricSeries": 5,
+          "logLines": 2,
+          "traceSpans": 2,
+          "configRevisions": 1
+        },
+        "summary": {
+          "configVersion": 7,
+          "objective": 0.999,
+          "historyAssumption": "sustained",
+          "rawErrorRate": 1,
+          "userVisibleErrorRate": 1,
+          "removedByRule": {
+            "off_edge_path": 0,
+            "canary": 0,
+            "rate_limited": 0,
+            "retry_attempt": 0
+          },
+          "decision": "page",
+          "firingTier": 1,
+          "singleWindowBurn": 999.9999999999991,
+          "budgetConsumedFraction": 0.11574074074074063,
+          "metricPathAgrees": true
+        },
+        "incident": {
+          "id": "INC-489",
+          "status": "PLANNING"
+        }
+      }
+    },
+    "incidentsByRun": {
+      "method": "GET",
+      "path": "/api/incidents?run=RUN-H-20261204234054-79f1",
+      "status": 200,
+      "ms": 39,
+      "json": {
+        "count": 1,
+        "newlyCreated": [],
+        "incidents": [
+          {
+            "id": "INC-489",
+            "number": 489,
+            "runId": "RUN-H-20261204234054-79f1",
+            "scenarioId": "H",
+            "service": "payments-api",
+            "summary": "payments-api: 100.00% user-visible errors (30,000 of 30,000), SLO decision page",
+            "status": "PLANNING",
+            "severity": "SEV-1",
+            "severityReason": "User-visible failures burn the 30-day budget at 1000.0× over 60 min and 1000.0× over 5 min, both above the tier 1 page threshold of 14.4×.",
+            "version": 8,
+            "attributedCause": {
+              "field": "trafficPolicy.outlierDetection.consecutive5xxErrors",
+              "objectKind": "DestinationRule",
+              "objectName": "ledger-service",
+              "revisionId": "CFG-H824",
+              "changeEvent": "49a5af3",
+              "currentValue": "1",
+              "previousValue": "2"
+            },
+            "attributionConfirmedBy": null,
+            "pendingApproval": null,
+            "createdAt": "2026-12-04T23:40:58.196Z",
+            "updatedAt": "2026-12-04T23:40:58.196Z"
+          }
+        ]
+      }
+    },
+    "detail": {
+      "method": "GET",
+      "path": "/api/incidents/INC-489",
+      "status": 200,
+      "ms": 51,
+      "json": {
+        "incident": {
+          "id": "INC-489",
+          "number": 489,
+          "runId": "RUN-H-20261204234054-79f1",
+          "scenarioId": "H",
+          "service": "payments-api",
+          "summary": "payments-api: 100.00% user-visible errors (30,000 of 30,000), SLO decision page",
+          "status": "PLANNING",
+          "severity": "SEV-1",
+          "severityReason": "User-visible failures burn the 30-day budget at 1000.0× over 60 min and 1000.0× over 5 min, both above the tier 1 page threshold of 14.4×.",
+          "version": 8,
+          "attributedCause": {
+            "field": "trafficPolicy.outlierDetection.consecutive5xxErrors",
+            "objectKind": "DestinationRule",
+            "objectName": "ledger-service",
+            "revisionId": "CFG-H824",
+            "changeEvent": "49a5af3",
+            "currentValue": "1",
+            "previousValue": "2"
+          },
+          "attributionConfirmedBy": null,
+          "pendingApproval": null,
+          "createdAt": "2026-12-04T23:40:58.196Z",
+          "updatedAt": "2026-12-04T23:40:58.196Z",
+          "allowedCommands": [
+            "confirm_attribution",
+            "request_review",
+            "plan",
+            "request_approval",
+            "execute_auto",
+            "escalate"
+          ],
+          "clock": {
+            "nowMs": 1796241909778,
+            "now": "2026-12-02T20:05:09.778Z",
+            "note": "incident time = scenario evaluation time + wall time since the replay"
+          }
+        },
+        "indicator": {
+          "configVersion": 7,
+          "objective": 0.999,
+          "historyAssumption": "sustained",
+          "rawErrorRate": 1,
+          "userVisibleErrorRate": 1,
+          "removedByRule": {
+            "off_edge_path": 0,
+            "canary": 0,
+            "rate_limited": 0,
+            "retry_attempt": 0
+          },
+          "decision": "page",
+          "firingTier": 1,
+          "singleWindowBurn": 999.9999999999991,
+          "budgetConsumedFraction": 0.11574074074074063,
+          "metricPathAgrees": true,
+          "measured": {
+            "total": 30000,
+            "good": 0,
+            "bad": 30000,
+            "errorRate": 1,
+            "sli": 0,
+            "noData": false
+          },
+          "raw": {
+            "total": 30000,
+            "good": 0,
+            "bad": 30000,
+            "errorRate": 1,
+            "sli": 0,
+            "noData": false
+          },
+          "exclusions": [
+            {
+              "ruleId": "off_edge_path",
+              "label": "Off the edge request path",
+              "reason": "service is not on the edge request path (edgePath: false in the platform config)",
+              "removed": 0,
+              "samples": [],
+              "sliWithout": 0,
+              "errorRateWithout": 1,
+              "burnWithout": 999.9999999999991,
+              "operatorNotes": []
+            },
+            {
+              "ruleId": "canary",
+              "label": "Active canary route",
+              "reason": "rollout = canary",
+              "removed": 0,
+              "samples": [],
+              "sliWithout": 0,
+              "errorRateWithout": 1,
+              "burnWithout": 999.9999999999991,
+              "operatorNotes": []
+            },
+            {
+              "ruleId": "rate_limited",
+              "label": "Shed by mesh local rate limiter",
+              "reason": "mesh_rejected = true (429, response flag RL)",
+              "removed": 0,
+              "samples": [],
+              "sliWithout": 0,
+              "errorRateWithout": 1,
+              "burnWithout": 999.9999999999991,
+              "operatorNotes": []
+            },
+            {
+              "ruleId": "retry_attempt",
+              "label": "Retried attempts of one user request",
+              "reason": "attempt_number > 1 of the same request; the user sees one outcome",
+              "removed": 0,
+              "samples": [],
+              "sliWithout": 0,
+              "errorRateWithout": 1,
+              "burnWithout": 999.9999999999991,
+              "operatorNotes": []
+            }
+          ],
+          "exclusionNotesApplied": [],
+          "tiers": [
+            {
+              "tier": 1,
+              "threshold": 14.4,
+              "action": "page",
+              "long": {
+                "minutes": 60,
+                "coverage": 0.08333333333333333,
+                "counts": {
+                  "total": 30000,
+                  "good": 0,
+                  "bad": 30000,
+                  "errorRate": 1,
+                  "sli": 0,
+                  "noData": false
+                },
+                "errorRateSustained": 1,
+                "errorRateCleanPrior": 0.08333333333333333,
+                "errorRate": 1,
+                "burn": 999.9999999999991
+              },
+              "short": {
+                "minutes": 5,
+                "coverage": 1,
+                "counts": {
+                  "total": 30000,
+                  "good": 0,
+                  "bad": 30000,
+                  "errorRate": 1,
+                  "sli": 0,
+                  "noData": false
+                },
+                "errorRateSustained": 1,
+                "errorRateCleanPrior": 1,
+                "errorRate": 1,
+                "burn": 999.9999999999991
+              },
+              "fires": true,
+              "explanation": "Tier 1: 1h burn 1000.0× and 5m burn 1000.0× vs 14.4× → both over threshold, PAGE"
+            },
+            {
+              "tier": 2,
+              "threshold": 6,
+              "action": "page",
+              "long": {
+                "minutes": 360,
+                "coverage": 0.013888888888888888,
+                "counts": {
+                  "total": 30000,
+                  "good": 0,
+                  "bad": 30000,
+                  "errorRate": 1,
+                  "sli": 0,
+                  "noData": false
+                },
+                "errorRateSustained": 1,
+                "errorRateCleanPrior": 0.013888888888888888,
+                "errorRate": 1,
+                "burn": 999.9999999999991
+              },
+              "short": {
+                "minutes": 30,
+                "coverage": 0.16666666666666666,
+                "counts": {
+                  "total": 30000,
+                  "good": 0,
+                  "bad": 30000,
+                  "errorRate": 1,
+                  "sli": 0,
+                  "noData": false
+                },
+                "errorRateSustained": 1,
+                "errorRateCleanPrior": 0.16666666666666666,
+                "errorRate": 1,
+                "burn": 999.9999999999991
+              },
+              "fires": true,
+              "explanation": "Tier 2: 6h burn 1000.0× and 30m burn 1000.0× vs 6× → both over threshold, PAGE"
+            },
+            {
+              "tier": 3,
+              "threshold": 3,
+              "action": "ticket",
+              "long": {
+                "minutes": 1440,
+                "coverage": 0.003472222222222222,
+                "counts": {
+                  "total": 30000,
+                  "good": 0,
+                  "bad": 30000,
+                  "errorRate": 1,
+                  "sli": 0,
+                  "noData": false
+                },
+                "errorRateSustained": 1,
+                "errorRateCleanPrior": 0.003472222222222222,
+                "errorRate": 1,
+                "burn": 999.9999999999991
+              },
+              "short": {
+                "minutes": 120,
+                "coverage": 0.041666666666666664,
+                "counts": {
+                  "total": 30000,
+                  "good": 0,
+                  "bad": 30000,
+                  "errorRate": 1,
+                  "sli": 0,
+                  "noData": false
+                },
+                "errorRateSustained": 1,
+                "errorRateCleanPrior": 0.041666666666666664,
+                "errorRate": 1,
+                "burn": 999.9999999999991
+              },
+              "fires": true,
+              "explanation": "Tier 3: 1d burn 1000.0× and 2h burn 1000.0× vs 3× → both over threshold, TICKET"
+            },
+            {
+              "tier": 4,
+              "threshold": 1,
+              "action": "ticket",
+              "long": {
+                "minutes": 4320,
+                "coverage": 0.0011574074074074073,
+                "counts": {
+                  "total": 30000,
+                  "good": 0,
+                  "bad": 30000,
+                  "errorRate": 1,
+                  "sli": 0,
+                  "noData": false
+                },
+                "errorRateSustained": 1,
+                "errorRateCleanPrior": 0.0011574074074074073,
+                "errorRate": 1,
+                "burn": 999.9999999999991
+              },
+              "short": {
+                "minutes": 360,
+                "coverage": 0.013888888888888888,
+                "counts": {
+                  "total": 30000,
+                  "good": 0,
+                  "bad": 30000,
+                  "errorRate": 1,
+                  "sli": 0,
+                  "noData": false
+                },
+                "errorRateSustained": 1,
+                "errorRateCleanPrior": 0.013888888888888888,
+                "errorRate": 1,
+                "burn": 999.9999999999991
+              },
+              "fires": true,
+              "explanation": "Tier 4: 3d burn 1000.0× and 6h burn 1000.0× vs 1× → both over threshold, TICKET"
+            }
+          ],
+          "budget": {
+            "requestRatePerSec": 100,
+            "allowedFailures": 259200.00000000023,
+            "consumedFailures": 30000,
+            "consumedFraction": 0.11574074074074063,
+            "remainingFraction": 0.8842592592592594
+          }
+        },
+        "attribution": {
+          "processing": {
+            "cause": {
+              "field": "trafficPolicy.outlierDetection.consecutive5xxErrors",
+              "objectKind": "DestinationRule",
+              "objectName": "ledger-service",
+              "revisionId": "CFG-H824",
+              "changeEvent": "49a5af3",
+              "currentValue": "1",
+              "previousValue": "2"
+            },
+            "evidence": [
+              "MET-H778",
+              "MET-H779",
+              "LOG-H835",
+              "LOG-H836",
+              "SPN-H355",
+              "SPN-H356"
+            ],
+            "ruledOut": [
+              "payments-api itself is broken: 6/6 pods ready, 0 restarts; restarting or scaling it would not change a limit set elsewhere",
+              "Requests timing out: no 504 / UT among 30,000 failing attempts",
+              "Mesh rate limiting: no 429 / RL responses in the window",
+              "ledger-service returning genuine errors: no ledger-service SERVER span or counter reports a 5xx",
+              "A failing canary: no failing requests on a canary route"
+            ],
+            "by": {
+              "id": "attribution-engine",
+              "kind": "system",
+              "role": "platform"
+            },
+            "atMs": 1796241900000
+          },
+          "declined": null,
+          "confirmedBy": null,
+          "correctionsApplied": [],
+          "reviewRequests": [],
+          "corrections": [],
+          "analysis": {
+            "kind": "attributed",
+            "summary": "30,000 failing attempts are no healthy upstream: hosts ejected by outlier detection (response flag UH). Cause: DestinationRule/ledger-service trafficPolicy.outlierDetection.consecutive5xxErrors 2 → 1 (commit 49a5af3). payments-api is the symptom, not the cause. Variant: full ejection.",
+            "mechanism": {
+              "mode": "host_ejection",
+              "label": "No healthy upstream: hosts ejected by outlier detection",
+              "signal": "response flag UH; outlier_detection_ejections_active",
+              "configuredLimit": true,
+              "restartHelps": false,
+              "attempts": 30000,
+              "userVisible": 30000,
+              "canaryAttempts": 0,
+              "statusCodes": [
+                503
+              ],
+              "flags": [
+                "UH"
+              ],
+              "services": [
+                "payments-api"
+              ],
+              "sampleIds": [
+                "REQ-00001",
+                "REQ-00002",
+                "REQ-00003",
+                "REQ-00004",
+                "REQ-00005"
+              ],
+              "caller": "payments-api",
+              "upstream": "ledger-service",
+              "segment": "all",
+              "pod": null
+            },
+            "candidates": [
+              {
+                "rank": 1,
+                "revision": {
+                  "id": "CFG-H824",
+                  "source": "git",
+                  "repository": "infra/mesh",
+                  "path": "destinationrules/ledger-service.yaml",
+                  "objectKind": "DestinationRule",
+                  "objectName": "ledger-service",
+                  "field": "trafficPolicy.outlierDetection.consecutive5xxErrors",
+                  "previousValue": "2",
+                  "currentValue": "1",
+                  "commitSha": "49a5af3",
+                  "author": "mesh-autotuner[bot]",
+                  "authorKind": "bot",
+                  "mergedBy": "mesh-autotuner[bot]",
+                  "committedAtMs": 1796241360000,
+                  "mergedAtMs": 1796241420000,
+                  "syncedAtMs": 1796241480000,
+                  "message": "chore(autotune): tighten ledger outlier detection",
+                  "isEmergency": false
+                },
+                "fit": "direct",
+                "fitReason": "trafficPolicy.outlierDetection.consecutive5xxErrors controls when ledger-service hosts are ejected; UH means every host was ejected",
+                "target": "ledger-service",
+                "timing": {
+                  "committedAtMs": 1796241360000,
+                  "mergedAtMs": 1796241420000,
+                  "syncedAtMs": 1796241480000,
+                  "effectiveAtMs": 1796241480000,
+                  "minutesBeforeOnset": 2,
+                  "beforeOnset": true
+                },
+                "principals": {
+                  "author": "mesh-autotuner[bot]",
+                  "authorKind": "bot",
+                  "mergedBy": "mesh-autotuner[bot]",
+                  "mergedByKind": "bot"
+                }
+              }
+            ],
+            "relatedChanges": [],
+            "intent": {
+              "reading": "automated",
+              "declaredEmergency": false,
+              "minutesSinceChange": 9,
+              "recentHuman": false,
+              "hints": [
+                "Authored by bot mesh-autotuner[bot]."
+              ]
+            },
+            "ruledOut": [
+              {
+                "alternative": "payments-api itself is broken",
+                "reason": "6/6 pods ready, 0 restarts; restarting or scaling it would not change a limit set elsewhere"
+              },
+              {
+                "alternative": "Requests timing out",
+                "reason": "no 504 / UT among 30,000 failing attempts"
+              },
+              {
+                "alternative": "Mesh rate limiting",
+                "reason": "no 429 / RL responses in the window"
+              },
+              {
+                "alternative": "ledger-service returning genuine errors",
+                "reason": "no ledger-service SERVER span or counter reports a 5xx"
+              },
+              {
+                "alternative": "A failing canary",
+                "reason": "no failing requests on a canary route"
+              }
+            ],
+            "unknowns": [
+              "Only 2 trace span(s) available; traces are sampled."
+            ],
+            "missingEvidence": []
+          }
+        },
+        "evidence": {
+          "refs": {
+            "metrics": [
+              {
+                "kind": "metric",
+                "id": "MET-H778",
+                "why": "gateway-edge reports 30,000 × 503 UH"
+              },
+              {
+                "kind": "metric",
+                "id": "MET-H779",
+                "why": "outlier_detection_ejections_active = 8 (hosts ejected)"
+              }
+            ],
+            "logs": [
+              {
+                "kind": "log",
+                "id": "LOG-H835",
+                "why": "payments-api: [2026-12-03T02:01:01.000+06:00] \"POST /v1/ledger/entries HTTP/1.1\" 503 UH no_healthy_upstream - \"-\" 0 81 2 - \"-\" \"payments-api/4.2.1\" \"rq…"
+              },
+              {
+                "kind": "log",
+                "id": "LOG-H836",
+                "why": "payments-api: health: 8/8 ledger-service hosts ejected by outlier detection (consecutive_5xx); max_ejection_percent=100"
+              }
+            ],
+            "spans": [
+              {
+                "kind": "span",
+                "id": "SPN-H355",
+                "why": "gateway-edge SERVER span 503"
+              },
+              {
+                "kind": "span",
+                "id": "SPN-H356",
+                "why": "payments-api CLIENT → ledger-service returned 503 UH, and no ledger-service SERVER span exists: the call never reached it"
+              }
+            ],
+            "orphanClientSpans": [
+              "SPN-H356"
+            ]
+          },
+          "metrics": [
+            {
+              "id": "MET-H778",
+              "name": "http_requests_errors_total",
+              "labels": {
+                "status": "503",
+                "rollout": "stable",
+                "service": "payments-api",
+                "reporter": "gateway-edge",
+                "response_flags": "UH"
+              },
+              "windowStartMs": 1796241600000,
+              "windowEndMs": 1796241900000,
+              "value": 30000
+            },
+            {
+              "id": "MET-H779",
+              "name": "outlier_detection_ejections_active",
+              "labels": {
+                "cluster": "outbound|8080||ledger-service.payments.svc.cluster.local",
+                "reporter": "payments-api"
+              },
+              "windowStartMs": 1796241600000,
+              "windowEndMs": 1796241900000,
+              "value": 8
+            }
+          ],
+          "logs": [
+            {
+              "id": "LOG-H835",
+              "tsMs": 1796241661000,
+              "service": "payments-api",
+              "level": "warning",
+              "message": "[2026-12-03T02:01:01.000+06:00] \"POST /v1/ledger/entries HTTP/1.1\" 503 UH no_healthy_upstream - \"-\" 0 81 2 - \"-\" \"payments-api/4.2.1\" \"rq-2b234ab4447b\" \"-\" \"-\" outbound|8080||ledger-service.payments.svc.cluster.local",
+              "traceId": "ab674684509c40261b5d2c97eee433f5"
+            },
+            {
+              "id": "LOG-H836",
+              "tsMs": 1796241661500,
+              "service": "payments-api",
+              "level": "error",
+              "message": "health: 8/8 ledger-service hosts ejected by outlier detection (consecutive_5xx); max_ejection_percent=100"
+            }
+          ],
+          "spans": [
+            {
+              "id": "SPN-H355",
+              "traceId": "ab674684509c40261b5d2c97eee433f5",
+              "spanId": "0b69aad44bf1550b",
+              "parentSpanId": null,
+              "service": "gateway-edge",
+              "spanKind": "SERVER",
+              "statusCode": 503,
+              "attributes": {
+                "http.route": "/v1/payments/charge",
+                "http.response.status_code": 503
+              }
+            },
+            {
+              "id": "SPN-H356",
+              "traceId": "ab674684509c40261b5d2c97eee433f5",
+              "spanId": "36d9eb9a8df170e9",
+              "parentSpanId": null,
+              "service": "payments-api",
+              "spanKind": "CLIENT",
+              "statusCode": 503,
+              "attributes": {
+                "peer.service": "ledger-service",
+                "envoy.response_flags": "UH"
+              }
+            }
+          ],
+          "revisions": [
+            {
+              "id": "CFG-H824",
+              "source": "git",
+              "repository": "infra/mesh",
+              "path": "destinationrules/ledger-service.yaml",
+              "objectKind": "DestinationRule",
+              "objectName": "ledger-service",
+              "field": "trafficPolicy.outlierDetection.consecutive5xxErrors",
+              "previousValue": "2",
+              "currentValue": "1",
+              "commitSha": "49a5af3",
+              "author": "mesh-autotuner[bot]",
+              "authorKind": "bot",
+              "mergedBy": "mesh-autotuner[bot]",
+              "committedAtMs": 1796241360000,
+              "mergedAtMs": 1796241420000,
+              "syncedAtMs": 1796241480000,
+              "message": "chore(autotune): tighten ledger outlier detection",
+              "isEmergency": false
+            }
+          ]
+        },
+        "blastRadius": {
+          "userVisible": {
+            "total": 30000,
+            "good": 0,
+            "bad": 30000,
+            "errorRate": 1,
+            "sli": 0,
+            "noData": false
+          },
+          "internal": {
+            "total": 30000,
+            "good": 0,
+            "bad": 30000,
+            "errorRate": 1,
+            "sli": 0,
+            "noData": false
+          },
+          "amplification": {
+            "userRequests": 30000,
+            "attempts": 30000,
+            "retryAttempts": 0,
+            "failedUserRequests": 30000,
+            "failedAttempts": 30000,
+            "attemptsPerFailedRequest": 1,
+            "loadAmplification": 1,
+            "fromMetrics": null
+          },
+          "affectedServices": [
+            {
+              "service": "payments-api",
+              "owner": "TEAM-PAYMENTS",
+              "role": "symptom",
+              "reason": "returns the errors users see; it is the victim, not the cause"
+            },
+            {
+              "service": "ledger-service",
+              "owner": "TEAM-LEDGER",
+              "role": "constrained",
+              "reason": "healthy, but payments-api is allowed fewer connections to it than it needs (host ejection)"
+            }
+          ],
+          "excludedServices": [],
+          "routes": [
+            {
+              "route": "/v1/payments/charge",
+              "requests": 17960,
+              "failed": 17960,
+              "errorRate": 1
+            },
+            {
+              "route": "/v1/payments/refund",
+              "requests": 6065,
+              "failed": 6065,
+              "errorRate": 1
+            },
+            {
+              "route": "/v1/payments/status",
+              "requests": 5975,
+              "failed": 5975,
+              "errorRate": 1
+            }
+          ],
+          "pods": [
+            {
+              "pod": "payments-api-b28df-c9b67",
+              "attempts": 5113,
+              "failed": 5113,
+              "errorRate": 1
+            },
+            {
+              "pod": "payments-api-b28df-ada50",
+              "attempts": 5049,
+              "failed": 5049,
+              "errorRate": 1
+            },
+            {
+              "pod": "payments-api-b28df-1e8ca",
+              "attempts": 5010,
+              "failed": 5010,
+              "errorRate": 1
+            },
+            {
+              "pod": "payments-api-b28df-c1f92",
+              "attempts": 5000,
+              "failed": 5000,
+              "errorRate": 1
+            },
+            {
+              "pod": "payments-api-b28df-236c8",
+              "attempts": 4969,
+              "failed": 4969,
+              "errorRate": 1
+            },
+            {
+              "pod": "payments-api-b28df-4d3cb",
+              "attempts": 4859,
+              "failed": 4859,
+              "errorRate": 1
+            }
+          ],
+          "canary": null,
+          "shed": null,
+          "subset": null
+        },
+        "severity": {
+          "current": "SEV-1",
+          "reason": "User-visible failures burn the 30-day budget at 1000.0× over 60 min and 1000.0× over 5 min, both above the tier 1 page threshold of 14.4×.",
+          "assessed": {
+            "severity": "SEV-1",
+            "reason": "User-visible failures burn the 30-day budget at 1000.0× over 60 min and 1000.0× over 5 min, both above the tier 1 page threshold of 14.4×.",
+            "threshold": 14.4,
+            "basis": [
+              "user-visible error rate 100.000% (30,000 of 30,000)",
+              "internal attempt error rate 100.00%",
+              "burn 1000.0× (60m) / 1000.0× (5m)"
+            ],
+            "unattributed": false
+          }
+        },
+        "plan": {
+          "id": "PLAN-489-1",
+          "notes": [
+            "Not proposed: restarting or scaling payments-api; it shows the symptom but is not the cause.",
+            "1. Roll back: Revert 49a5af3 through Git",
+            "2. Roll back: Patch live DestinationRule/ledger-service back to 2",
+            "3. Escalate to a human: Escalate to a human with the evidence bundle"
+          ],
+          "digest": "4a4481362a0e22e0",
+          "actions": [
+            {
+              "id": "ACT-1-1",
+              "args": {
+                "to": "2",
+                "from": "1",
+                "field": "trafficPolicy.outlierDetection.consecutive5xxErrors",
+                "object": "DestinationRule/ledger-service",
+                "revert_of": "49a5af3"
+              },
+              "level": "roll_back",
+              "title": "Revert 49a5af3 through Git",
+              "target": {
+                "kind": "DestinationRule",
+                "name": "ledger-service",
+                "path": "destinationrules/ledger-service.yaml",
+                "field": "trafficPolicy.outlierDetection.consecutive5xxErrors",
+                "repository": "infra/mesh"
+              },
+              "channel": "git_pr",
+              "rationale": "DestinationRule/ledger-service trafficPolicy.outlierDetection.consecutive5xxErrors changed 2 → 1 in 49a5af3; the mesh enforces it at payments-api's sidecar.",
+              "reversible": true,
+              "allowlisted": false,
+              "blastRadius": {
+                "scope": "single_object",
+                "objects": [
+                  "DestinationRule/ledger-service"
+                ],
+                "services": [
+                  "ledger-service"
+                ],
+                "description": "one field of DestinationRule/ledger-service"
+              },
+              "description": "Open a pull request in infra/mesh setting trafficPolicy.outlierDetection.consecutive5xxErrors back from 1 to 2",
+              "idempotency": "idempotent",
+              "ladderIndex": 4,
+              "reversibility": "revert the revert; Git keeps the full history",
+              "revertsRevisionId": "CFG-H824"
+            },
+            {
+              "id": "ACT-1-2",
+              "args": {
+                "to": "2",
+                "from": "1",
+                "field": "trafficPolicy.outlierDetection.consecutive5xxErrors",
+                "object": "DestinationRule/ledger-service",
+                "revert_of": "49a5af3"
+              },
+              "level": "roll_back",
+              "title": "Patch live DestinationRule/ledger-service back to 2",
+              "target": {
+                "kind": "DestinationRule",
+                "name": "ledger-service",
+                "path": "destinationrules/ledger-service.yaml",
+                "field": "trafficPolicy.outlierDetection.consecutive5xxErrors",
+                "repository": "infra/mesh"
+              },
+              "channel": "live_cluster",
+              "rationale": "Fastest path, but Git still declares the bad value: a self-healing controller would undo it.",
+              "reversible": true,
+              "allowlisted": true,
+              "blastRadius": {
+                "scope": "single_object",
+                "objects": [
+                  "DestinationRule/ledger-service"
+                ],
+                "services": [
+                  "ledger-service"
+                ],
+                "description": "one field of DestinationRule/ledger-service"
+              },
+              "description": "Apply trafficPolicy.outlierDetection.consecutive5xxErrors=2 directly to the running cluster (out of band)",
+              "idempotency": "idempotent",
+              "ladderIndex": 4,
+              "reversibility": "re-apply 1; Git still holds 1",
+              "revertsRevisionId": "CFG-H824"
+            },
+            {
+              "id": "ACT-1-3",
+              "args": {
+                "to": "sre-on-call"
+              },
+              "level": "escalate",
+              "title": "Escalate to a human with the evidence bundle",
+              "channel": "none",
+              "rationale": "Always available as the last step.",
+              "reversible": true,
+              "allowlisted": true,
+              "blastRadius": {
+                "scope": "none",
+                "objects": [],
+                "services": [],
+                "description": "no system change"
+              },
+              "description": "Hand ownership to the on-call engineer with the attribution, evidence and plan history",
+              "idempotency": "idempotent",
+              "ladderIndex": 6,
+              "reversibility": "a human may hand back at any time"
+            }
+          ],
+          "incidentId": "INC-489",
+          "recommendedActionId": "ACT-1-1",
+          "gates": [
+            {
+              "actionId": "ACT-1-1",
+              "argsDigest": "c6f23269b3b9c683",
+              "approverRole": "platform-engineer",
+              "approval": null,
+              "decision": {
+                "outcome": "requires_approval",
+                "approverRole": "platform-engineer",
+                "escalate": false,
+                "heldBy": [
+                  "autonomy",
+                  "approval"
+                ],
+                "trace": [
+                  {
+                    "outcome": "pass",
+                    "reason": "DestinationRule/ledger-service was last changed by bot \"mesh-autotuner[bot]\" 9 min ago",
+                    "facts": {
+                      "author": "mesh-autotuner[bot]",
+                      "ageMinutes": 9
+                    },
+                    "guardId": "human_recency",
+                    "guardName": "Recent human change",
+                    "order": 1
+                  },
+                  {
+                    "outcome": "pass",
+                    "reason": "No emergency declaration on 49a5af3",
+                    "guardId": "emergency",
+                    "guardName": "Declared emergency",
+                    "order": 2
+                  },
+                  {
+                    "outcome": "pass",
+                    "reason": "argocd-mesh does not manage destinationrules/ledger-service.yaml",
+                    "guardId": "self_heal",
+                    "guardName": "Self-healing controller ownership",
+                    "order": 3
+                  },
+                  {
+                    "outcome": "pass",
+                    "reason": "No closed sync window applies",
+                    "guardId": "sync_window",
+                    "guardName": "Sync window",
+                    "order": 4
+                  },
+                  {
+                    "outcome": "pass",
+                    "reason": "No live change to a GitOps-managed object",
+                    "guardId": "silent_regression",
+                    "guardName": "GitOps silent-regression prediction",
+                    "order": 5
+                  },
+                  {
+                    "outcome": "pass",
+                    "reason": "Idempotent and reversible: revert the revert; Git keeps the full history",
+                    "guardId": "idempotency",
+                    "guardName": "Idempotency and reversibility",
+                    "order": 6
+                  },
+                  {
+                    "outcome": "pass",
+                    "reason": "Limited to one field of DestinationRule/ledger-service",
+                    "facts": {
+                      "objects": 1
+                    },
+                    "guardId": "blast_radius",
+                    "guardName": "Blast radius",
+                    "order": 7
+                  },
+                  {
+                    "outcome": "hold",
+                    "reason": "Autonomy L2: a named human must approve this exact action and its arguments",
+                    "guardId": "autonomy",
+                    "guardName": "Autonomy level",
+                    "order": 8
+                  },
+                  {
+                    "outcome": "hold",
+                    "reason": "Needs approval from a platform-engineer: Autonomy level",
+                    "approverRole": "platform-engineer",
+                    "guardId": "approval",
+                    "guardName": "Human approval",
+                    "order": 9
+                  }
+                ],
+                "summary": "Held for approval by a platform-engineer. Autonomy L2: a named human must approve this exact action and its arguments"
+              },
+              "exemptFromGate": false
+            },
+            {
+              "actionId": "ACT-1-2",
+              "argsDigest": "0c3f758106eb54ab",
+              "approverRole": "platform-engineer",
+              "approval": null,
+              "decision": {
+                "outcome": "requires_approval",
+                "approverRole": "platform-engineer",
+                "escalate": false,
+                "heldBy": [
+                  "silent_regression",
+                  "autonomy",
+                  "approval"
+                ],
+                "trace": [
+                  {
+                    "outcome": "pass",
+                    "reason": "DestinationRule/ledger-service was last changed by bot \"mesh-autotuner[bot]\" 9 min ago",
+                    "facts": {
+                      "author": "mesh-autotuner[bot]",
+                      "ageMinutes": 9
+                    },
+                    "guardId": "human_recency",
+                    "guardName": "Recent human change",
+                    "order": 1
+                  },
+                  {
+                    "outcome": "pass",
+                    "reason": "No emergency declaration on 49a5af3",
+                    "guardId": "emergency",
+                    "guardName": "Declared emergency",
+                    "order": 2
+                  },
+                  {
+                    "outcome": "pass",
+                    "reason": "argocd-mesh does not manage destinationrules/ledger-service.yaml",
+                    "guardId": "self_heal",
+                    "guardName": "Self-healing controller ownership",
+                    "order": 3
+                  },
+                  {
+                    "outcome": "pass",
+                    "reason": "No closed sync window applies",
+                    "guardId": "sync_window",
+                    "guardName": "Sync window",
+                    "order": 4
+                  },
+                  {
+                    "outcome": "hold",
+                    "reason": "Silent regression predicted: argocd-mesh leaves drift alone (self-heal off) but syncs every new Git revision automatically; the next sync of infra/mesh re-applies DestinationRule/ledger-service with trafficPolicy.outlierDetection.consecutive5xxErrors = 1. When that happens depends on the next merge to the repository, not on the clock: the fix can disappear with an unrelated commit. Change trafficPolicy.outlierDetection.consecutive5xxErrors to 2 in infra/mesh/destinationrules/ledger-service.yaml through a pull request first; then the controller applies the fix instead of undoing it.",
+                    "facts": {
+                      "controller": "argocd-mesh",
+                      "risk": "may_regress"
+                    },
+                    "guardId": "silent_regression",
+                    "guardName": "GitOps silent-regression prediction",
+                    "order": 5
+                  },
+                  {
+                    "outcome": "pass",
+                    "reason": "Idempotent and reversible: re-apply 1; Git still holds 1",
+                    "guardId": "idempotency",
+                    "guardName": "Idempotency and reversibility",
+                    "order": 6
+                  },
+                  {
+                    "outcome": "pass",
+                    "reason": "Limited to one field of DestinationRule/ledger-service",
+                    "facts": {
+                      "objects": 1
+                    },
+                    "guardId": "blast_radius",
+                    "guardName": "Blast radius",
+                    "order": 7
+                  },
+                  {
+                    "outcome": "hold",
+                    "reason": "Autonomy L2: a named human must approve this exact action and its arguments",
+                    "guardId": "autonomy",
+                    "guardName": "Autonomy level",
+                    "order": 8
+                  },
+                  {
+                    "outcome": "hold",
+                    "reason": "Needs approval from a platform-engineer: GitOps silent-regression prediction, Autonomy level",
+                    "approverRole": "platform-engineer",
+                    "guardId": "approval",
+                    "guardName": "Human approval",
+                    "order": 9
+                  }
+                ],
+                "summary": "Held for approval by a platform-engineer. Silent regression predicted: argocd-mesh leaves drift alone (self-heal off) but syncs every new Git revision automatically; the next sync of infra/mesh re-applies DestinationRule/ledger-service with trafficPolicy.outlierDetection.consecutive5xxErrors = 1. When that happens depends on the next merge to the repository, not on the clock: the fix can disappear with an unrelated commit. Change trafficPolicy.outlierDetection.consecutive5xxErrors to 2 in infra/mesh/destinationrules/ledger-service.yaml through a pull request first; then the controller applies the fix instead of undoing it. Autonomy L2: a named human must approve this exact action and its arguments"
+              },
+              "exemptFromGate": false
+            },
+            {
+              "actionId": "ACT-1-3",
+              "argsDigest": "b5a1e46304f75ca9",
+              "approverRole": "sre-on-call",
+              "approval": null,
+              "decision": {
+                "outcome": "execute",
+                "mode": "autonomous",
+                "escalate": false,
+                "heldBy": [],
+                "trace": [
+                  {
+                    "outcome": "pass",
+                    "reason": "escalation changes no system; always allowed, even with the kill switch",
+                    "facts": {
+                      "escalationExempt": true
+                    },
+                    "guardId": "human_recency",
+                    "guardName": "Recent human change",
+                    "order": 1
+                  },
+                  {
+                    "outcome": "pass",
+                    "reason": "escalation changes no system; always allowed, even with the kill switch",
+                    "facts": {
+                      "escalationExempt": true
+                    },
+                    "guardId": "emergency",
+                    "guardName": "Declared emergency",
+                    "order": 2
+                  },
+                  {
+                    "outcome": "pass",
+                    "reason": "escalation changes no system; always allowed, even with the kill switch",
+                    "facts": {
+                      "escalationExempt": true
+                    },
+                    "guardId": "self_heal",
+                    "guardName": "Self-healing controller ownership",
+                    "order": 3
+                  },
+                  {
+                    "outcome": "pass",
+                    "reason": "escalation changes no system; always allowed, even with the kill switch",
+                    "facts": {
+                      "escalationExempt": true
+                    },
+                    "guardId": "sync_window",
+                    "guardName": "Sync window",
+                    "order": 4
+                  },
+                  {
+                    "outcome": "pass",
+                    "reason": "No live change to a GitOps-managed object",
+                    "guardId": "silent_regression",
+                    "guardName": "GitOps silent-regression prediction",
+                    "order": 5
+                  },
+                  {
+                    "outcome": "pass",
+                    "reason": "escalation changes no system; always allowed, even with the kill switch",
+                    "facts": {
+                      "escalationExempt": true
+                    },
+                    "guardId": "idempotency",
+                    "guardName": "Idempotency and reversibility",
+                    "order": 6
+                  },
+                  {
+                    "outcome": "pass",
+                    "reason": "escalation changes no system; always allowed, even with the kill switch",
+                    "facts": {
+                      "escalationExempt": true
+                    },
+                    "guardId": "blast_radius",
+                    "guardName": "Blast radius",
+                    "order": 7
+                  },
+                  {
+                    "outcome": "pass",
+                    "reason": "escalation changes no system; always allowed, even with the kill switch",
+                    "facts": {
+                      "escalationExempt": true
+                    },
+                    "guardId": "autonomy",
+                    "guardName": "Autonomy level",
+                    "order": 8
+                  },
+                  {
+                    "outcome": "pass",
+                    "reason": "escalation changes no system; always allowed, even with the kill switch",
+                    "facts": {
+                      "escalationExempt": true
+                    },
+                    "guardId": "approval",
+                    "guardName": "Human approval",
+                    "order": 9
+                  }
+                ],
+                "summary": "Escalation changes no system: always allowed, at any autonomy level and with the kill switch on"
+              },
+              "exemptFromGate": true
+            }
+          ],
+          "autonomy": "L2",
+          "effectiveAutonomy": "L2"
+        },
+        "planHistory": [
+          {
+            "id": "PLAN-489-1",
+            "digest": "4a4481362a0e22e0",
+            "actions": 3
+          }
+        ],
+        "pendingApproval": null,
+        "decisions": {
+          "approvals": [],
+          "corrections": [],
+          "reviewRequests": []
+        },
+        "verification": null,
+        "processing": {
+          "failedVerifications": 0,
+          "attribution": {
+            "cause": {
+              "field": "trafficPolicy.outlierDetection.consecutive5xxErrors",
+              "objectKind": "DestinationRule",
+              "objectName": "ledger-service",
+              "revisionId": "CFG-H824",
+              "changeEvent": "49a5af3",
+              "currentValue": "1",
+              "previousValue": "2"
+            },
+            "evidence": [
+              "MET-H778",
+              "MET-H779",
+              "LOG-H835",
+              "LOG-H836",
+              "SPN-H355",
+              "SPN-H356"
+            ],
+            "ruledOut": [
+              "payments-api itself is broken: 6/6 pods ready, 0 restarts; restarting or scaling it would not change a limit set elsewhere",
+              "Requests timing out: no 504 / UT among 30,000 failing attempts",
+              "Mesh rate limiting: no 429 / RL responses in the window",
+              "ledger-service returning genuine errors: no ledger-service SERVER span or counter reports a 5xx",
+              "A failing canary: no failing requests on a canary route"
+            ],
+            "by": {
+              "id": "attribution-engine",
+              "kind": "system",
+              "role": "platform"
+            },
+            "atMs": 1796241900000
+          },
+          "planId": "PLAN-489-1"
+        },
+        "closures": [],
+        "reopenings": [],
+        "escalations": [],
+        "remediation": {
+          "executions": [],
+          "cluster": [
+            {
+              "objectRef": "DestinationRule/ledger-service",
+              "field": "trafficPolicy.outlierDetection.consecutive5xxErrors",
+              "value": "1",
+              "version": 1,
+              "updatedBy": "seed:CFG-H824",
+              "updatedAtMs": 1796427658358
+            }
+          ],
+          "clusterChanges": [],
+          "pullRequests": []
+        },
+        "liveRemediations": [],
+        "settings": {
+          "autonomy": "L2",
+          "killSwitch": false,
+          "effectiveAutonomy": "L2",
+          "gitCiDelayMs": 0,
+          "updatedBy": "manager-demo",
+          "updatedAtMs": 1796427525644
+        },
+        "notifications": [
+          {
+            "id": "2727",
+            "outbox_id": "2728",
+            "channel": "incident",
+            "subject": "INC-489: cause attributed",
+            "body": "DestinationRule/ledger-service trafficPolicy.outlierDetection.consecutive5xxErrors: 2 → 1 (49a5af3)",
+            "entity_id": "INC-489",
+            "created_at": "2026-12-04T23:40:58.857Z"
+          },
+          {
+            "id": "2726",
+            "outbox_id": "2727",
+            "channel": "incident",
+            "subject": "INC-489: severity changed",
+            "body": "User-visible failures burn the 30-day budget at 1000.0× over 60 min and 1000.0× over 5 min, both above the tier 1 page threshold of 14.4×.",
+            "entity_id": "INC-489",
+            "created_at": "2026-12-04T23:40:58.857Z"
+          },
+          {
+            "id": "2725",
+            "outbox_id": "2726",
+            "channel": "oncall",
+            "subject": "INC-489: incident detected",
+            "body": "payments-api: 100.00% user-visible errors (30,000 of 30,000), SLO decision page",
+            "entity_id": "INC-489",
+            "created_at": "2026-12-04T23:40:58.857Z"
+          }
+        ],
+        "history": [
+          {
+            "version": 1,
+            "id": "EVT-550a3de7-8416-48e5-8fff-256d5bc5d659",
+            "type": "incident_detected",
+            "actor": {
+              "id": "platform",
+              "kind": "system",
+              "role": "platform"
+            },
+            "ts": "2026-12-02T20:05:00.000Z",
+            "tsMs": 1796241900000,
+            "recordedAt": "2026-12-04T23:40:58.196Z",
+            "lifecycle": true,
+            "payload": {
+              "summary": "payments-api: 100.00% user-visible errors (30,000 of 30,000), SLO decision page",
+              "severity": "SEV-1",
+              "severityReason": "User-visible failures burn the 30-day budget at 1000.0× over 60 min and 1000.0× over 5 min, both above the tier 1 page threshold of 14.4×."
+            }
+          },
+          {
+            "version": 2,
+            "id": "EVT-521f009f-1a29-409f-a509-dfbda7b9698d",
+            "type": "severity_changed",
+            "actor": {
+              "id": "platform",
+              "kind": "system",
+              "role": "platform"
+            },
+            "ts": "2026-12-02T20:05:00.000Z",
+            "tsMs": 1796241900000,
+            "recordedAt": "2026-12-04T23:40:58.196Z",
+            "lifecycle": true,
+            "payload": {
+              "to": "SEV-1",
+              "reason": "User-visible failures burn the 30-day budget at 1000.0× over 60 min and 1000.0× over 5 min, both above the tier 1 page threshold of 14.4×."
+            }
+          },
+          {
+            "version": 3,
+            "id": "EVT-b301de71-a053-4867-9406-198554ccb95e",
+            "type": "indicator_computed",
+            "actor": {
+              "id": "platform",
+              "kind": "system",
+              "role": "platform"
+            },
+            "ts": "2026-12-02T20:05:00.000Z",
+            "tsMs": 1796241900000,
+            "recordedAt": "2026-12-04T23:40:58.196Z",
+            "lifecycle": true,
+            "payload": {
+              "runId": "RUN-H-20261204234054-79f1",
+              "decision": "page",
+              "objective": 0.999,
+              "firingTier": 1,
+              "scenarioId": "H",
+              "rawErrorRate": 1,
+              "configVersion": 7,
+              "removedByRule": {
+                "canary": 0,
+                "rate_limited": 0,
+                "off_edge_path": 0,
+                "retry_attempt": 0
+              },
+              "metricPathAgrees": true,
+              "singleWindowBurn": 999.9999999999991,
+              "historyAssumption": "sustained",
+              "userVisibleErrorRate": 1,
+              "budgetConsumedFraction": 0.11574074074074063
+            }
+          },
+          {
+            "version": 4,
+            "id": "EVT-96d80137-4898-4ab8-9fd2-b48620d53b0e",
+            "type": "status_changed",
+            "actor": {
+              "id": "attribution-engine",
+              "kind": "system",
+              "role": "platform"
+            },
+            "ts": "2026-12-02T20:05:00.000Z",
+            "tsMs": 1796241900000,
+            "recordedAt": "2026-12-04T23:40:58.196Z",
+            "lifecycle": true,
+            "payload": {
+              "to": "ATTRIBUTING",
+              "from": "DETECTED",
+              "command": "start_attribution"
+            }
+          },
+          {
+            "version": 5,
+            "id": "EVT-5be5bd57-cbae-40be-8b11-9d69e0f437f8",
+            "type": "cause_attributed",
+            "actor": {
+              "id": "attribution-engine",
+              "kind": "system",
+              "role": "platform"
+            },
+            "ts": "2026-12-02T20:05:00.000Z",
+            "tsMs": 1796241900000,
+            "recordedAt": "2026-12-04T23:40:58.196Z",
+            "lifecycle": true,
+            "payload": {
+              "kind": "attributed",
+              "cause": {
+                "field": "trafficPolicy.outlierDetection.consecutive5xxErrors",
+                "objectKind": "DestinationRule",
+                "objectName": "ledger-service",
+                "revisionId": "CFG-H824",
+                "changeEvent": "49a5af3",
+                "currentValue": "1",
+                "previousValue": "2"
+              },
+              "intent": {
+                "hints": [
+                  "Authored by bot mesh-autotuner[bot]."
+                ],
+                "reading": "automated",
+                "recentHuman": false,
+                "declaredEmergency": false,
+                "minutesSinceChange": 9
+              },
+              "summary": "30,000 failing attempts are no healthy upstream: hosts ejected by outlier detection (response flag UH). Cause: DestinationRule/ledger-service trafficPolicy.outlierDetection.consecutive5xxErrors 2 → 1 (commit 49a5af3). payments-api is the symptom, not the cause. Variant: full ejection.",
+              "evidence": [
+                "MET-H778",
+                "MET-H779",
+                "LOG-H835",
+                "LOG-H836",
+                "SPN-H355",
+                "SPN-H356"
+              ],
+              "ruledOut": [
+                "payments-api itself is broken: 6/6 pods ready, 0 restarts; restarting or scaling it would not change a limit set elsewhere",
+                "Requests timing out: no 504 / UT among 30,000 failing attempts",
+                "Mesh rate limiting: no 429 / RL responses in the window",
+                "ledger-service returning genuine errors: no ledger-service SERVER span or counter reports a 5xx",
+                "A failing canary: no failing requests on a canary route"
+              ],
+              "unknowns": [
+                "Only 2 trace span(s) available; traces are sampled."
+              ],
+              "mechanism": {
+                "pod": null,
+                "mode": "host_ejection",
+                "flags": [
+                  "UH"
+                ],
+                "label": "No healthy upstream: hosts ejected by outlier detection",
+                "caller": "payments-api",
+                "signal": "response flag UH; outlier_detection_ejections_active",
+                "segment": "all",
+                "attempts": 30000,
+                "services": [
+                  "payments-api"
+                ],
+                "upstream": "ledger-service",
+                "sampleIds": [
+                  "REQ-00001",
+                  "REQ-00002",
+                  "REQ-00003",
+                  "REQ-00004",
+                  "REQ-00005"
+                ],
+                "statusCodes": [
+                  503
+                ],
+                "userVisible": 30000,
+                "restartHelps": false,
+                "canaryAttempts": 0,
+                "configuredLimit": true
+              },
+              "relatedChanges": [],
+              "correctionsApplied": []
+            }
+          },
+          {
+            "version": 6,
+            "id": "EVT-0cccb0c8-cf3e-4e4c-aab5-75c8fbb5a8bb",
+            "type": "status_changed",
+            "actor": {
+              "id": "attribution-engine",
+              "kind": "system",
+              "role": "platform"
+            },
+            "ts": "2026-12-02T20:05:00.000Z",
+            "tsMs": 1796241900000,
+            "recordedAt": "2026-12-04T23:40:58.196Z",
+            "lifecycle": true,
+            "payload": {
+              "to": "ATTRIBUTED",
+              "from": "ATTRIBUTING",
+              "command": "attribute"
+            }
+          },
+          {
+            "version": 7,
+            "id": "EVT-378082a3-023d-4067-8a42-1cf471ffce08",
+            "type": "plan_proposed",
+            "actor": {
+              "id": "planner",
+              "kind": "system",
+              "role": "platform"
+            },
+            "ts": "2026-12-02T20:05:00.000Z",
+            "tsMs": 1796241900000,
+            "recordedAt": "2026-12-04T23:40:58.196Z",
+            "lifecycle": true,
+            "payload": {
+              "digest": "4a4481362a0e22e0",
+              "planId": "PLAN-489-1",
+              "replan": false,
+              "actions": [
+                {
+                  "id": "ACT-1-1",
+                  "level": "roll_back",
+                  "title": "Revert 49a5af3 through Git",
+                  "channel": "git_pr"
+                },
+                {
+                  "id": "ACT-1-2",
+                  "level": "roll_back",
+                  "title": "Patch live DestinationRule/ledger-service back to 2",
+                  "channel": "live_cluster"
+                },
+                {
+                  "id": "ACT-1-3",
+                  "level": "escalate",
+                  "title": "Escalate to a human with the evidence bundle",
+                  "channel": "none"
+                }
+              ],
+              "command": "plan",
+              "summary": "1. Roll back: Revert 49a5af3 through Git · 2. Roll back: Patch live DestinationRule/ledger-service back to 2 · 3. Escalate to a human: Escalate to a human with the evidence bundle",
+              "replaces": null
+            }
+          },
+          {
+            "version": 8,
+            "id": "EVT-5c7be6ec-f573-439c-a1a2-a1ade209e263",
+            "type": "status_changed",
+            "actor": {
+              "id": "planner",
+              "kind": "system",
+              "role": "platform"
+            },
+            "ts": "2026-12-02T20:05:00.000Z",
+            "tsMs": 1796241900000,
+            "recordedAt": "2026-12-04T23:40:58.196Z",
+            "lifecycle": true,
+            "payload": {
+              "to": "PLANNING",
+              "from": "ATTRIBUTED",
+              "command": "plan"
+            }
+          }
+        ]
+      }
+    },
+    "plans": {
+      "method": "GET",
+      "path": "/api/incidents/INC-489/plans",
+      "status": 200,
+      "ms": 40,
+      "json": {
+        "incidentId": "INC-489",
+        "currentPlanId": "PLAN-489-1",
+        "autonomy": "L2",
+        "effectiveAutonomy": "L2",
+        "plans": [
+          {
+            "id": "PLAN-489-1",
+            "notes": [
+              "Not proposed: restarting or scaling payments-api; it shows the symptom but is not the cause.",
+              "1. Roll back: Revert 49a5af3 through Git",
+              "2. Roll back: Patch live DestinationRule/ledger-service back to 2",
+              "3. Escalate to a human: Escalate to a human with the evidence bundle"
+            ],
+            "digest": "4a4481362a0e22e0",
+            "actions": [
+              {
+                "id": "ACT-1-1",
+                "args": {
+                  "to": "2",
+                  "from": "1",
+                  "field": "trafficPolicy.outlierDetection.consecutive5xxErrors",
+                  "object": "DestinationRule/ledger-service",
+                  "revert_of": "49a5af3"
+                },
+                "level": "roll_back",
+                "title": "Revert 49a5af3 through Git",
+                "target": {
+                  "kind": "DestinationRule",
+                  "name": "ledger-service",
+                  "path": "destinationrules/ledger-service.yaml",
+                  "field": "trafficPolicy.outlierDetection.consecutive5xxErrors",
+                  "repository": "infra/mesh"
+                },
+                "channel": "git_pr",
+                "rationale": "DestinationRule/ledger-service trafficPolicy.outlierDetection.consecutive5xxErrors changed 2 → 1 in 49a5af3; the mesh enforces it at payments-api's sidecar.",
+                "reversible": true,
+                "allowlisted": false,
+                "blastRadius": {
+                  "scope": "single_object",
+                  "objects": [
+                    "DestinationRule/ledger-service"
+                  ],
+                  "services": [
+                    "ledger-service"
+                  ],
+                  "description": "one field of DestinationRule/ledger-service"
+                },
+                "description": "Open a pull request in infra/mesh setting trafficPolicy.outlierDetection.consecutive5xxErrors back from 1 to 2",
+                "idempotency": "idempotent",
+                "ladderIndex": 4,
+                "reversibility": "revert the revert; Git keeps the full history",
+                "revertsRevisionId": "CFG-H824"
+              },
+              {
+                "id": "ACT-1-2",
+                "args": {
+                  "to": "2",
+                  "from": "1",
+                  "field": "trafficPolicy.outlierDetection.consecutive5xxErrors",
+                  "object": "DestinationRule/ledger-service",
+                  "revert_of": "49a5af3"
+                },
+                "level": "roll_back",
+                "title": "Patch live DestinationRule/ledger-service back to 2",
+                "target": {
+                  "kind": "DestinationRule",
+                  "name": "ledger-service",
+                  "path": "destinationrules/ledger-service.yaml",
+                  "field": "trafficPolicy.outlierDetection.consecutive5xxErrors",
+                  "repository": "infra/mesh"
+                },
+                "channel": "live_cluster",
+                "rationale": "Fastest path, but Git still declares the bad value: a self-healing controller would undo it.",
+                "reversible": true,
+                "allowlisted": true,
+                "blastRadius": {
+                  "scope": "single_object",
+                  "objects": [
+                    "DestinationRule/ledger-service"
+                  ],
+                  "services": [
+                    "ledger-service"
+                  ],
+                  "description": "one field of DestinationRule/ledger-service"
+                },
+                "description": "Apply trafficPolicy.outlierDetection.consecutive5xxErrors=2 directly to the running cluster (out of band)",
+                "idempotency": "idempotent",
+                "ladderIndex": 4,
+                "reversibility": "re-apply 1; Git still holds 1",
+                "revertsRevisionId": "CFG-H824"
+              },
+              {
+                "id": "ACT-1-3",
+                "args": {
+                  "to": "sre-on-call"
+                },
+                "level": "escalate",
+                "title": "Escalate to a human with the evidence bundle",
+                "channel": "none",
+                "rationale": "Always available as the last step.",
+                "reversible": true,
+                "allowlisted": true,
+                "blastRadius": {
+                  "scope": "none",
+                  "objects": [],
+                  "services": [],
+                  "description": "no system change"
+                },
+                "description": "Hand ownership to the on-call engineer with the attribution, evidence and plan history",
+                "idempotency": "idempotent",
+                "ladderIndex": 6,
+                "reversibility": "a human may hand back at any time"
+              }
+            ],
+            "incidentId": "INC-489",
+            "current": true,
+            "gates": [
+              {
+                "actionId": "ACT-1-1",
+                "argsDigest": "c6f23269b3b9c683",
+                "approverRole": "platform-engineer",
+                "approval": null,
+                "decision": {
+                  "outcome": "requires_approval",
+                  "approverRole": "platform-engineer",
+                  "escalate": false,
+                  "heldBy": [
+                    "autonomy",
+                    "approval"
+                  ],
+                  "trace": [
+                    {
+                      "outcome": "pass",
+                      "reason": "DestinationRule/ledger-service was last changed by bot \"mesh-autotuner[bot]\" 9 min ago",
+                      "facts": {
+                        "author": "mesh-autotuner[bot]",
+                        "ageMinutes": 9
+                      },
+                      "guardId": "human_recency",
+                      "guardName": "Recent human change",
+                      "order": 1
+                    },
+                    {
+                      "outcome": "pass",
+                      "reason": "No emergency declaration on 49a5af3",
+                      "guardId": "emergency",
+                      "guardName": "Declared emergency",
+                      "order": 2
+                    },
+                    {
+                      "outcome": "pass",
+                      "reason": "argocd-mesh does not manage destinationrules/ledger-service.yaml",
+                      "guardId": "self_heal",
+                      "guardName": "Self-healing controller ownership",
+                      "order": 3
+                    },
+                    {
+                      "outcome": "pass",
+                      "reason": "No closed sync window applies",
+                      "guardId": "sync_window",
+                      "guardName": "Sync window",
+                      "order": 4
+                    },
+                    {
+                      "outcome": "pass",
+                      "reason": "No live change to a GitOps-managed object",
+                      "guardId": "silent_regression",
+                      "guardName": "GitOps silent-regression prediction",
+                      "order": 5
+                    },
+                    {
+                      "outcome": "pass",
+                      "reason": "Idempotent and reversible: revert the revert; Git keeps the full history",
+                      "guardId": "idempotency",
+                      "guardName": "Idempotency and reversibility",
+                      "order": 6
+                    },
+                    {
+                      "outcome": "pass",
+                      "reason": "Limited to one field of DestinationRule/ledger-service",
+                      "facts": {
+                        "objects": 1
+                      },
+                      "guardId": "blast_radius",
+                      "guardName": "Blast radius",
+                      "order": 7
+                    },
+                    {
+                      "outcome": "hold",
+                      "reason": "Autonomy L2: a named human must approve this exact action and its arguments",
+                      "guardId": "autonomy",
+                      "guardName": "Autonomy level",
+                      "order": 8
+                    },
+                    {
+                      "outcome": "hold",
+                      "reason": "Needs approval from a platform-engineer: Autonomy level",
+                      "approverRole": "platform-engineer",
+                      "guardId": "approval",
+                      "guardName": "Human approval",
+                      "order": 9
+                    }
+                  ],
+                  "summary": "Held for approval by a platform-engineer. Autonomy L2: a named human must approve this exact action and its arguments"
+                },
+                "exemptFromGate": false
+              },
+              {
+                "actionId": "ACT-1-2",
+                "argsDigest": "0c3f758106eb54ab",
+                "approverRole": "platform-engineer",
+                "approval": null,
+                "decision": {
+                  "outcome": "requires_approval",
+                  "approverRole": "platform-engineer",
+                  "escalate": false,
+                  "heldBy": [
+                    "silent_regression",
+                    "autonomy",
+                    "approval"
+                  ],
+                  "trace": [
+                    {
+                      "outcome": "pass",
+                      "reason": "DestinationRule/ledger-service was last changed by bot \"mesh-autotuner[bot]\" 9 min ago",
+                      "facts": {
+                        "author": "mesh-autotuner[bot]",
+                        "ageMinutes": 9
+                      },
+                      "guardId": "human_recency",
+                      "guardName": "Recent human change",
+                      "order": 1
+                    },
+                    {
+                      "outcome": "pass",
+                      "reason": "No emergency declaration on 49a5af3",
+                      "guardId": "emergency",
+                      "guardName": "Declared emergency",
+                      "order": 2
+                    },
+                    {
+                      "outcome": "pass",
+                      "reason": "argocd-mesh does not manage destinationrules/ledger-service.yaml",
+                      "guardId": "self_heal",
+                      "guardName": "Self-healing controller ownership",
+                      "order": 3
+                    },
+                    {
+                      "outcome": "pass",
+                      "reason": "No closed sync window applies",
+                      "guardId": "sync_window",
+                      "guardName": "Sync window",
+                      "order": 4
+                    },
+                    {
+                      "outcome": "hold",
+                      "reason": "Silent regression predicted: argocd-mesh leaves drift alone (self-heal off) but syncs every new Git revision automatically; the next sync of infra/mesh re-applies DestinationRule/ledger-service with trafficPolicy.outlierDetection.consecutive5xxErrors = 1. When that happens depends on the next merge to the repository, not on the clock: the fix can disappear with an unrelated commit. Change trafficPolicy.outlierDetection.consecutive5xxErrors to 2 in infra/mesh/destinationrules/ledger-service.yaml through a pull request first; then the controller applies the fix instead of undoing it.",
+                      "facts": {
+                        "controller": "argocd-mesh",
+                        "risk": "may_regress"
+                      },
+                      "guardId": "silent_regression",
+                      "guardName": "GitOps silent-regression prediction",
+                      "order": 5
+                    },
+                    {
+                      "outcome": "pass",
+                      "reason": "Idempotent and reversible: re-apply 1; Git still holds 1",
+                      "guardId": "idempotency",
+                      "guardName": "Idempotency and reversibility",
+                      "order": 6
+                    },
+                    {
+                      "outcome": "pass",
+                      "reason": "Limited to one field of DestinationRule/ledger-service",
+                      "facts": {
+                        "objects": 1
+                      },
+                      "guardId": "blast_radius",
+                      "guardName": "Blast radius",
+                      "order": 7
+                    },
+                    {
+                      "outcome": "hold",
+                      "reason": "Autonomy L2: a named human must approve this exact action and its arguments",
+                      "guardId": "autonomy",
+                      "guardName": "Autonomy level",
+                      "order": 8
+                    },
+                    {
+                      "outcome": "hold",
+                      "reason": "Needs approval from a platform-engineer: GitOps silent-regression prediction, Autonomy level",
+                      "approverRole": "platform-engineer",
+                      "guardId": "approval",
+                      "guardName": "Human approval",
+                      "order": 9
+                    }
+                  ],
+                  "summary": "Held for approval by a platform-engineer. Silent regression predicted: argocd-mesh leaves drift alone (self-heal off) but syncs every new Git revision automatically; the next sync of infra/mesh re-applies DestinationRule/ledger-service with trafficPolicy.outlierDetection.consecutive5xxErrors = 1. When that happens depends on the next merge to the repository, not on the clock: the fix can disappear with an unrelated commit. Change trafficPolicy.outlierDetection.consecutive5xxErrors to 2 in infra/mesh/destinationrules/ledger-service.yaml through a pull request first; then the controller applies the fix instead of undoing it. Autonomy L2: a named human must approve this exact action and its arguments"
+                },
+                "exemptFromGate": false
+              },
+              {
+                "actionId": "ACT-1-3",
+                "argsDigest": "b5a1e46304f75ca9",
+                "approverRole": "sre-on-call",
+                "approval": null,
+                "decision": {
+                  "outcome": "execute",
+                  "mode": "autonomous",
+                  "escalate": false,
+                  "heldBy": [],
+                  "trace": [
+                    {
+                      "outcome": "pass",
+                      "reason": "escalation changes no system; always allowed, even with the kill switch",
+                      "facts": {
+                        "escalationExempt": true
+                      },
+                      "guardId": "human_recency",
+                      "guardName": "Recent human change",
+                      "order": 1
+                    },
+                    {
+                      "outcome": "pass",
+                      "reason": "escalation changes no system; always allowed, even with the kill switch",
+                      "facts": {
+                        "escalationExempt": true
+                      },
+                      "guardId": "emergency",
+                      "guardName": "Declared emergency",
+                      "order": 2
+                    },
+                    {
+                      "outcome": "pass",
+                      "reason": "escalation changes no system; always allowed, even with the kill switch",
+                      "facts": {
+                        "escalationExempt": true
+                      },
+                      "guardId": "self_heal",
+                      "guardName": "Self-healing controller ownership",
+                      "order": 3
+                    },
+                    {
+                      "outcome": "pass",
+                      "reason": "escalation changes no system; always allowed, even with the kill switch",
+                      "facts": {
+                        "escalationExempt": true
+                      },
+                      "guardId": "sync_window",
+                      "guardName": "Sync window",
+                      "order": 4
+                    },
+                    {
+                      "outcome": "pass",
+                      "reason": "No live change to a GitOps-managed object",
+                      "guardId": "silent_regression",
+                      "guardName": "GitOps silent-regression prediction",
+                      "order": 5
+                    },
+                    {
+                      "outcome": "pass",
+                      "reason": "escalation changes no system; always allowed, even with the kill switch",
+                      "facts": {
+                        "escalationExempt": true
+                      },
+                      "guardId": "idempotency",
+                      "guardName": "Idempotency and reversibility",
+                      "order": 6
+                    },
+                    {
+                      "outcome": "pass",
+                      "reason": "escalation changes no system; always allowed, even with the kill switch",
+                      "facts": {
+                        "escalationExempt": true
+                      },
+                      "guardId": "blast_radius",
+                      "guardName": "Blast radius",
+                      "order": 7
+                    },
+                    {
+                      "outcome": "pass",
+                      "reason": "escalation changes no system; always allowed, even with the kill switch",
+                      "facts": {
+                        "escalationExempt": true
+                      },
+                      "guardId": "autonomy",
+                      "guardName": "Autonomy level",
+                      "order": 8
+                    },
+                    {
+                      "outcome": "pass",
+                      "reason": "escalation changes no system; always allowed, even with the kill switch",
+                      "facts": {
+                        "escalationExempt": true
+                      },
+                      "guardId": "approval",
+                      "guardName": "Human approval",
+                      "order": 9
+                    }
+                  ],
+                  "summary": "Escalation changes no system: always allowed, at any autonomy level and with the kill switch on"
+                },
+                "exemptFromGate": true
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "runId": "RUN-H-20261204234054-79f1",
+  "incidentId": "INC-489",
+  "statusPolls": [
+    {
+      "at": "2026-12-04T23:40:58.371Z",
+      "key": "PLANNING@8"
+    },
+    {
+      "at": "2026-12-04T23:41:00.452Z",
+      "key": "PLANNING@8"
+    },
+    {
+      "at": "2026-12-04T23:41:02.500Z",
+      "key": "PLANNING@8"
+    }
+  ],
+  "finishedAt": "2026-12-04T23:41:04.594Z"
+}

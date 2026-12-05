@@ -1,0 +1,63 @@
+
+ RUN  v5.1.2 D:/CODING/MU-hackathon
+
+ ✓ tests/worker/stall-timeout.test.ts > worker stalled-incident sweep > escalates an EXECUTING incident whose execution never started, as the scheduler, without re-running the action 1301ms
+ ✓ tests/worker/stall-timeout.test.ts > worker stalled-incident sweep > names what the idempotency record shows when the executor died with an expired lease 494ms
+ ✓ tests/worker/stall-timeout.test.ts > worker stalled-incident sweep > leaves an execution alone while its idempotency lease is live (in flight, not stalled) 363ms
+ ✓ tests/worker/stall-timeout.test.ts > worker stalled-incident sweep > sends a reopened incident stuck in ATTRIBUTING to human review (NEEDS_REVIEW), as the scheduler 231ms
+ ✓ tests/worker/stall-timeout.test.ts > worker stalled-incident sweep > two concurrent sweeps (two workers) produce exactly one transition per incident 898ms
+ ✓ tests/worker/stall-timeout.test.ts > worker stalled-incident sweep > timeout setting: env STALL_TIMEOUT_MS wins, else config/default (15 min) 5ms
+ ✓ tests/worker/approval-timeout.test.ts > worker approval-timeout sweep > escalates an approval left undecided past the timeout, as the scheduler, with the reason recorded 2370ms
+ ✓ tests/worker/approval-timeout.test.ts > worker approval-timeout sweep > leaves a request that is still within the timeout alone 1418ms
+ ✓ tests/worker/approval-timeout.test.ts > worker approval-timeout sweep > two concurrent sweeps (two workers) produce exactly one transition 1236ms
+ ✓ tests/worker/approval-timeout.test.ts > worker approval-timeout sweep > a sweep that loses the race to a human decision changes nothing 537ms
+ ✓ tests/worker/approval-timeout.test.ts > worker approval-timeout sweep > timeout setting: env APPROVAL_TIMEOUT_MS wins, else the core default (15 min) 5ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > maps each known kind to its own folder 13ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "../../../etc/passwd" 3ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "..\\..\\Windows\\win.ini" 1ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "..%2f..%2fx" 1ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "/etc/passwd" 1ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "C:\\Windows\\win.ini" 1ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "\\\\server\\share\\x" 1ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "ledger-service/../../x" 1ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "ledger-service\u0000" 2ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "Ledger-Service" 1ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "-leading-dash" 1ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "" 0ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 0ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects object name "name.with.dots" 0ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects an unknown or missing kind (no fallback folder) 1ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects a non-string name 1ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > rejects a field that would reach an object's prototype 2ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator: resolveRemediationTarget (pure) > isInsideDir: inside, the dir itself, a sibling with the same prefix and a parent 1ms
+ ✓ tests/demo-mesh/remediator-target.test.ts > remediator loop: a hostile order is reported failed and nothing is written > refuses ../ in objectName, an unknown kind and a revision id pointing outside; files untouched 984ms
+ ✓ tests/contracts/append-only.contract.test.ts > append-only history tables > migration 009 is recorded and both TRUNCATE triggers exist 19ms
+ ✓ tests/contracts/append-only.contract.test.ts > append-only history tables > incident_events: TRUNCATE is refused 34ms
+ ✓ tests/contracts/append-only.contract.test.ts > append-only history tables > incident_events: UPDATE and DELETE are still refused 9ms
+ ✓ tests/contracts/append-only.contract.test.ts > append-only history tables > history_events: TRUNCATE is refused 24ms
+ ✓ tests/contracts/append-only.contract.test.ts > append-only history tables > history_events: UPDATE and DELETE are still refused 10ms
+ ✓ tests/contracts/append-only.contract.test.ts > append-only history tables > the rows are still there, and INSERT still works 7ms
+ ✓ tests/contracts/append-only.contract.test.ts > append-only history tables > the test-suite cleanup (TRUNCATE of the scenario tables, CASCADE) is unaffected 175ms
+ ✓ tests/worker/notify-relay.test.ts > worker notifier selection > console by default, webhook by NOTIFIER, and refuses NOTIFIER=outbox (the worker is the outbox's relay) 9ms
+ ✓ tests/worker/notify-relay.test.ts > worker notification relay (Postgres) > NOTIFIER=webhook: the drained message is POSTed once with Idempotency-Key outbox:<id> and recorded 190ms
+ ✓ tests/worker/notify-relay.test.ts > worker notification relay (Postgres) > a failing receiver rolls the record back, keeps the message with a 5 s backoff, and the retry delivers it once 173ms
+ ✓ tests/worker/notify-relay.test.ts > worker notification relay (Postgres) > a message whose delivery was already recorded is not sent again 104ms
+ ✓ tests/web/live-security.test.ts > liveAuthorised: LIVE_INGEST_TOKEN unset → loopback callers only > accepts demo-mesh on the same machine (IPv4, IPv6, IPv4-mapped; localhost / 127.0.0.1 / [::1] hosts) 121ms
+ ✓ tests/web/live-security.test.ts > liveAuthorised: LIVE_INGEST_TOKEN unset → loopback callers only > refuses a caller on another machine (the LAN address of the 0.0.0.0-bound dev server) 3ms
+ ✓ tests/web/live-security.test.ts > liveAuthorised: LIVE_INGEST_TOKEN unset → loopback callers only > refuses a browser page of another site posting to localhost (Origin / Sec-Fetch-Site) 4ms
+ ✓ tests/web/live-security.test.ts > liveAuthorised: LIVE_INGEST_TOKEN unset → loopback callers only > isLoopbackRequest does not treat look-alike names as loopback 2ms
+ ✓ tests/web/live-security.test.ts > liveAuthorised: LIVE_INGEST_TOKEN set → bearer token required from everyone > checks the token, also for loopback callers 2ms
+ ✓ tests/web/live-security.test.ts > liveTargetProblem: which objects an order may name > accepts the kinds and names demo-mesh uses 5ms
+ ✓ tests/web/live-security.test.ts > liveTargetProblem: which objects an order may name > refuses path traversal, separators, absolute paths, unknown kinds and prototype keys 2ms
+ ✓ tests/web/live-security.test.ts > GET /api/live/remediations never serves an order with an invalid target > withholds it, closes a pending one as failed and audits that 17ms
+ ✓ tests/web/live-security.test.ts > GET /api/live/remediations never serves an order with an invalid target > an already finished invalid order is just not listed (nothing changes) 3ms
+
+ Test Files  6 passed (6)
+      Tests  50 passed (50)
+   Start at  06:08:18
+   Duration  30.48s (tests 59%, import 21%, transform 20%, worker 1%)
+
+    Isolate  6 workers spawned · ~1.48s startup each (spawn + environment, per file)
+             at least ~7.41s faster with isolate: false — reuses workers across files instead of one per file
+
+exit=0

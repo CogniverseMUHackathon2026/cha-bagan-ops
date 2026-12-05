@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { AttributionResult, LogLine, MetricSample, TraceSpan } from "@ops/core";
-import { GapRecorder, TelemetryDegradedError, type LiveTelemetry, type TelemetryGap } from "@ops/adapters";
+import { GapRecorder, TelemetryDegradedError, type LiveTelemetry, type OutageInterval, type TelemetryGap } from "@ops/adapters";
 import { readRunTelemetry, TelemetryUnavailableError, withTelemetryGaps } from "../../apps/web/src/server/telemetry/read";
 import type { TelemetrySelection } from "../../apps/web/src/server/telemetry/select";
 
@@ -37,6 +37,8 @@ function liveSel(opts: {
   gaps?: Array<Omit<TelemetryGap, "atMs" | "runId">>;
   collector?: { degraded: boolean; downSinceMs?: number };
   backupFails?: boolean;
+  /** What Prometheus' own scrapes of the Collector say about past outages (PipelineHealth.outages); "throws" = Prometheus unreachable. */
+  pastOutages?: OutageInterval[] | null | "throws";
 }): TelemetrySelection {
   const gaps = new GapRecorder();
   const record = () => {
@@ -54,6 +56,10 @@ function liveSel(opts: {
         degraded: !!opts.collector?.degraded,
         label: opts.collector?.degraded ? "DEGRADED: OpenTelemetry Collector down" : "telemetry pipeline healthy",
       }),
+      outages: async () => {
+        if (opts.pastOutages === "throws") throw new Error("prometheus-pipeline: ECONNREFUSED");
+        return opts.pastOutages === undefined ? [] : opts.pastOutages;
+      },
     },
     metrics: adapter,
     logs: adapter,
@@ -155,6 +161,41 @@ describe("run telemetry reader", () => {
     const r = await readRunTelemetry({ telemetry: liveSel({ collector: { degraded: true, downSinceMs: RUN.windowStartMs + 1000 } }), observations: store() }, RUN);
     expect(r.source.signals.every((s) => s.servedBy === "fallback")).toBe(true);
     expect(r.source.label).toMatch(/reading metrics, logs, traces from the Postgres copy/);
+  });
+
+  // Regression (R7, found by tests/chaos/collector-outage.test.ts against the real stack): once the Collector was back,
+  // a run whose window contained the 90 s outage was read as "live telemetry" with no gap, although the live copy of
+  // that window can be partial. The reader now asks Prometheus' record of the Collector (up{job="otel-collector"}).
+  // MOCKED: the live ports and PipelineHealth are stubs here; the real-stack check is the chaos test above.
+  describe("a Collector outage that is over but fell inside the run's window (mocked pipeline history)", () => {
+    const inside: OutageInterval = { startMs: RUN.windowStartMs + 60_000, endMs: RUN.windowStartMs + 150_000, evidence: "down" };
+
+    it("is remembered: labelled degraded, a collector_outage gap with the interval, and the backup path serves the run", async () => {
+      const r = await readRunTelemetry({ telemetry: liveSel({ pastOutages: [inside] }), observations: store() }, RUN);
+      expect(r.source.signals.every((s) => s.servedBy === "fallback")).toBe(true);
+      expect(r.source.signals[0].reason).toMatch(/Collector was down .* \(90 s, down\), inside this run's window/);
+      expect(r.source.degraded).toBe(true);
+      expect(r.source.label).toMatch(/^telemetry degraded: reading metrics, logs, traces from the Postgres copy \(last-known source\) \(the OpenTelemetry Collector was down/);
+      const gap = r.source.gaps.find((g) => g.kind === "collector_outage");
+      expect(gap).toMatchObject({ signal: "pipeline", backend: "otel-collector" });
+      const a = withTelemetryGaps({ unknowns: [], missingEvidence: [] } as unknown as AttributionResult, r.source);
+      expect(a.missingEvidence.join("\n")).toMatch(/collector_outage: .*Collector was down/);
+    });
+
+    it("an outage entirely outside the window changes nothing", async () => {
+      const before: OutageInterval = { startMs: RUN.windowStartMs - 600_000, endMs: RUN.windowStartMs - 500_000, evidence: "down" };
+      const r = await readRunTelemetry({ telemetry: liveSel({ pastOutages: [before] }), observations: store([], [], []) }, RUN);
+      expect(r.source.signals.every((s) => s.servedBy === "live")).toBe(true);
+      expect(r.source.degraded).toBe(false);
+    });
+
+    it("no Collector history for the window (null) or Prometheus unreachable: unknown, so the read is unchanged", async () => {
+      for (const pastOutages of [null, "throws"] as const) {
+        const r = await readRunTelemetry({ telemetry: liveSel({ pastOutages }), observations: store([], [], []) }, RUN);
+        expect(r.source.signals.every((s) => s.servedBy === "live")).toBe(true);
+        expect(r.source.degraded).toBe(false);
+      }
+    });
   });
 
   it("both paths down: analysis stops, read-only, the store's error code is kept", async () => {

@@ -1,0 +1,27 @@
+{
+  "page": "agent-s-LIVE",
+  "url": "http://localhost:3000/agent?s=LIVE",
+  "httpStatus": 200,
+  "navError": null,
+  "loadMs": 4371,
+  "consoleMessages": [],
+  "pageErrors": [],
+  "failedRequests": [],
+  "nonGetRequests": [],
+  "detailsExpanded": 1,
+  "dom": {
+    "title": "Agent · Cha-Bagan Ops",
+    "h1": [
+      "A careful pair of hands. On a short, visible leash."
+    ],
+    "mainTextLength": 2464,
+    "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 20 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K LIVE Replay Live demo mesh (real traffic) SR Agent A careful pair of hands. On a short, visible leash. The agent reads the evidence, proposes a cause and a fix, and drafts the rever",
+    "alerts": [],
+    "errorPhrases": [],
+    "brokenImgs": [],
+    "loadingIndicatorsRemaining": 0,
+    "detailsCount": 1,
+    "docHeight": 1483
+  },
+  "screenshot": "agent-s-LIVE.png"
+}

@@ -4,6 +4,7 @@
 import type { LiveRemediation, LiveRemediationStatus } from "@ops/adapters/src/db/liveRemediationStore";
 import { apiError, assertKnownFields } from "./http";
 import type { IncidentCtx } from "./incidents/context";
+import { liveTargetProblem } from "./liveTargets";
 import { isLiveFeed, LIVE_FEEDS } from "./scenarios";
 
 const STATUSES: LiveRemediationStatus[] = ["pending", "applied", "failed"];
@@ -22,8 +23,41 @@ export async function listLiveRemediations(ctx: IncidentCtx, q: URLSearchParams)
     return apiError(422, "INVALID_FIELD", `status must be one of ${STATUSES.join(", ")}`, `Got "${status}"`, { field: "status" });
   }
   const incident = q.get("incident") ?? undefined;
-  const rows = await ctx.liveRemediations.list({ feed, status: (status ?? undefined) as LiveRemediationStatus | undefined, incidentId: incident });
+  const listed = await ctx.liveRemediations.list({ feed, status: (status ?? undefined) as LiveRemediationStatus | undefined, incidentId: incident });
+  // An order whose kind/name a live system must not resolve to a file is never served (orders created before this
+  // check existed, or written to the table by hand): a pending one is closed as failed, with an audit event.
+  const rows: LiveRemediation[] = [];
+  for (const r of listed) {
+    const problem = liveTargetProblem(r.objectKind, r.objectName, r.field);
+    if (!problem) rows.push(r);
+    else if (r.status === "pending") await refuseInvalidOrder(ctx, r, problem);
+  }
   return Response.json({ feed, count: rows.length, remediations: rows.map(remediationView) });
+}
+
+async function refuseInvalidOrder(ctx: IncidentCtx, o: LiveRemediation, problem: string): Promise<void> {
+  const r = await ctx.liveRemediations.report(o.id, { status: "failed", detail: `refused by the platform, not served to ${o.feed}: ${problem}`, revertRevisionId: null });
+  if (r.kind === "updated") await auditReport(ctx, r.remediation, "platform");
+}
+
+async function auditReport(ctx: IncidentCtx, o: LiveRemediation, actor: string): Promise<void> {
+  await ctx.audit.append({
+    entityId: o.incidentId,
+    eventType: o.status === "applied" ? "live_remediation_applied" : "live_remediation_failed",
+    actor,
+    payload: {
+      remediationId: o.id,
+      feed: o.feed,
+      actionId: o.actionId,
+      object: `${o.objectKind}/${o.objectName}`,
+      field: o.field,
+      fromValue: o.fromValue,
+      toValue: o.toValue,
+      revisionId: o.revisionId,
+      revertRevisionId: o.revertRevisionId,
+      detail: o.detail,
+    },
+  });
 }
 
 const REPORT_FIELDS = ["status", "detail", "revertRevisionId"] as const;
@@ -54,25 +88,6 @@ export async function reportLiveRemediation(ctx: IncidentCtx, id: string, body: 
       remediation: remediationView(r.remediation),
     });
   }
-  if (r.kind === "updated") {
-    const o = r.remediation;
-    await ctx.audit.append({
-      entityId: o.incidentId,
-      eventType: o.status === "applied" ? "live_remediation_applied" : "live_remediation_failed",
-      actor: o.feed === "LIVE" ? "demo-mesh" : `live:${o.feed}`,
-      payload: {
-        remediationId: o.id,
-        feed: o.feed,
-        actionId: o.actionId,
-        object: `${o.objectKind}/${o.objectName}`,
-        field: o.field,
-        fromValue: o.fromValue,
-        toValue: o.toValue,
-        revisionId: o.revisionId,
-        revertRevisionId: o.revertRevisionId,
-        detail: o.detail,
-      },
-    });
-  }
+  if (r.kind === "updated") await auditReport(ctx, r.remediation, r.remediation.feed === "LIVE" ? "demo-mesh" : `live:${r.remediation.feed}`);
   return Response.json({ remediation: remediationView(r.remediation), changed: r.kind === "updated" });
 }

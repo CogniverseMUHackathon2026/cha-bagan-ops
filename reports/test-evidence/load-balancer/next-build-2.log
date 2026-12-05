@@ -1,0 +1,274 @@
+▲ Next.js 16.5.0 (Turbopack)
+✓ Running next.config.ts took 210ms
+- Cache Components enabled
+- Partial Prefetching enabled
+- Experiments (use with caution):
+  · instantInsights
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 6.6s
+  Collecting page data using 7 workers ...
+Turbopack build encountered 4 warnings:
+./packages/adapters/src/git/factory.ts:29:13
+Warning: Dynamic filesystem access causes tracing of the whole project
+  [90m27 |[0m [36mexport[0m [36mfunction[0m findRepoRoot(env: [33mNodeJS[0m.[33mProcessEnv[0m = process.env, start = process.cwd()):...
+  [90m28 |[0m   [36mif[0m (env.[33mGITOPS_REPO_ROOT[0m) [36mreturn[0m resolve(env.[33mGITOPS_REPO_ROOT[0m);
+[33m[1m>[0m [90m29 |[0m   [36mlet[0m dir = resolve(start);
+  [90m   |[0m             [33m[1m^^^^^^^^^^^^^^[0m
+  [90m30 |[0m   [36mfor[0m (;;) {
+  [90m31 |[0m     [36mif[0m (existsSync(join(dir, [32m"pnpm-workspace.yaml"[0m)) || existsSync(join(dir, [32m"demo-mesh"[0m, [32m...[0m
+  [90m32 |[0m     [36mconst[0m up = dirname(dir);
+
+Static analysis determined that this filesystem access causes the whole project to be traced and included in the output.
+This is usually unintentional and leads to all source files (including the public folder) to be deployed as part of the server code.
+This can slow down deployments or lead to failures when size limits are exceeded.
+To resolve this, you can
+- make sure the path is statically scoped to some subfolder, for example path.join(process.cwd(), 'data', bar), or
+- only use them in development, or
+- opt out by adding an ignore comment to the highlighted call: path.resolve(/*turbopackIgnore: true*/ ...), or
+- remove them.
+
+Import traces:
+  App Route:
+    ./packages/adapters/src/git/factory.ts
+    ./apps/web/src/server/gitops/connections.ts
+    ./apps/web/src/app/api/gitops/connections/route.ts
+
+  Server Component:
+    ./packages/adapters/src/git/factory.ts
+    ./packages/adapters/src/index.ts
+    ./apps/web/src/server/incidents/agent.ts
+    ./apps/web/src/app/incidents/[id]/page.tsx
+
+
+./packages/adapters/src/git/factory.ts:33:28
+Warning: Dynamic filesystem access causes tracing of the whole project
+  [90m31 |[0m     [36mif[0m (existsSync(join(dir, [32m"pnpm-workspace.yaml"[0m)) || existsSync(join(dir, [32m"demo-mesh"[0m, [32m...[0m
+  [90m32 |[0m     [36mconst[0m up = dirname(dir);
+[33m[1m>[0m [90m33 |[0m     [36mif[0m (up === dir) [36mreturn[0m resolve(start);
+  [90m   |[0m                            [33m[1m^^^^^^^^^^^^^^[0m
+  [90m34 |[0m     dir = up;
+  [90m35 |[0m   }
+  [90m36 |[0m }
+
+Static analysis determined that this filesystem access causes the whole project to be traced and included in the output.
+This is usually unintentional and leads to all source files (including the public folder) to be deployed as part of the server code.
+This can slow down deployments or lead to failures when size limits are exceeded.
+To resolve this, you can
+- make sure the path is statically scoped to some subfolder, for example path.join(process.cwd(), 'data', bar), or
+- only use them in development, or
+- opt out by adding an ignore comment to the highlighted call: path.resolve(/*turbopackIgnore: true*/ ...), or
+- remove them.
+
+Import traces:
+  App Route:
+    ./packages/adapters/src/git/factory.ts
+    ./apps/web/src/server/gitops/connections.ts
+    ./apps/web/src/app/api/gitops/connections/route.ts
+
+  Server Component:
+    ./packages/adapters/src/git/factory.ts
+    ./packages/adapters/src/index.ts
+    ./apps/web/src/server/incidents/agent.ts
+    ./apps/web/src/app/incidents/[id]/page.tsx
+
+
+./packages/adapters/src/git/factory.ts:39:10
+Warning: Dynamic filesystem access causes tracing of the whole project
+  [90m37 |[0m
+  [90m38 |[0m [36mexport[0m [36mfunction[0m gitopsLocalRoot(env: [33mNodeJS[0m.[33mProcessEnv[0m = process.env): string {
+[33m[1m>[0m [90m39 |[0m   [36mreturn[0m resolve(env.[33mGITOPS_LOCAL_ROOT[0m || join(findRepoRoot(env), [32m"demo-mesh"[0m, [32m".gitops"[0m));
+  [90m   |[0m          [33m[1m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+  [90m40 |[0m }
+  [90m41 |[0m
+  [90m42 |[0m [36mexport[0m [36mfunction[0m gitopsCiScript(env: [33mNodeJS[0m.[33mProcessEnv[0m = process.env): string {
+
+Static analysis determined that this filesystem access causes the whole project to be traced and included in the output.
+This is usually unintentional and leads to all source files (including the public folder) to be deployed as part of the server code.
+This can slow down deployments or lead to failures when size limits are exceeded.
+To resolve this, you can
+- make sure the path is statically scoped to some subfolder, for example path.join(process.cwd(), 'data', bar), or
+- only use them in development, or
+- opt out by adding an ignore comment to the highlighted call: path.resolve(/*turbopackIgnore: true*/ ...), or
+- remove them.
+
+Import traces:
+  App Route:
+    ./packages/adapters/src/git/factory.ts
+    ./apps/web/src/server/gitops/connections.ts
+    ./apps/web/src/app/api/gitops/connections/route.ts
+
+  Server Component:
+    ./packages/adapters/src/git/factory.ts
+    ./packages/adapters/src/index.ts
+    ./apps/web/src/server/incidents/agent.ts
+    ./apps/web/src/app/incidents/[id]/page.tsx
+
+
+./packages/adapters/src/git/factory.ts:43:10
+Warning: Dynamic filesystem access causes tracing of the whole project
+  [90m41 |[0m ...
+  [90m42 |[0m ...itopsCiScript(env: [33mNodeJS[0m.[33mProcessEnv[0m = process.env): string {
+[33m[1m>[0m [90m43 |[0m ...env.[33mGITOPS_LOCAL_CI_SCRIPT[0m || join(findRepoRoot(env), [32m"demo-mesh"[0m, [32m"ci"[0m, [32m"validate-mesh...[0m
+  [90m   |[0m    [33m[1m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+  [90m44 |[0m ...
+  [90m45 |[0m ...
+  [90m46 |[0m ...ithubEnabled(env: [33mNodeJS[0m.[33mProcessEnv[0m = process.env): boolean {
+
+Static analysis determined that this filesystem access causes the whole project to be traced and included in the output.
+This is usually unintentional and leads to all source files (including the public folder) to be deployed as part of the server code.
+This can slow down deployments or lead to failures when size limits are exceeded.
+To resolve this, you can
+- make sure the path is statically scoped to some subfolder, for example path.join(process.cwd(), 'data', bar), or
+- only use them in development, or
+- opt out by adding an ignore comment to the highlighted call: path.resolve(/*turbopackIgnore: true*/ ...), or
+- remove them.
+
+Import traces:
+  App Route:
+    ./packages/adapters/src/git/factory.ts
+    ./apps/web/src/server/gitops/connections.ts
+    ./apps/web/src/app/api/gitops/connections/route.ts
+
+  Server Component:
+    ./packages/adapters/src/git/factory.ts
+    ./packages/adapters/src/index.ts
+    ./apps/web/src/server/incidents/agent.ts
+    ./apps/web/src/app/incidents/[id]/page.tsx
+
+
+  Finalizing page optimization ...
+  Build ran with "compile" mode, to finalize the build run either "generate" or "generate-env" mode as well
+
+Route (app)
+┌ ƒ /
+├ ƒ /_not-found
+├ ƒ /agent
+├ ƒ /api/gitops/connections
+├ ƒ /api/gitops/connections/[id]
+├ ƒ /api/gitops/connections/validate
+├ ƒ /api/gitops/controllers
+├ ƒ /api/gitops/controllers/status
+├ ƒ /api/gitops/github/app-manifest
+├ ƒ /api/gitops/github/callback
+├ ƒ /api/gitops/github/installations
+├ ƒ /api/gitops/providers
+├ ƒ /api/gitops/remediations
+├ ƒ /api/gitops/remediations/[rid]
+├ ƒ /api/health
+├ ƒ /api/history
+├ ƒ /api/history/[entity]
+├ ƒ /api/incidents
+├ ƒ /api/incidents/[id]
+├ ƒ /api/incidents/[id]/actions
+├ ƒ /api/incidents/[id]/agent/run
+├ ƒ /api/incidents/[id]/approvals
+├ ƒ /api/incidents/[id]/attribution
+├ ƒ /api/incidents/[id]/closure
+├ ƒ /api/incidents/[id]/gitops
+├ ƒ /api/incidents/[id]/gitops/[rid]/cancel
+├ ƒ /api/incidents/[id]/gitops/[rid]/decision
+├ ƒ /api/incidents/[id]/plans
+├ ƒ /api/incidents/[id]/trajectory
+├ ƒ /api/incidents/[id]/verification
+├ ƒ /api/live/remediations
+├ ƒ /api/live/remediations/[id]
+├ ƒ /api/live/runs
+├ ƒ /api/livez
+├ ƒ /api/metrics
+├ ƒ /api/observations
+├ ƒ /api/readyz
+├ ƒ /api/revisions
+├ ƒ /api/scenarios
+├ ƒ /api/scenarios/[id]/play
+├ ƒ /api/services
+├ ƒ /api/settings
+├ ƒ /api/slo
+├ ƒ /audit
+├ ƒ /changes
+├ ƒ /incidents
+├ ƒ /incidents/[id]
+├ ƒ /reliability
+├ ƒ /settings/gitops
+├ ƒ /slo
+└ ƒ /topology
+
+
+ƒ  (Dynamic)  server-rendered on demand
+
+✓ Finished filesystem cache database compaction in 11.1s
+▲ Next.js 16.5.0 (Turbopack)
+✓ Running next.config.ts took 282ms
+- Cache Components enabled
+- Partial Prefetching enabled
+- Experiments (use with caution):
+  · instantInsights
+
+  Creating an optimized production build ...
+  Collecting page data using 7 workers ...
+  Generating static pages using 7 workers (0/36) ...
+  Generating static pages using 7 workers (9/36) 
+  Generating static pages using 7 workers (18/36) 
+  Generating static pages using 7 workers (27/36) 
+✓ Generating static pages using 7 workers (36/36) in 5.8s
+  Finalizing page optimization ...
+
+Route (app)                                    Revalidate  Expire
+┌ ◐ /                                                 15m      1y
+├ ○ /_not-found                                       15m      1y
+├ ◐ /agent                                            15m      1y
+├ ƒ /api/gitops/connections
+├ ƒ /api/gitops/connections/[id]
+├ ƒ /api/gitops/connections/validate
+├ ƒ /api/gitops/controllers
+├ ƒ /api/gitops/controllers/status
+├ ƒ /api/gitops/github/app-manifest
+├ ƒ /api/gitops/github/callback
+├ ƒ /api/gitops/github/installations
+├ ƒ /api/gitops/providers
+├ ƒ /api/gitops/remediations
+├ ƒ /api/gitops/remediations/[rid]
+├ ƒ /api/health
+├ ƒ /api/history
+├ ƒ /api/history/[entity]
+├ ƒ /api/incidents
+├ ƒ /api/incidents/[id]
+├ ƒ /api/incidents/[id]/actions
+├ ƒ /api/incidents/[id]/agent/run
+├ ƒ /api/incidents/[id]/approvals
+├ ƒ /api/incidents/[id]/attribution
+├ ƒ /api/incidents/[id]/closure
+├ ƒ /api/incidents/[id]/gitops
+├ ƒ /api/incidents/[id]/gitops/[rid]/cancel
+├ ƒ /api/incidents/[id]/gitops/[rid]/decision
+├ ƒ /api/incidents/[id]/plans
+├ ƒ /api/incidents/[id]/trajectory
+├ ƒ /api/incidents/[id]/verification
+├ ƒ /api/live/remediations
+├ ƒ /api/live/remediations/[id]
+├ ƒ /api/live/runs
+├ ƒ /api/livez
+├ ƒ /api/metrics
+├ ƒ /api/observations
+├ ƒ /api/readyz
+├ ƒ /api/revisions
+├ ƒ /api/scenarios
+├ ƒ /api/scenarios/[id]/play
+├ ƒ /api/services
+├ ƒ /api/settings
+├ ƒ /api/slo
+├ ◐ /audit                                            15m      1y
+├ ◐ /changes                                          15m      1y
+├ ◐ /incidents                                        15m      1y
+├   /incidents/[id]                                   15m      1y
+│ └ ◐ /incidents/[id]                                 15m      1y
+├ ◐ /reliability                                      15m      1y
+├ ○ /settings/gitops                                  15m      1y
+├ ◐ /slo                                              15m      1y
+└ ◐ /topology                                         15m      1y
+
+
+○  (Static)             prerendered as static content
+◐  (Partial Prerender)  prerendered as static HTML with dynamic server-streamed content
+ƒ  (Dynamic)            server-rendered on demand
+

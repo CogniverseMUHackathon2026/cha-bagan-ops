@@ -1,0 +1,6 @@
+
+ RUN  v5.1.2 D:/CODING/MU-hackathon
+
+stdout | tests/chaos/chaos.test.ts > chaos R17: one API instance killed behind nginx mid-incident (CHAOS_LB=1, real servers) > kill api-3001 in the middle of a Git revert: traffic keeps succeeding via api-3002, the retried action is applied once and the incident moves on
+[lb-drill +6.0s] incident INC-502 (run RUN-A-20261204235124-4e79) EXECUTING, action ACT-1-1
+

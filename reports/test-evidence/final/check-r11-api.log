@@ -1,0 +1,60 @@
+PASS  GET /api/livez (http://localhost:3000)
+      200  {"status":"ok","pid":18560,"instance":"3000","uptimeS":9316}
+
+== Revert conflict (RC) → not forced, forward-fix proposed for approval ==
+PASS  POST /api/incidents {run_id} for a fresh RC run → INC-626
+      201  {"runId":"RUN-RC-20261205010534-9040","created":true,"decision":"incident","reason":"payments-api: 12.19% user-visible errors (3,656 of 30,000), SLO decision page","incident":{"id":"INC-626","number":626,"runId":"RUN-RC-20261205010534-9040","scenarioId":"RC","service":"payments-api","summary":"payme
+PASS  attributed to a99dce5 http1MaxPendingRequests
+      {"field":"trafficPolicy.connectionPool.http.http1MaxPendingRequests","objectKind":"DestinationRule","objectName":"ledger-service","revisionId":"CFG-RC492","changeEvent":"a99dce5","currentValue":"20","previousValue":"1024"}
+PASS  plan proposes the plain Git revert first
+      ACT-1-1 Revert a99dce5 through Git
+PASS  dry_run of the revert: 'Would NOT open the revert PR', with the conflict evidence
+      Would NOT open the revert PR: CONFLICT (content): Merge conflict in destinationrules/ledger-service.yaml (later commit 26ba02b). 26ba02b (nusrat.jahan@kolapata.example) changed trafficPolicy.connectionPool.http.maxRequestsPerConnection (0 → 100), next to trafficPolicy.connectionPool.http.http1MaxPendingRequests in the same trafficPolicy.connectionPool.http block: the revert hunk no longer applies. The platform proposes a forward-fix instead (trafficPolicy.connectionPool.http.http1MaxPendingRequests 20 → 1024 on 26ba02b, keeps trafficPolicy.connectionPool.http.maxRequestsPerConnection=100 (26ba02b)); it needs its own approval.
+PASS  platform-engineer approves the revert → EXECUTING
+      200  {"incident":{"id":"INC-626","number":626,"runId":"RUN-RC-20261205010534-9040","scenarioId":"RC","service":"payments-api","summary":"payments-api: 12.19% user-visible errors (3,656 of 30,000), SLO decision page","status":"EXECUTING","severity":"SEV-1","severityReason":"User-visible failures burn the 
+PASS  execute → 409 REVERT_CONFLICT, revert not forced
+      409 REVERT_CONFLICT git revert a99dce5 conflicts with later commit 26ba02b in destinationrules/ledger-service.yaml: the revert was not forced and nothing was opened. Proposed instead: Forward-fix DestinationRule/ledger-service: restore http1MaxPendingRequests 1024 (revert of a99dce5 conflicts), a new action that needs 
+PASS  evidence names the conflicting commit 26ba02b, its field and values
+      {"kind":"same_block","causingField":"trafficPolicy.connectionPool.http.http1MaxPendingRequests","laterCommitSha":"26ba02b","laterRevisionId":"CFG-RC494","laterField":"trafficPolicy.connectionPool.http.maxRequestsPerConnection","laterFrom":"0","laterTo":"100","reason":"26ba02b (nusrat.jahan@kolapata.example) changed trafficPolicy.connectionPool.http.maxRequestsPerConnection (0 → 100), next to trafficPolicy.connectionPool.http.http1MaxPendingRequests in the same trafficPolicy.connectionPool.http block: the revert hunk no longer applies"}
+PASS  forward-fix proposed: only the causing field, keeps the later change, needs a platform-engineer
+      Forward-fix DestinationRule/ledger-service: restore http1MaxPendingRequests 1024 (revert of a99dce5 conflicts)
+PASS  saga ran safety_check → revert_conflict_check only
+      safety_check:true → revert_conflict_check:true
+PASS  incident EXECUTING → ESCALATED (cannot proceed as approved)
+      EXECUTING → ESCALATED
+PASS  history: action_refused REVERT_CONFLICT with revertConflict + forwardFix + saga
+      git revert a99dce5 conflicts with later commit 26ba02b in destinationrules/ledger-service.yaml: the revert was not forced and nothing was opened. Proposed instead: Forward-fix DestinationRule/ledger-service: restore http1MaxPendingRequests 1024 (revert of a99dce5 conflicts), a new action that needs a platform-engineer's approval
+PASS  history: incident_escalated carrying the code
+PASS  no pull request was opened
+PASS  sre resumes → PLANNING
+      200  {"incident":{"id":"INC-626","number":626,"runId":"RUN-RC-20261205010534-9040","scenarioId":"RC","service":"payments-api","summary":"payments-api: 12.19% user-visible errors (3,656 of 30,000), SLO decision page","status":"PLANNING","severity":"SEV-1","severityReason":"User-visible failures burn the 3
+PASS  re-plan: the forward-fix replaces the revert (forward_fix_of, base = later commit)
+      ACT-2-1 Forward-fix DestinationRule/ledger-service: restore http1MaxPendingRequests 1024 (revert of a99dce5 conflicts)
+PASS  forward-fix gate: requires approval by a platform-engineer (never autonomous)
+      Held for approval by a platform-engineer. farhana.akter@kolapata.example, merged by rakib.hasan@kolapata.example changed DestinationRule/ledger-service (trafficPolicy.connectionPool.http.http1MaxPendi
+PASS  platform-engineer approves the forward-fix → EXECUTING
+      200  {"incident":{"id":"INC-626","number":626,"runId":"RUN-RC-20261205010534-9040","scenarioId":"RC","service":"payments-api","summary":"payments-api: 12.19% user-visible errors (3,656 of 30,000), SLO decision page","status":"EXECUTING","severity":"SEV-1","severityReason":"User-visible failures burn the 
+PASS  execute → 201, forward-fix PR on HEAD with only the causing field
+      201  {"replayed":false,"leaseRecovered":false,"outcome":{"status":"applied","detail":"Forward-fix PR #100 opened on forward-fix/a99dce5-inc-626 (base 26ba02b) in infra/mesh: trafficPolicy.connectionPool.http.http1MaxPendingRequests 20 → 1024; keeps trafficPolicy.connectionPool.http.maxRequestsPerConnecti PR #100 forward-fix/a99dce5-inc-626 [{"field":"trafficPolicy.connectionPool.http.http1MaxPendingRequests","from":"20","to":"1024"}]
+PASS  conflict-aware saga ran to the end
+      safety_check:true → revert_conflict_check:true → open_pr:true → human_approval_and_ci:true → sync_confirmed:true → verify:true
+PASS  cluster: http1MaxPendingRequests restored to 1024; maxRequestsPerConnection kept at 100; capacity-tier left frozen
+      1024 / 100 / frozen · status VERIFYING
+
+== Silent-regression prediction in the incident gate ==
+PASS  [A INC-627] gate trace has 9 guards, silent_regression right after sync_window
+      human_recency:hold → emergency:pass → self_heal:pass → sync_window:pass → silent_regression:hold → idempotency:pass → blast_radius:pass → autonomy:hold → approval:hold
+PASS  [A] live patch held: Argo CD self-heal off, the next auto-sync re-applies Git's value (may_regress)
+      Silent regression predicted: argocd-mesh leaves drift alone (self-heal off) but syncs every new Git revision automatically; the next sync of infra/mesh re-applies DestinationRule/ledger-service with trafficPolicy.connectionPool.tcp.maxConnections = 20. When th
+PASS  [A] the Git revert passes silent_regression (the fix goes through Git)
+PASS  [SR INC-628] Flux live patch held: will_regress at the next reconcile, time in the facts
+      Silent regression predicted: flux-system/kustomize-controller is Flux-style: it re-applies infra/mesh every 10 min and overwrites drift — self_heal=false does not stop it. Git still declares trafficPolicy.connectionPool.http.http1MaxPendingRequests = 16; the l · {"controller":"flux-system/kustomize-controller","risk":"will_regress","predictedAt":"2026-12-02T20:10:40.000Z","minutesUntil":5.6}
+PASS  manager raises autonomy to L3
+      200  {"before":{"autonomy":"L2","killSwitch":false,"effectiveAutonomy":"L2","gitCiDelayMs":0,"updatedBy":"sre-demo","updatedAtMs":1796432698672,"updatedAt":"2026-12-05T01:04:58.672Z","levels":[{"id":"L0","label":"Observe: read telemetry and explain"},{"id":"L1","label":"Suggest: a human confirms each pro
+PASS  [A @L3] live patch still requires approval, held by silent_regression
+      requires_approval heldBy=human_recency,silent_regression,approval
+PASS  settings restored (L2, kill switch false)
+      200  {"before":{"autonomy":"L3","killSwitch":false,"effectiveAutonomy":"L3","gitCiDelayMs":0,"updatedBy":"manager-demo","updatedAtMs":1796432742035,"updatedAt":"2026-12-05T01:05:42.035Z","levels":[{"id":"L0","label":"Observe: read telemetry and explain"},{"id":"L1","label":"Suggest: a human confirms each
+
+ALL R11 API CHECKS PASSED
+exit 0

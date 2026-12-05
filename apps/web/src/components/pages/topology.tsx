@@ -52,7 +52,8 @@ export function TopologyMap({ v }: { v: TopologyView }) {
   let fallback = 0;
   const pos = new Map<string, { x: number; y: number; nw: number }>();
   for (const n of v.nodes) {
-    const nw = n.edgePath ? NW : NW_OFF;
+    // A node seen only at its caller carries "x% at caller" next to its team: give it the wider box so the team fits.
+    const nw = n.edgePath && !n.callerSide ? NW : NW_OFF;
     const p = POS[n.id] ?? [fallback++ % 3, n.edgePath ? 266 : 440];
     pos.set(n.id, { x: Math.round(colX(p[0], w, nw)), y: p[1], nw });
   }
@@ -189,7 +190,9 @@ export function TopologyMap({ v }: { v: TopologyView }) {
                     {n.id}
                   </span>
                   <span className="mt-0.5 flex items-center gap-1.5 text-[11px]">
-                    <span className="truncate text-ink-3">{n.owner.replace(/^TEAM-/, "")}</span>
+                    <span className="min-w-0 truncate text-ink-3" title={n.owner}>
+                      {n.owner.replace(/^TEAM-/, "")}
+                    </span>
                     <span className="text-ink-4">·</span>
                     {n.health ? (
                       <span className={`num flex-none font-semibold ${t === "crit" ? "text-crit-ink" : t === "warn" ? "text-warn-ink" : "text-accent-ink"}`}>

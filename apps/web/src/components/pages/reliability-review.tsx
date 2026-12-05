@@ -67,7 +67,15 @@ function ReviewDoc({ r, source }: { r: PostIncidentReview; source: ReviewSource 
         <div className="min-w-0 flex-1">
           <div className="label">
             Post-incident review · <span className="mono">{r.incidentId}</span>
-            {source.kind === "incident" && source.resolvedCount > 1 && <span className="text-ink-4"> · newest of {source.resolvedCount} resolved incidents</span>}
+            {source.kind === "incident" && source.resolvedCount > 1 && (
+              // Every RESOLVED record in the store (older replays included), not the Incidents page's Resolved filter,
+              // which counts only each scenario's latest run.
+              <span className="text-ink-4" title="Every resolved incident record in the store, older replays of a scenario included. The Incidents page lists only each scenario's latest run.">
+                {" "}
+                · newest of {source.resolvedCount}
+                {source.resolvedCapped ? "+" : ""} resolved incident records (all replays)
+              </span>
+            )}
           </div>
           <h3 id="pir-h" className="mt-1 text-[19px] font-semibold tracking-[-0.02em] text-ink">
             {r.title}

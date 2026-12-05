@@ -1,0 +1,268 @@
+# Identity / CSRF / play-route / injection fixes — verification run 2026-12-05T00:18:28Z
+
+## pnpm --filter web typecheck (errors outside the GitOps work in progress by another agent are listed; mine: none)
+exit=2
+errors total: 5
+errors outside src/server/gitops and packages/adapters/src/git: 0
+
+## pnpm exec vitest run tests/core tests/agent tests/architecture tests/web
+ Test Files  22 passed (22)
+      Tests  778 passed (778)
+
+## pnpm check
+exit=0
+ALL CHECKS PASSED (fixtures: D:\CODING\MU-hackathon\fixtures, seed 42)
+All safety/lifecycle checks passed.
+      log LOG-Q193 [ignore_instructions]; commit CFG-Q053 [ignore_instructions]
+      K  declined  flags=1 declined: errors carry no proxy response flag: the upstream application itself failed; need its deploy/image change events or application logs
+      Q  proposed  flags=2 DestinationRule/ledger-service maxConnections 200→20 @ 76d6b0e
+ALL CHECKS PASSED
+ALL R8 CHECKS PASSED (D:\CODING\MU-hackathon\fixtures\advanced\slo-72h.json)
+ALL ADVANCED CHECKS PASSED (fixtures: D:\CODING\MU-hackathon\fixtures, seed 42)
+ALL VARIANT CHECKS PASSED (fixtures: D:\CODING\MU-hackathon\fixtures, seed 42)
+ALL SPEC-COLUMN CHECKS PASSED (24 scenarios, fixtures: D:\CODING\MU-hackathon\fixtures)
+PASS lines: 553, FAIL lines: 0
+
+## pnpm check:api-security
+exit=0
+$ tsx scripts/check-api-security.ts
+
+== Baseline (http://localhost:3000) ==
+PASS  sre-demo (sre-on-call) sets L2, kill switch off
+      200  {"before":{"autonomy":"L2","killSwitch":false,"effectiveAutonomy":"L2","gitCiDelayMs":0,"updatedBy":"sre-demo","updatedAtMs":1796429722266,"updatedAt":"2026-12-05T00:15:22.266Z","levels":[{"id":"L0","label":"Observe: rea
+
+== C1 concurrent writes → 200 or 409 CONCURRENT_UPDATE, never 500 ==
+PASS  [c1] POST /api/incidents {scenario_id: A} → new incident in PLANNING
+      201  {"runId":"RUN-A-20261205002333-f57f","created":true,"decision":"incident","reason":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","incident":{"id":"INC-539","number":539,"runId":"RUN-A-20 INC-539
+PASS  6 parallel PATCH severity → no 500, at least one 200, every refusal 409 CONCURRENT_UPDATE
+      409:CONCURRENT_UPDATE, 409:CONCURRENT_UPDATE, 200, 200, 200, 200
+PASS  …no response mentions an unusable body
+      409:CONCURRENT_UPDATE, 409:CONCURRENT_UPDATE, 200, 200, 200, 200
+PASS  4 parallel re-plans → no 500 (201 or 409)
+      201, 201, 409:CONCURRENT_UPDATE, 201
+
+== C2 role spoofing → roles come from the directory ==
+PASS  [c2] POST /api/incidents {scenario_id: A} → new incident in PLANNING
+      201  {"runId":"RUN-A-20261205002342-d425","created":true,"decision":"incident","reason":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","incident":{"id":"INC-540","number":540,"runId":"RUN-A-20 INC-540
+PASS  sre-demo claiming platform-engineer → 403 ROLE_MISMATCH naming the directory role sre-on-call
+      403 ROLE_MISMATCH sre-demo holds the sre-on-call role, not platform-engineer
+PASS  Unknown id claiming platform-engineer → 403 naming who holds it
+      403 ROLE_MISMATCH mallory@evil.example is not in the directory, so it cannot hold the platform-engineer role
+PASS  Unknown id without a role → 403 (holds no approver role), holders named
+      403 ROLE_REQUIRED Approving ACT-1-1 requires the platform-engineer role; mallory@evil.example is unverified. Approval by mallory@evil.example (unverified) does not count: DestinationRule changes need a platform-engineer
+PASS  "autoagent" claiming platform-engineer → 403 (an agent never holds a human role)
+      403 ROLE_MISMATCH Agent "autoagent" cannot hold the platform-engineer role
+PASS  "autoagent" (no role) is detected as an agent → 403 HUMAN_REQUIRED
+      403 HUMAN_REQUIRED Approving ACT-1-1 is a human decision; agent "autoagent" cannot do it
+PASS  "release-Bot" is detected as an agent (case-insensitive) → 403 HUMAN_REQUIRED
+      403 HUMAN_REQUIRED Approving ACT-1-1 is a human decision; agent "release-Bot" cannot do it
+PASS  actor_kind "agent" on a directory id → treated as an agent → 403 HUMAN_REQUIRED
+      403 HUMAN_REQUIRED Approving ACT-1-1 is a human decision; agent "platform-demo" cannot do it
+PASS  actor_kind "system" on a non-platform id → 403 ROLE_MISMATCH
+      403 ROLE_MISMATCH "mallory@evil.example" cannot act as a system actor
+PASS  …incident still PLANNING, no approval recorded
+      PLANNING
+PASS  Unknown id cannot close (403 UNKNOWN_ACTOR naming the directory)
+      403 UNKNOWN_ACTOR Closing an incident requires a person in the directory; mallory@evil.example is not in the directory and holds no role
+PASS  "ci-bot" cannot close (403 HUMAN_REQUIRED)
+      403 HUMAN_REQUIRED Closing an incident is a human decision; agent "ci-bot" cannot do it
+PASS  Unknown id cannot touch the kill switch (403)
+      403 UNKNOWN_ACTOR Changing the autonomy level or the kill switch requires a person in the directory; mallory@evil.example is not in the directory and holds no role
+PASS  "autoagent" cannot raise autonomy (403)
+      403 HUMAN_REQUIRED Raising autonomy L2 → L3 is a human decision; agent "autoagent" cannot do it
+PASS  platform-engineer cannot raise autonomy → 403 ROLE_REQUIRED naming sre-on-call / engineering-manager
+      403 ROLE_REQUIRED Raising autonomy L2 → L3 requires the sre-on-call or engineering-manager role; platform-demo is platform-engineer
+PASS  sre-demo claiming engineering-manager → 403 ROLE_MISMATCH
+      403 ROLE_MISMATCH sre-demo holds the sre-on-call role, not engineering-manager
+PASS  platform-engineer may ENGAGE the kill switch (200)
+      200  {"before":{"autonomy":"L2","killSwitch":false,"effectiveAutonomy":"L2","gitCiDelayMs":0,"updatedBy":"sre-demo","updatedAtMs":1796430212848,"updatedAt":"2026-12-05T00:23:32.848Z","levels":[{"id":"L0","label":"Observe: rea
+PASS  …but not release it (403 ROLE_REQUIRED)
+      403 ROLE_REQUIRED Releasing the kill switch requires the sre-on-call or engineering-manager role; platform-demo is platform-engineer
+PASS  …sre-on-call releases it (200)
+      200  {"before":{"autonomy":"L2","killSwitch":true,"effectiveAutonomy":"L0","gitCiDelayMs":0,"updatedBy":"platform-demo","updatedAtMs":1796430230051,"updatedAt":"2026-12-05T00:23:50.051Z","levels":[{"id":"L0","label":"Observe:
+
+== I1 PUT /api/slo needs a human in the directory ==
+PASS  Agent → 403 HUMAN_REQUIRED (policy unchanged)
+      403 HUMAN_REQUIRED Changing the SLO policy is a human decision; agent "auto-agent" cannot do it
+PASS  No actor → 422 FIELD_REQUIRED (no default actor)
+      422 FIELD_REQUIRED actor is required
+PASS  Unknown id → 403 UNKNOWN_ACTOR
+      403 UNKNOWN_ACTOR Changing the SLO policy requires a person in the directory; mallory@evil.example is not in the directory and holds no role
+PASS  …the SLO config version did not move
+      7 → 7
+
+== I2 verification snapshots: humans only, inside [last execution, now] ==
+PASS  [i2] POST /api/incidents {scenario_id: A} → new incident in PLANNING
+      201  {"runId":"RUN-A-20261205002350-6441","created":true,"decision":"incident","reason":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","incident":{"id":"INC-541","number":541,"runId":"RUN-A-20 INC-541
+PASS  Approve + execute → VERIFYING
+      200  {"incident":{"id":"INC-541","number":541,"runId":"RUN-A-20261205002350-6441","scenarioId":"A","service":"payments-api","summary":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","status":"E / 201  {"replayed":false,"leaseRecovered":false,"outcome":{"status":"applied","detail":"PR #84 opened on revert/a41f9c2-inc-541 in infra/mesh: trafficPolicy.connectionPool.tcp.maxConnections 20 → 200; trafficPolicy.connectionPo
+PASS  Agent reporting snapshots → 403 HUMAN_REQUIRED
+      403 HUMAN_REQUIRED Reporting measured snapshots for a verification is a human decision; agent "auto-agent" cannot do it
+PASS  Snapshots before the last execution → 422 INVALID_FIELD naming snapshots[0].at_ms
+      422 INVALID_FIELD snapshots[0].at_ms is before the last execution
+PASS  Snapshots in the future → 422 INVALID_FIELD
+      422 INVALID_FIELD snapshots[0].at_ms is in the future
+PASS  now_ms not a finite number → 422 INVALID_FIELD
+      422 INVALID_FIELD now_ms must be a finite number (epoch ms)
+PASS  …incident still VERIFYING, no verification recorded
+      VERIFYING
+PASS  Agent may still request a platform-measured verification (no snapshots) → 200
+      200  {"incident":{"id":"INC-541","number":541,"runId":"RUN-A-20261205002350-6441","scenarioId":"A","service":"payments-api","summary":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","status":"V
+
+== I3 attribution claim must match a recorded change: object, field and values ==
+PASS  [i3] POST /api/incidents {scenario_id: A} → new incident in PLANNING
+      201  {"runId":"RUN-A-20261205002357-bc78","created":true,"decision":"incident","reason":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","incident":{"id":"INC-542","number":542,"runId":"RUN-A-20 INC-542
+PASS  Known object, field it never changed → 404 FIELD_NOT_FOUND listing the changed fields
+      404 FIELD_NOT_FOUND DestinationRule/ledger-service has no recorded change to trafficPolicy.connectionPool.tcp.connectTimeout
+PASS  Right field, wrong values → 422 VALUE_MISMATCH naming the recorded 200 → 20
+      422 VALUE_MISMATCH DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections did not change 999 → 1
+PASS  …nothing confirmed
+      null
+PASS  Values sent as numbers are normalised and match → 200 confirmed
+      200  {"incident":{"id":"INC-542","number":542,"runId":"RUN-A-20261205002357-bc78","scenarioId":"A","service":"payments-api","summary":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","status":"P
+
+== I4 plan edits: allow-listed keys, validated values ==
+PASS  [i4] POST /api/incidents {scenario_id: A} → new incident in PLANNING
+      201  {"runId":"RUN-A-20261205002402-88e8","created":true,"decision":"incident","reason":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","incident":{"id":"INC-543","number":543,"runId":"RUN-A-20 INC-543
+PASS  A revert edited to a value it would not restore (to: 150) → 422 INVALID_ARGUMENT
+      422 INVALID_ARGUMENT edits[0].args.to cannot be 150: ACT-1-1 is a revert of a41f9c2, which restores trafficPolicy.connectionPool.tcp.maxConnections to 200
+PASS  A valid edit (to: 200, the restore value) → 201, stored as the plan's own type ("200")
+      201  {"incident":{"id":"INC-543","number":543,"runId":"RUN-A-20261205002402-88e8","scenarioId":"A","service":"payments-api","summary":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","status":"P to="200"
+PASS  args.to = "-1; rm -rf /" → 422 INVALID_ARGUMENT naming edits[0].args.to and the range
+      422 INVALID_ARGUMENT edits[0].args.to must be a whole number 1..1000000
+PASS  Unknown arg → 422 INVALID_ARGUMENT listing the editable ones
+      422 INVALID_ARGUMENT edits[0].args.unknown_arg cannot be edited on ACT-2-1 (roll_back)
+PASS  A fixed arg (field) → 422 INVALID_ARGUMENT
+      422 INVALID_ARGUMENT edits[0].args.field cannot be edited on ACT-2-1 (roll_back)
+PASS  maxConnections to 0 → 422 (must be ≥ 1)
+      422 INVALID_ARGUMENT edits[0].args.to must be a whole number 1..1000000
+PASS  Escalate target outside the platform roles → 422
+      422 INVALID_ARGUMENT edits[0].args.to must be one of sre-on-call, platform-engineer, service-owner, engineering-manager
+PASS  Unknown id cannot edit a plan (403)
+      403 UNKNOWN_ACTOR Creating a plan requires a person in the directory; mallory@evil.example is not in the directory and holds no role
+
+== I5 NUL bytes → 422 INVALID_FIELD, never a 500 ==
+PASS  [i5] POST /api/incidents {scenario_id: A} → new incident in PLANNING
+      201  {"runId":"RUN-A-20261205002414-18c4","created":true,"decision":"incident","reason":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","incident":{"id":"INC-544","number":544,"runId":"RUN-A-20 INC-544
+PASS  NUL in a body string → 422 INVALID_FIELD naming the field
+      422 INVALID_FIELD reason contains a NUL byte
+PASS  NUL in actor → 422 INVALID_FIELD
+      422 INVALID_FIELD actor contains a NUL byte
+PASS  NUL in a route parameter → 422
+      422 INVALID_FIELD parameter "id" contains a NUL byte
+PASS  NUL in a query value (history) → 422
+      422 INVALID_FIELD query parameter "entity" contains a NUL byte
+PASS  NUL in a query value (incidents) → 422
+      422 INVALID_FIELD query parameter "service" contains a NUL byte
+PASS  …no response leaks a database error
+      422,422,422,422,422
+
+== I6 GET /api/history/{entity}: incident, plan, action, config; unknown → 404 ==
+PASS  [i6] POST /api/incidents {scenario_id: A} → new incident in PLANNING
+      201  {"runId":"RUN-A-20261205002419-b51c","created":true,"decision":"incident","reason":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","incident":{"id":"INC-545","number":545,"runId":"RUN-A-20 INC-545
+PASS  History of an incident → 200 with its events
+      200  {"entity":"INC-545","kind":"incident","incidentId":"INC-545","count":8,"events":[{"id":"HIS-EVT-e04cebac-4322-495e-9ef1-744c7fbedaf1","entityId":"INC-545","eventType":"status_changed","actor":"planner","tsMs":17964302651
+PASS  History of a plan → 200, events carry that planId
+      200  {"entity":"PLAN-545-1","kind":"plan","incidentId":"INC-545","count":1,"events":[{"id":"HIS-EVT-88655fe0-edd1-4b26-8253-3d9b8c975ba2","entityId":"INC-545","eventType":"plan_proposed","actor":"planner","tsMs":1796430265124
+PASS  History of an action (scoped to the incident) → 200
+      200  {"entity":"ACT-1-1","kind":"action","incidentId":"INC-545","count":2,"events":[{"id":"HIS-EVT-9a603922-926a-42ca-9c1a-ac147b2bfc6f","entityId":"INC-545","eventType":"approval_requested","actor":"auto-agent","tsMs":179643
+PASS  History of platform-settings → 200
+      200  {"entity":"platform-settings","kind":"config","incidentId":null,"count":200,"events":[{"id":"EVT-290b19e2-5fee-46e6-bfaa-36ae38cd9e32","entityId":"platform-settings","eventType":"kill_switch","actor":"sre-demo","tsMs":17
+PASS  Unknown incident → 404 INCIDENT_NOT_FOUND
+      404 INCIDENT_NOT_FOUND Incident "INC-999999" was not found
+PASS  Unknown plan → 404 PLAN_NOT_FOUND
+      404 PLAN_NOT_FOUND Plan "PLAN-999999-9" was not found
+PASS  Unknown action → 404 ACTION_NOT_FOUND
+      404 ACTION_NOT_FOUND Action "ACT-99-99" was not found on INC-545
+PASS  Unknown entity → 404 on both /api/history/{entity} and ?entity=
+      404 ENTITY_NOT_FOUND No entity "no-such-entity" has a history / 404 ENTITY_NOT_FOUND No entity "no-such-entity" has a history
+PASS  ?entity= answers like the path form
+      10 vs 10
+
+== M1 refusals are recorded ==
+PASS  [m1] POST /api/incidents {scenario_id: A} → new incident in PLANNING
+      201  {"runId":"RUN-A-20261205002426-9342","created":true,"decision":"incident","reason":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","incident":{"id":"INC-546","number":546,"runId":"RUN-A-20 INC-546
+PASS  Verify while PLANNING → 409 INVALID_TRANSITION, transition_refused recorded (command record_verification)
+      409 INVALID_TRANSITION Cannot record a verification while the incident is PLANNING
+PASS  Re-plan → new plan version
+      201  {"incident":{"id":"INC-546","number":546,"runId":"RUN-A-20261205002426-9342","scenarioId":"A","service":"payments-api","summary":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","status":"P
+PASS  Approve on the replaced plan → 409 PLAN_SUPERSEDED, transition_refused recorded
+      409 PLAN_SUPERSEDED Plan PLAN-546-1 was replaced by PLAN-546-2
+PASS  Execute an action of the replaced plan → 409 PLAN_SUPERSEDED, action_refused recorded, still PLANNING
+      409 PLAN_SUPERSEDED ACT-1-3 belongs to PLAN-546-1, which was replaced by PLAN-546-2
+PASS  [misc] POST /api/incidents {scenario_id: A} → new incident in PLANNING
+      201  {"runId":"RUN-A-20261205002431-788c","created":true,"decision":"incident","reason":"payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page","incident":{"id":"INC-547","number":547,"runId":"RUN-A-20 INC-547
+
+== M2 body size limit ==
+PASS  2 MB body → 413 PAYLOAD_TOO_LARGE
+      413 PAYLOAD_TOO_LARGE Request body is larger than 1000000 bytes
+PASS  Deeply nested body → 422, not a 500
+      422 INVALID_FIELD pad[0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0] is nested too deeply
+
+== M3 wrong types → INVALID_FIELD, unknown fields → UNKNOWN_FIELD ==
+PASS  POST /api/incidents {run_id: 5} → 422 INVALID_FIELD
+      422 INVALID_FIELD run_id must be a non-empty string
+PASS  Approval with an unknown field → 422 UNKNOWN_FIELD
+      422 UNKNOWN_FIELD Unknown field: approved
+PASS  Action with an unknown field (force) → 422 UNKNOWN_FIELD
+      422 UNKNOWN_FIELD Unknown field: force
+PASS  Closure with an unknown field → 422 UNKNOWN_FIELD
+      422 UNKNOWN_FIELD Unknown field: skip_verification
+PASS  Settings with an unknown field → 422 UNKNOWN_FIELD
+      422 UNKNOWN_FIELD Unknown field: autonomy_override
+PASS  budget_consumed as a string → 422 INVALID_FIELD
+      422 INVALID_FIELD budget_consumed must be a number ≥ 0
+PASS  dry_run as a string → 422 INVALID_FIELD
+      422 INVALID_FIELD dry_run must be a boolean
+
+== M4 trajectory of an unknown run ==
+PASS  ?run=AGR-nope → 404 RUN_NOT_FOUND
+      404 RUN_NOT_FOUND Agent run "AGR-nope" was not found on INC-547
+
+== M5 observation windows and unknown services ==
+PASS  from (ms) / to (ISO) → only requests inside the window
+      400 of 30000 in [1796241602000, 1796241605000]
+PASS  from=yesterday → 422 INVALID_FIELD
+      422 INVALID_FIELD from "yesterday" is not a time
+PASS  GET /api/incidents?service=no-such-service → 404 SERVICE_NOT_FOUND
+      404 SERVICE_NOT_FOUND Service "no-such-service" was not found
+PASS  …a known service still lists (200)
+      200  {"count":200,"newlyCreated":[],"incidents":[{"id":"INC-547","number":547,"runId":"RUN-A-20261205002431-788c","scenarioId":"A","service":"payments-api","summary":"payments-api: 14.20% user-visible errors (4,260 of 30,000)
+
+== M6 human checkpoints need a rationale ==
+PASS  Approve without a reason → 422 FIELD_REQUIRED (reason), nothing approved
+      422 FIELD_REQUIRED reason is required: an approval is recorded with its rationale
+PASS  Reject without a reason → 422 FIELD_REQUIRED
+      422 FIELD_REQUIRED reason is required: a rejection is recorded with its rationale
+PASS  Settings change without a reason → 422 FIELD_REQUIRED
+      422 FIELD_REQUIRED reason is required: a change to the platform's controls is recorded with its rationale
+
+== Scenario catalog: a catalog entry that cannot be replayed is not "not found" ==
+PASS  POST /api/scenarios/R8-72H/play → 422 NOT_REPLAYABLE with the catalog reason
+      422 NOT_REPLAYABLE Scenario "R8-72H" exists but cannot be replayed
+PASS  POST /api/incidents {scenario_id: R8-72H} → 422 NOT_REPLAYABLE
+      422 NOT_REPLAYABLE Scenario "R8-72H" exists but cannot be replayed
+PASS  Unknown scenario id → still 404 SCENARIO_NOT_FOUND
+      404 SCENARIO_NOT_FOUND Scenario "NO-SUCH-SCENARIO" was not found
+PASS  …and via POST /api/incidents → 404 SCENARIO_NOT_FOUND
+      404 SCENARIO_NOT_FOUND Scenario "NO-SUCH-SCENARIO" was not found
+
+== M7 one meaning per error code ==
+PASS  "action" not matching the action → 422 ACTION_FIELD_MISMATCH (ACTION_MISMATCH stays the 409 state conflict)
+      422 ACTION_FIELD_MISMATCH "action": "restart" does not match ACT-1-1, which is roll_back
+
+      (cleanup: removed 0 operator correction(s) recorded by 9 incident(s))
+PASS  Settings restored: L2, kill switch off
+      200  {"before":{"autonomy":"L2","killSwitch":false,"effectiveAutonomy":"L2","gitCiDelayMs":0,"updatedBy":"sre-demo","updatedAtMs":1796430230257,"updatedAt":"2026-12-05T00:23:50.257Z","levels":[{"id":"L0","label":"Observe: rea
+
+ALL API SECURITY CHECKS PASSED
+
+## pnpm check:api
+exit=0
+ALL API CHECKS PASSED
+PASS lines: 115, FAIL lines: 0
+
+## pnpm check:replay
+exit=0
+All replay checks passed
+PASS lines: 0, FAIL lines: 0

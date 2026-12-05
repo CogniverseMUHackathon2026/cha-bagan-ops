@@ -12,6 +12,13 @@
 // Every file content the mesh has applied is also kept by content hash under demo-mesh/.state/blobs/<sha256>, so an
 // approved revert (runtime/remediator.mjs) can restore the exact previous file. A change the remediator announced
 // with expectChange() is recorded as the platform's own revision (a service account), not as a human edit.
+//
+// GitOps mode (start.mjs --gitops, runtime/gitops-controller.mjs): meshDir is the controller's live directory
+// (.state/cluster/mesh), not the working tree. The controller announces each write with expectChange() and a
+// `gitops_sync` / `gitops_self_heal` / `gitops_reapply` attribution carrying the per-commit revisions it computed
+// from Git; those are recorded as source "gitops" (repository = repositoryId, full commit SHA, author, merger and
+// commit / merge / sync times kept apart, errata 10). Any other change in the live directory is an out-of-band
+// "kubectl edit": source "k8s_audit". Service code (services/*.mjs) keeps the working-tree rules in both modes.
 
 import { createHash, randomBytes } from "node:crypto";
 import { execFile } from "node:child_process";
@@ -67,10 +74,18 @@ export function flattenObject(obj) {
 export class ChangeWatcher {
   /**
    * @param {{ meshDir: string, servicesDir: string, repoRoot: string, pollMs?: number,
-   *           onMesh?: (mesh) => void, onCode?: (service, version) => void, log?: (rec) => void, now?: () => number }} opts
+   *           onMesh?: (mesh) => void, onCode?: (service, version) => void, log?: (rec) => void, now?: () => number,
+   *           statePath?: string, repositoryId?: string, gitopsMode?: boolean, revisionPrefix?: string }} opts
    */
   constructor(opts) {
     this.meshDir = opts.meshDir;
+    /** Repository id of the mesh objects' git revisions (working-tree mode: "demo-mesh/mesh"). */
+    this.repositoryId = opts.repositoryId ?? "demo-mesh/mesh";
+    /** GitOps mode: meshDir is the controller's live directory; mesh changes there are never "from the working tree". */
+    this.gitopsMode = opts.gitopsMode === true;
+    this.revisionPrefix = opts.revisionPrefix ?? "CFG-L";
+    /** True once init() has read the baseline (the GitOps controller only asks for scans after that). */
+    this.ready = false;
     this.servicesDir = opts.servicesDir;
     this.repoRoot = opts.repoRoot;
     this.pollMs = opts.pollMs ?? 1000;
@@ -251,8 +266,58 @@ export class ChangeWatcher {
     this.head = ((await git(this.repoRoot, ["rev-parse", "HEAD"])) ?? "").trim() || null;
     const restored = await this.restore();
     await this.scan(!restored);
+    // A baseline records nothing, so announcements made before it (the GitOps controller's first sync) are spent.
+    if (!restored) this.expected.clear();
     await this.save(true);
+    this.ready = true;
     return this;
+  }
+
+  /** Forget what is known about `abs`'s mtime, so the next scan re-reads it and compares by content. */
+  invalidate(abs) {
+    const rec = this.files.get(abs);
+    if (rec) rec.mtimeMs = -1;
+  }
+
+  /** Scan now (waits for a scan already running), so a write just made is recorded before the caller goes on. */
+  async scanNow() {
+    while (this.busy) await new Promise((r) => setTimeout(r, 10));
+    await this.tick();
+  }
+
+  /**
+   * Git history that reached the cluster without changing the live file (it already had the value): recorded as
+   * gitops revisions of `abs` all the same, because R11's revert analysis needs every commit.
+   */
+  recordGitOpsRevisions(abs, descriptors) {
+    const rec = this.files.get(abs);
+    const plural = rec?.plural ?? relative(this.meshDir, abs).split(/[\\/]/)[0];
+    const objectKind = MESH_KINDS[plural] ?? "File";
+    const objectName = (rec?.obj?.metadata?.name && String(rec.obj.metadata.name)) || rec?.name || abs.split(/[\\/]/).pop().replace(/\.json$/, "");
+    const detected = this.now();
+    const out = [];
+    for (const d of descriptors ?? []) {
+      out.push(
+        this.newRevision({
+          abs,
+          hash: rec?.hash ?? null,
+          prevHash: rec?.hash ?? null,
+          plural,
+          objectKind,
+          objectName,
+          relPath: d.path ?? rec?.rel ?? relative(this.meshDir, abs).split("\\").join("/"),
+          repository: this.repositoryId,
+          field: d.field,
+          previousValue: d.previousValue,
+          currentValue: d.currentValue,
+          detected,
+          gitops: d,
+          applyText: "",
+        }),
+      );
+    }
+    if (out.length) this.dirty = true;
+    return out;
   }
 
   async restore() {
@@ -443,7 +508,13 @@ export class ChangeWatcher {
     const fields = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => before[k] !== after[k]);
     const detected = this.now();
     const platform = this.takeExpected(abs, r?.hash ?? null);
-    const origin = obj && !platform ? await this.originOf(abs, r.hash) : null;
+    if (isGitOpsAttribution(platform)) {
+      this.recordGitOpsApply(abs, rec, objKind, name, fields, before, after, r, detected, platform);
+      this.onMesh(this.meshState());
+      return;
+    }
+    // GitOps mode: the live directory is not the working tree, so a change there is never a commit (kubectl edit).
+    const origin = obj && !platform && !this.gitopsMode ? await this.originOf(abs, r.hash) : null;
     for (const field of fields) {
       const rev = this.newRevision({
         abs,
@@ -454,7 +525,7 @@ export class ChangeWatcher {
         objectKind: objKind,
         objectName: name,
         relPath: rec.rel,
-        repository: "demo-mesh/mesh",
+        repository: this.repositoryId,
         field,
         previousValue: before[field] ?? "(absent)",
         currentValue: after[field] ?? "(absent)",
@@ -465,6 +536,45 @@ export class ChangeWatcher {
       this.log({ tsMs: detected, service: "demo-mesh-sync", level: "info", message: `demo-mesh-sync: applied ${rec.rel} (${field} ${rev.previousValue} → ${rev.currentValue})`, traceId: null });
     }
     this.onMesh(this.meshState());
+  }
+
+  /**
+   * The GitOps controller wrote this file. Its per-commit revisions (computed from Git) are recorded as they are; a
+   * field the write changed that no commit explains (live drift the sync or self-heal overwrote) is recorded as the
+   * controller's own re-apply of the synced revision, naming the out-of-band revision it replaced when known.
+   */
+  recordGitOpsApply(abs, rec, objKind, name, fields, before, after, r, detected, at) {
+    const descriptors = Array.isArray(at.revisions) ? at.revisions : [];
+    const covered = new Set(descriptors.map((d) => d.field));
+    const base = { abs, hash: r?.hash ?? null, prevHash: rec.hash ?? null, plural: rec.plural, objectKind: objKind, objectName: name, relPath: rec.rel, repository: this.repositoryId, detected, applyText: "" };
+    for (const d of descriptors) {
+      const rev = this.newRevision({ ...base, relPath: d.path ?? rec.rel, field: d.field, previousValue: d.previousValue, currentValue: d.currentValue, gitops: d });
+      this.log({ tsMs: detected, service: "demo-mesh-sync", level: "info", message: `demo-mesh-sync: synced ${rev.path} (${d.field} ${rev.previousValue} → ${rev.currentValue}) from commit ${String(d.commitSha).slice(0, 7)} → ${rev.id}`, traceId: null });
+    }
+    const short = String(at.revision ?? "").slice(0, 7);
+    for (const field of fields) {
+      if (covered.has(field)) continue;
+      const replaced = at.reverted?.[field] ?? null;
+      const message =
+        at.kind === "gitops_self_heal"
+          ? `self-heal: re-applied ${short} over out-of-band change ${replaced ?? "(unrecorded)"}`
+          : at.kind === "gitops_reapply"
+            ? `reconcile: re-applied ${short} over out-of-band change ${replaced ?? "(unrecorded)"}`
+            : `sync: applied ${short}${replaced ? ` over out-of-band change ${replaced}` : ""}`;
+      const g = {
+        commitSha: at.revision,
+        author: at.author ?? at.controller ?? "demo-mesh-sync",
+        authorKind: at.authorKind ?? "bot",
+        mergedBy: undefined,
+        committedAtMs: at.committedAtMs ?? detected,
+        mergedAtMs: at.mergedAtMs,
+        message,
+        isEmergency: false,
+        trigger: at.kind,
+      };
+      const rev = this.newRevision({ ...base, field, previousValue: before[field] ?? "(absent)", currentValue: after[field] ?? "(absent)", gitops: g });
+      this.log({ tsMs: detected, service: "demo-mesh-sync", level: "info", message: `demo-mesh-sync: ${message.split(":")[0]} ${rev.path} (${field} ${rev.previousValue} → ${rev.currentValue}) → ${rev.id}`, traceId: null });
+    }
   }
 
   async checkCodeFile(svc, baseline) {
@@ -515,7 +625,7 @@ export class ChangeWatcher {
   }
 
   newRevision(a) {
-    const id = `CFG-L${String(++this.seq).padStart(4, "0")}`;
+    const id = `${this.revisionPrefix}${String(++this.seq).padStart(4, "0")}`;
     const rev = {
       id,
       field: a.field,
@@ -534,7 +644,8 @@ export class ChangeWatcher {
       gitRepository: a.repository,
       applyText: a.applyText,
     };
-    if (a.platform) this.asPlatform(rev, a.detected, a.platform);
+    if (a.gitops) this.asGitOps(rev, a.gitops);
+    else if (a.platform) this.asPlatform(rev, a.detected, a.platform);
     else if (a.origin) this.asGit(rev, a.origin);
     else this.asAudit(rev, a.detected);
     this.revisions.push(rev);
@@ -558,6 +669,28 @@ export class ChangeWatcher {
     });
   }
 
+  /**
+   * A change the GitOps controller applied from Git (§8 of the GitOps design): the repository's id and repo-relative
+   * path, the full commit SHA, author and merger kept apart, and commit / merge / sync times recorded separately.
+   */
+  asGitOps(rev, g) {
+    Object.assign(rev, {
+      source: "gitops",
+      repository: this.repositoryId,
+      path: g.path ?? rev.relPath,
+      commitSha: g.commitSha,
+      author: g.author,
+      authorKind: g.authorKind ?? "human",
+      mergedBy: g.mergedBy,
+      committedAtMs: g.committedAtMs,
+      mergedAtMs: g.mergedAtMs,
+      message: g.message,
+      isEmergency: g.isEmergency === true,
+      gitopsTrigger: g.trigger ?? "gitops_sync",
+      ...(g.mergeCommitSha ? { mergeCommitSha: g.mergeCommitSha } : {}),
+    });
+  }
+
   asAudit(rev, detected) {
     Object.assign(rev, {
       source: "k8s_audit",
@@ -567,7 +700,10 @@ export class ChangeWatcher {
       author: this.userEmail ?? "developer@demo-mesh.local",
       committedAtMs: detected,
       mergedAtMs: undefined,
-      message: `${rev.applyText} (working-tree change, not committed)`,
+      message:
+        this.gitopsMode && rev.objectKind !== "Deployment"
+          ? `kubectl edit ${rev.objectKind.toLowerCase()}/${rev.objectName} -n ${NAMESPACE} (out-of-band change to the live cluster, not in Git)`
+          : `${rev.applyText} (working-tree change, not committed)`,
       isEmergency: false,
     });
   }
@@ -600,6 +736,8 @@ export class ChangeWatcher {
       for (const rev of this.revisions) {
         // The platform's own reverts stay service-account changes even when the file later matches a commit.
         if (rev.source !== "k8s_audit" || rev.authorKind === "service_account" || !rev.abs || !rev.hash) continue;
+        // GitOps mode: a live-directory edit never becomes a commit (Git reaches the cluster through the controller).
+        if (this.gitopsMode && rev.objectKind !== "Deployment") continue;
         let cur;
         try {
           cur = sha(await readFile(rev.abs));
@@ -620,3 +758,6 @@ export class ChangeWatcher {
   }
 }
 
+const GITOPS_ATTRIBUTIONS = new Set(["gitops_sync", "gitops_self_heal", "gitops_reapply"]);
+/** An expectChange() attribution from the GitOps controller (not a platform revert). */
+export const isGitOpsAttribution = (at) => !!at && GITOPS_ATTRIBUTIONS.has(at.kind);

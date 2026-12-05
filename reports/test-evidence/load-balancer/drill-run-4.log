@@ -1,0 +1,49 @@
+
+ RUN  v5.1.2 D:/CODING/MU-hackathon
+
+stdout | tests/chaos/chaos.test.ts > chaos R17: one API instance killed behind nginx mid-incident (CHAOS_LB=1, real servers) > kill api-3002 after the effect is recorded but before the incident moves on: the retry is a replay and the incident is not stranded
+[lb-drill +214.1s] incident INC-571 (run RUN-A-20261205002850-dd15) EXECUTING, action ACT-1-1
+
+stdout | tests/chaos/chaos.test.ts > chaos R17: one API instance killed behind nginx mid-incident (CHAOS_LB=1, real servers) > kill api-3002 after the effect is recorded but before the incident moves on: the retry is a replay and the incident is not stranded
+[lb-drill +214.2s] mid-action ledger {"prs":[{"number":89,"status":"synced"}],"clusterChanges":[{"field":"trafficPolicy.connectionPool.tcp.maxConnections","before":"20","after":"200","channel":"gitops_sync"},{"field":"trafficPolicy.connectionPool.http.http1MaxPendingRequests","before":"10","after":"1024","channel":"gitops_sync"}],"idempotency":{"status":"DONE","leaseExpired":false,"replays":0,"leaseRecovered":0},"events":{},"incidentStatus":"EXECUTING"}
+[lb-drill +214.7s] killed api-3002 (pid 22816)
+
+stdout | tests/chaos/chaos.test.ts > chaos R17: one API instance killed behind nginx mid-incident (CHAOS_LB=1, real servers) > kill api-3002 after the effect is recorded but before the incident moves on: the retry is a replay and the incident is not stranded
+[lb-drill +215.3s] retry via LB: 200 replayed=true upstream=3001 incident=EXECUTING
+
+stdout | tests/chaos/chaos.test.ts > chaos R17: one API instance killed behind nginx mid-incident (CHAOS_LB=1, real servers) > kill api-3002 after the effect is recorded but before the incident moves on: the retry is a replay and the incident is not stranded
+[lb-drill +215.4s] final ledger {"prs":[{"number":89,"status":"synced"}],"clusterChanges":[{"field":"trafficPolicy.connectionPool.tcp.maxConnections","before":"20","after":"200","channel":"gitops_sync"},{"field":"trafficPolicy.connectionPool.http.http1MaxPendingRequests","before":"10","after":"1024","channel":"gitops_sync"}],"idempotency":{"status":"DONE","leaseExpired":false,"replays":1,"leaseRecovered":0},"events":{"action_replayed":1},"incidentStatus":"EXECUTING"}
+
+ ❯ tests/chaos/chaos.test.ts (17 tests | 1 failed | 14 skipped) 218741ms
+   ❯ chaos R17: one API instance killed behind nginx mid-incident (CHAOS_LB=1, real servers) (3)
+     × kill api-3002 after the effect is recorded but before the incident moves on: the retry is a replay and the incident is not stranded 8593ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/chaos/chaos.test.ts > chaos R17: one API instance killed behind nginx mid-incident (CHAOS_LB=1, real servers) > kill api-3002 after the effect is recorded but before the incident moves on: the retry is a replay and the incident is not stranded
+AssertionError: action_executed recorded once for the applied effect: expected +0 to be 1 // Object.is equality
+
+- Expected
++ Received
+
+- 1
++ 0
+
+ ❯ tests/chaos/chaos.test.ts:546:105
+    544|       expect(new Set(fields).size).toBe(fields.length);
+    545|       // Not lost: the execution the dead instance performed reaches t…
+    546|       expect(after.events.action_executed ?? 0, "action_executed recor…
+       |                                                                                                         ^
+    547|       expect(after.incidentStatus, "the incident must not stay EXECUTI…
+    548|     });
+ ❯ Module.withDrillSettings tests/chaos/lbDrill.ts:297:12
+ ❯ tests/chaos/chaos.test.ts:505:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 passed | 14 skipped (17)
+   Start at  06:25:18
+   Duration  220.69s (tests 99%)
+

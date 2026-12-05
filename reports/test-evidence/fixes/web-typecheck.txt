@@ -1,0 +1,39 @@
+$ tsc --noEmit
+src/app/api/gitops/remediations/[rid]/route.ts(5,35): error TS2307: Cannot find module '@/server/gitops/remediations' or its corresponding type declarations.
+src/app/api/gitops/remediations/route.ts(5,34): error TS2307: Cannot find module '@/server/gitops/remediations' or its corresponding type declarations.
+src/app/api/incidents/[id]/gitops/[rid]/cancel/route.ts(4,42): error TS2307: Cannot find module '@/server/gitops/remediations' or its corresponding type declarations.
+src/app/api/incidents/[id]/gitops/[rid]/decision/route.ts(4,29): error TS2307: Cannot find module '@/server/gitops/remediations' or its corresponding type declarations.
+src/app/api/incidents/[id]/gitops/route.ts(5,38): error TS2307: Cannot find module '@/server/gitops/remediations' or its corresponding type declarations.
+src/server/gitops/connections.ts(9,35): error TS2307: Cannot find module '@ops/adapters/src/git/factory' or its corresponding type declarations.
+src/server/gitops/connections.ts(139,23): error TS2339: Property 'gitops' does not exist on type 'IncidentCtx'.
+src/server/gitops/connections.ts(146,49): error TS2339: Property 'gitops' does not exist on type 'IncidentCtx'.
+src/server/gitops/connections.ts(147,69): error TS7006: Parameter 'c' implicitly has an 'any' type.
+src/server/gitops/connections.ts(165,29): error TS2339: Property 'gitops' does not exist on type 'IncidentCtx'.
+src/server/gitops/connections.ts(193,32): error TS2339: Property 'gitops' does not exist on type 'IncidentCtx'.
+src/server/gitops/connections.ts(214,19): error TS2339: Property 'gitops' does not exist on type 'IncidentCtx'.
+src/server/gitops/connections.ts(279,29): error TS2339: Property 'gitops' does not exist on type 'IncidentCtx'.
+src/server/gitops/connections.ts(297,23): error TS2339: Property 'gitops' does not exist on type 'IncidentCtx'.
+src/server/gitops/connections.ts(323,27): error TS2339: Property 'gitops' does not exist on type 'IncidentCtx'.
+src/server/gitops/controllers.ts(179,13): error TS2339: Property 'gitops' does not exist on type 'IncidentCtx'.
+src/server/gitops/controllers.ts(181,38): error TS2339: Property 'gitops' does not exist on type 'IncidentCtx'.
+src/server/gitops/controllers.ts(182,32): error TS2339: Property 'gitops' does not exist on type 'IncidentCtx'.
+src/server/gitops/controllers.ts(187,44): error TS2339: Property 'gitops' does not exist on type 'IncidentCtx'.
+src/server/gitops/controllers.ts(215,26): error TS2339: Property 'gitops' does not exist on type 'IncidentCtx'.
+src/server/gitops/controllers.ts(218,28): error TS7006: Parameter 'c' implicitly has an 'any' type.
+src/server/gitops/route.ts(113,23): error TS2339: Property 'gitops' does not exist on type 'IncidentCtx'.
+src/server/gitops/route.ts(123,92): error TS2322: Type 'GitRoute<RoutableConnection>' is not assignable to type 'GitRoute<GitOpsConnection>'.
+  Type '{ kind: "gitops"; connection: RoutableConnection; }' is not assignable to type 'GitRoute<GitOpsConnection>'.
+    Type '{ kind: "gitops"; connection: RoutableConnection; }' is not assignable to type '{ kind: "gitops"; connection: GitOpsConnection; }'.
+      Types of property 'connection' are incompatible.
+        Type 'RoutableConnection' is missing the following properties from type 'GitOpsConnection': provider, locator, targetBranch, auth, and 9 more.
+src/server/gitops/route.ts(126,41): error TS2339: Property 'gitops' does not exist on type 'IncidentCtx'.
+src/server/gitops/route.ts(130,3): error TS2322: Type 'GitRoute<RoutableConnection>' is not assignable to type 'GitRoute<GitOpsConnection>'.
+  Type '{ kind: "gitops"; connection: RoutableConnection; }' is not assignable to type 'GitRoute<GitOpsConnection>'.
+    Type '{ kind: "gitops"; connection: RoutableConnection; }' is not assignable to type '{ kind: "gitops"; connection: GitOpsConnection; }'.
+      Types of property 'connection' are incompatible.
+        Type 'RoutableConnection' is missing the following properties from type 'GitOpsConnection': provider, locator, targetBranch, auth, and 9 more.
+../../packages/adapters/src/git/gitCli.ts(123,11): error TS2741: Property 'NODE_ENV' is missing in type '{}' but required in type 'ProcessEnv'.
+D:\CODING\MU-hackathon\apps\web:
+[ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL] web@0.1.0 typecheck: `tsc --noEmit`
+Exit status 2
+web typecheck exit=2

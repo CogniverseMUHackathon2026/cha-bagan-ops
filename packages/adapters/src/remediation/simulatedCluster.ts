@@ -31,6 +31,18 @@ export interface ClusterChange {
 
 export const objectRefOf = (r: Pick<ConfigRevision, "objectKind" | "objectName">) => `${r.objectKind}/${r.objectName}`;
 
+/**
+ * Runs fn in one transaction: a new one on a pool (sql.begin), a savepoint inside a caller's transaction (the
+ * worker passes its own), so the writes commit together or not at all. R17: an API instance killed between two
+ * writes must not leave half an effect behind (a changed value without its change record, or one field of a
+ * multi-field revert); Postgres aborts the open transaction when the dead client's connection goes away.
+ */
+export async function atomically<T>(sql: Sql | any, fn: (tx: any) => Promise<T>): Promise<T> {
+  if (typeof sql.begin === "function") return sql.begin(fn);
+  if (typeof sql.savepoint === "function") return sql.savepoint(fn);
+  return fn(sql);
+}
+
 export class SimulatedCluster {
   constructor(
     /** A pool or a transaction: the worker passes its transaction so effects commit with the outbox mark. */
@@ -48,6 +60,11 @@ export class SimulatedCluster {
         VALUES (${this.runId}, ${objectRefOf(r)}, ${r.field}, ${r.currentValue}, ${"seed:" + r.id})
         ON CONFLICT (run_id, object_ref, field) DO NOTHING`;
     }
+  }
+
+  /** The same cluster bound to a transaction (or pool), so several changes can commit together. */
+  withSql(sql: Sql | any): SimulatedCluster {
+    return new SimulatedCluster(sql, this.runId);
   }
 
   async get(objectRef: string, field: string): Promise<string | null> {
@@ -72,19 +89,24 @@ export class SimulatedCluster {
    * recorded change again without touching the object (idempotent at the adapter too).
    */
   async set(objectRef: string, field: string, value: string, key: string, channel: ClusterChannel, by: string): Promise<{ before: string | null; after: string; replayed: boolean }> {
-    const [prior] = await this.sql`
-      SELECT before, after FROM sim_cluster_changes WHERE run_id = ${this.runId} AND idempotency_key = ${key} AND object_ref = ${objectRef} AND field = ${field}`;
-    if (prior) return { before: prior.before, after: prior.after, replayed: true };
-    const before = await this.get(objectRef, field);
-    await this.sql`
-      INSERT INTO sim_cluster_objects (run_id, object_ref, field, value, updated_by)
-      VALUES (${this.runId}, ${objectRef}, ${field}, ${value}, ${by})
-      ON CONFLICT (run_id, object_ref, field) DO UPDATE SET value = EXCLUDED.value, version = sim_cluster_objects.version + 1,
-        updated_by = EXCLUDED.updated_by, updated_at = now()`;
-    await this.sql`
-      INSERT INTO sim_cluster_changes (run_id, idempotency_key, object_ref, field, before, after, channel)
-      VALUES (${this.runId}, ${key}, ${objectRef}, ${field}, ${before}, ${value}, ${channel})`;
-    return { before, after: value, replayed: false };
+    // The new value and its change record commit together: a value changed without a record could not be undone,
+    // and a retry would read it as "the world changed since the plan" (R17 kill drill).
+    return atomically(this.sql, async (tx) => {
+      const [prior] = await tx`
+        SELECT before, after FROM sim_cluster_changes WHERE run_id = ${this.runId} AND idempotency_key = ${key} AND object_ref = ${objectRef} AND field = ${field}`;
+      if (prior) return { before: prior.before, after: prior.after, replayed: true };
+      const [cur] = await tx`SELECT value FROM sim_cluster_objects WHERE run_id = ${this.runId} AND object_ref = ${objectRef} AND field = ${field}`;
+      const before = cur ? (cur.value as string) : null;
+      await tx`
+        INSERT INTO sim_cluster_objects (run_id, object_ref, field, value, updated_by)
+        VALUES (${this.runId}, ${objectRef}, ${field}, ${value}, ${by})
+        ON CONFLICT (run_id, object_ref, field) DO UPDATE SET value = EXCLUDED.value, version = sim_cluster_objects.version + 1,
+          updated_by = EXCLUDED.updated_by, updated_at = now()`;
+      await tx`
+        INSERT INTO sim_cluster_changes (run_id, idempotency_key, object_ref, field, before, after, channel)
+        VALUES (${this.runId}, ${key}, ${objectRef}, ${field}, ${before}, ${value}, ${channel})`;
+      return { before, after: value, replayed: false };
+    });
   }
 
   /** Undo every field a key changed, restoring the recorded `before` values (Command.undo). */

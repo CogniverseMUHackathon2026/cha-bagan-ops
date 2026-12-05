@@ -1,0 +1,27 @@
+{
+  "page": "changes-s-A",
+  "url": "http://localhost:3000/changes?s=A",
+  "httpStatus": 200,
+  "navError": null,
+  "loadMs": 4695,
+  "consoleMessages": [],
+  "pageErrors": [],
+  "failedRequests": [],
+  "nonGetRequests": [],
+  "detailsExpanded": 0,
+  "dom": {
+    "title": "Changes · Cha-Bagan Ops",
+    "h1": [
+      "Every change to the mesh. And the one that broke it."
+    ],
+    "mainTextLength": 2844,
+    "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 21 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K A Replay Connection pool collapsed SR Changes Every change to the mesh. And the one that broke it. Commits, GitOps syncs, cluster edits and flag flips from the replayed window, newe",
+    "alerts": [],
+    "errorPhrases": [],
+    "brokenImgs": [],
+    "loadingIndicatorsRemaining": 0,
+    "detailsCount": 0,
+    "docHeight": 1667
+  },
+  "screenshot": "changes-s-A.png"
+}

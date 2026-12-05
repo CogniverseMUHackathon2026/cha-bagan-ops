@@ -1,0 +1,193 @@
+[
+  {
+    "at": "2026-12-04T23:59:32.373Z",
+    "event": "replay planned",
+    "run": "A-chaos-r7-mx9nb3v1",
+    "speed": 2,
+    "window": [
+      "2026-12-04T23:59:35.173Z",
+      "2026-12-05T00:02:05.173Z"
+    ],
+    "batches": 38,
+    "expected": {
+      "requests": 30000,
+      "errorRequests": 4260,
+      "requestSeries": 6,
+      "metricSeries": 8,
+      "logs": 3,
+      "spans": 5,
+      "traces": 2,
+      "errorTraceIds": [
+        "8a0bfb810e642ba6559c67e2792f216c"
+      ],
+      "nonErrorTraceIds": [
+        "709d0977fea1ce35c90dbef73fd15087"
+      ],
+      "exemplars": 1
+    },
+    "spoolDir": "C:\\Users\\munna\\AppData\\Local\\Temp\\cha-bagan-obs-spool-Up6iC4"
+  },
+  {
+    "at": "2026-12-05T00:00:12.700Z",
+    "event": "docker compose stop otel-collector"
+  },
+  {
+    "at": "2026-12-05T00:00:32.280Z",
+    "event": "collector stopped",
+    "healthUp": false
+  },
+  {
+    "at": "2026-12-05T00:00:42.713Z",
+    "event": "during outage",
+    "collector": "down",
+    "degraded": true,
+    "alert": "inactive",
+    "readDegraded": true,
+    "servedBy": [
+      "metrics:fallback",
+      "logs:fallback",
+      "traces:fallback"
+    ],
+    "readLabel": "telemetry degraded: reading metrics, logs, traces from the Postgres copy (last-known source) (Prometheus holds no metrics for this run (no_data: not replayed, or lost in the pipeline); the OpenTelemetry Collector is down",
+    "sentOk": 12,
+    "spooled": 6
+  },
+  {
+    "at": "2026-12-05T00:00:53.193Z",
+    "event": "during outage",
+    "collector": "down",
+    "degraded": true,
+    "alert": "pending",
+    "readDegraded": true,
+    "servedBy": [
+      "metrics:fallback",
+      "logs:fallback",
+      "traces:fallback"
+    ],
+    "readLabel": "telemetry degraded: reading metrics, logs, traces from the Postgres copy (last-known source) (Prometheus holds no metrics for this run (no_data: not replayed, or lost in the pipeline); the OpenTelemetry Collector is down",
+    "sentOk": 12,
+    "spooled": 8
+  },
+  {
+    "at": "2026-12-05T00:01:03.581Z",
+    "event": "during outage",
+    "collector": "down",
+    "degraded": true,
+    "alert": "firing",
+    "readDegraded": true,
+    "servedBy": [
+      "metrics:fallback",
+      "logs:fallback",
+      "traces:fallback"
+    ],
+    "readLabel": "telemetry degraded: reading metrics, logs, traces from the Postgres copy (last-known source) (Prometheus holds no metrics for this run (no_data: not replayed, or lost in the pipeline); the OpenTelemetry Collector is down",
+    "sentOk": 12,
+    "spooled": 10
+  },
+  {
+    "at": "2026-12-05T00:01:14.053Z",
+    "event": "during outage",
+    "collector": "down",
+    "degraded": true,
+    "alert": "firing",
+    "readDegraded": true,
+    "servedBy": [
+      "metrics:fallback",
+      "logs:fallback",
+      "traces:fallback"
+    ],
+    "readLabel": "telemetry degraded: reading metrics, logs, traces from the Postgres copy (last-known source) (Prometheus holds no metrics for this run (no_data: not replayed, or lost in the pipeline); the OpenTelemetry Collector is down",
+    "sentOk": 12,
+    "spooled": 12
+  },
+  {
+    "at": "2026-12-05T00:01:25.565Z",
+    "event": "during outage",
+    "collector": "down",
+    "degraded": true,
+    "alert": "firing",
+    "readDegraded": true,
+    "servedBy": [
+      "metrics:fallback",
+      "logs:fallback",
+      "traces:fallback"
+    ],
+    "readLabel": "telemetry degraded: reading metrics, logs, traces from the Postgres copy (last-known source) (Prometheus holds no metrics for this run (no_data: not replayed, or lost in the pipeline); the OpenTelemetry Collector is down",
+    "sentOk": 12,
+    "spooled": 15
+  },
+  {
+    "at": "2026-12-05T00:01:35.818Z",
+    "event": "during outage",
+    "collector": "down",
+    "degraded": true,
+    "alert": "firing",
+    "readDegraded": true,
+    "servedBy": [
+      "metrics:fallback",
+      "logs:fallback",
+      "traces:fallback"
+    ],
+    "readLabel": "telemetry degraded: reading metrics, logs, traces from the Postgres copy (last-known source) (Prometheus holds no metrics for this run (no_data: not replayed, or lost in the pipeline); the OpenTelemetry Collector is down",
+    "sentOk": 12,
+    "spooled": 17
+  },
+  {
+    "at": "2026-12-05T00:01:46.045Z",
+    "event": "during outage",
+    "collector": "down",
+    "degraded": true,
+    "alert": "firing",
+    "readDegraded": true,
+    "servedBy": [
+      "metrics:fallback",
+      "logs:fallback",
+      "traces:fallback"
+    ],
+    "readLabel": "telemetry degraded: reading metrics, logs, traces from the Postgres copy (last-known source) (Prometheus holds no metrics for this run (no_data: not replayed, or lost in the pipeline); the OpenTelemetry Collector is down",
+    "sentOk": 12,
+    "spooled": 19
+  },
+  {
+    "at": "2026-12-05T00:01:56.380Z",
+    "event": "during outage",
+    "collector": "down",
+    "degraded": true,
+    "alert": "firing",
+    "readDegraded": true,
+    "servedBy": [
+      "metrics:fallback",
+      "logs:fallback",
+      "traces:fallback"
+    ],
+    "readLabel": "telemetry degraded: reading metrics, logs, traces from the Postgres copy (last-known source) (Prometheus holds no metrics for this run (no_data: not replayed, or lost in the pipeline); the OpenTelemetry Collector is down",
+    "sentOk": 12,
+    "spooled": 21
+  },
+  {
+    "at": "2026-12-05T00:02:06.669Z",
+    "event": "during outage",
+    "collector": "down",
+    "degraded": true,
+    "alert": "firing",
+    "readDegraded": true,
+    "servedBy": [
+      "metrics:fallback",
+      "logs:fallback",
+      "traces:fallback"
+    ],
+    "readLabel": "telemetry degraded: reading metrics, logs, traces from the Postgres copy (last-known source) (Prometheus holds no metrics for this run (no_data: not replayed, or lost in the pipeline); the OpenTelemetry Collector is down",
+    "sentOk": 12,
+    "spooled": 26
+  },
+  {
+    "at": "2026-12-05T00:02:06.673Z",
+    "event": "docker compose start otel-collector"
+  },
+  {
+    "at": "2026-12-05T00:02:18.884Z",
+    "event": "collector back",
+    "healthUp": true,
+    "outageS": 101
+  }
+]

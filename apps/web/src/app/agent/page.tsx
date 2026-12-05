@@ -7,6 +7,9 @@ import { attempt, param, scenarioFrom } from "@/server/pages/data";
 import { runAgentPage, type AgentMode } from "@/server/pages/agent";
 import { AutonomyLadder, FaultTable, InjectionFlags, KillSwitch, Outcome, statusOf, Trajectory } from "@/components/pages/agent";
 import { ErrorState, PageFrame, PageHeader, Sk } from "@/components/pages/frame";
+import { ScenarioNotice } from "@/components/pages/scenario-notice";
+import { scenarioState } from "@/server/pages/scenario-state";
+import { readFixtureIndex } from "@/server/scenarios";
 
 export const metadata = { title: "Agent · Cha-Bagan Ops" };
 
@@ -48,9 +51,14 @@ async function AgentBody({ searchParams }: { searchParams: SP }) {
     return `/agent?${q.toString()}`;
   };
 
+  // An id the catalog does not hold gets the same state as every other page, whichever run is selected.
+  if (scenarioState(readFixtureIndex(), s).kind === "unknown") return <ScenarioNotice id={s} hrefFor={(id) => `/agent?s=${id}`} />;
   const res = await attempt(() => runAgentPage({ scenarioId: s, mode, level, kill }));
   if (!res.ok) return <ErrorState error={res.error} hint={res.hint} />;
   const d = res.data;
+  // The scenario run has nothing to run on: a data set (R8-72H), an ungenerated fixture, or a live feed that has
+  // not published yet. Q and R fall back to replay A, so they only get here when no fixture exists at all.
+  if (!d && mode === "scenario") return <ScenarioNotice id={s} hrefFor={(id) => `/agent?s=${id}`} />;
   if (!d) return <ErrorState error={`No fixture to run the agent on for ${s}`} hint="Regenerate fixtures (pnpm fixtures) and reload." />;
 
   const st = statusOf(d.run);

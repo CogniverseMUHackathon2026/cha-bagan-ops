@@ -5,20 +5,43 @@ import { attempt } from "@/server/pages/data";
 import { listIncidents } from "@/server/pages/incidents";
 import { ErrorState, PageFrame, PageHeader } from "@/components/pages/frame";
 import { IncidentTable, IncidentTableSkeleton } from "@/components/pages/incidents";
+import { ScenarioNotice } from "@/components/pages/scenario-notice";
+import { scenarioState } from "@/server/pages/scenario-state";
+import { readFixtureIndex } from "@/server/scenarios";
 
 export const metadata = { title: "Incidents · Cha-Bagan Ops" };
 
-export default function IncidentsPage() {
+export default function IncidentsPage({ searchParams }: { searchParams: Promise<{ s?: string | string[] }> }) {
   return (
     <PageFrame>
       <PageHeader eyebrow="Incidents" icon={Siren} title="Every failure we replayed." muted="Ranked by what users felt.">
-        One incident per recorded window that went wrong, with its live lifecycle status from the incident record. Severity comes
-        from the error rate people actually saw and how fast it spends the error budget, never from how many errors were logged.
+        One incident per scenario: its latest recorded window that went wrong (a live feed: its newest incident), with its live
+        lifecycle status from the incident record. Severity comes from the error rate people actually saw and how fast it spends the
+        error budget, never from how many errors were logged.
       </PageHeader>
+      <Suspense fallback={null}>
+        <ScenarioParam searchParams={searchParams} />
+      </Suspense>
       <Suspense fallback={<IncidentsSkeleton />}>
         <IncidentsBody />
       </Suspense>
     </PageFrame>
+  );
+}
+
+/**
+ * This page lists every scenario, so ?s= (kept by the scenario switcher for the other pages) never filters it. A ?s=
+ * the catalog does not hold is still reported with the shared unknown-scenario notice instead of being dropped silently.
+ */
+async function ScenarioParam({ searchParams }: { searchParams: Promise<{ s?: string | string[] }> }) {
+  const raw = (await searchParams).s;
+  const s = (Array.isArray(raw) ? raw[0] : raw)?.trim().toUpperCase();
+  if (!s || scenarioState(readFixtureIndex(), s).kind !== "unknown") return null;
+  return (
+    <>
+      <ScenarioNotice id={s} hrefFor={(id) => `/incidents?s=${id}`} />
+      <p className="mt-2 px-1 text-[12px] text-ink-3">This page lists every scenario, so ?s= does not filter it; the list below is unaffected.</p>
+    </>
   );
 }
 
@@ -40,7 +63,8 @@ async function IncidentsBody() {
         <Cell
           label="Open incidents"
           value={String(open.length)}
-          foot={`${resolved ? `${resolved} resolved · ` : ""}from ${rows.length + quiet.length} replayed windows`}
+          // Per scenario, its newest run only (older replays are history; GET /api/incidents lists every record).
+          foot={`${resolved ? `${resolved} resolved · ` : ""}latest run of ${rows.length + quiet.length} scenarios`}
         />
         <Cell label="Paging now" value={String(sev1)} tone={sev1 ? "crit" : undefined} foot="open SEV-1, both windows burning" />
         <Cell label="Need a human first" value={String(human)} tone={human ? "warn" : undefined} foot="escalated or cause not proven" />

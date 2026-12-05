@@ -1,0 +1,6 @@
+[cluster] started api-3001 (pid 8468)
+[api-3001] ▲ Next.js 16.5.0
+[api-3001] - Local:         http://localhost:3001
+[api-3001] - Network:       http://192.168.53.94:3001
+[api-3001] ✓ Ready in 548ms
+[api-3001] ✓ Running next.config.ts took 92ms

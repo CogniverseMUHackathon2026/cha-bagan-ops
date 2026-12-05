@@ -31,7 +31,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       <body className="min-h-dvh">
         <div className="flex">
           <Suspense fallback={<div className="h-dvh w-[232px] flex-none border-r border-line" />}>
-            <Sidebar />
+            <Sidebar catalog={items} />
           </Suspense>
           <div className="min-w-0 flex-1">
             <Suspense fallback={<div className="h-14 border-b border-line" />}>

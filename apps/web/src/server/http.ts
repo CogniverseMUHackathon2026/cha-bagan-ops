@@ -98,12 +98,68 @@ function badValue(root: unknown): { path: string; problem: "nul" | "depth" } | n
   return null;
 }
 
+/** `application/json`, optionally with parameters (`; charset=utf-8`). */
+export function isJsonContentType(value: string): boolean {
+  return value.split(";")[0].trim().toLowerCase() === "application/json";
+}
+
+const unsupportedMediaType = (got: string | null) =>
+  apiError(
+    415,
+    "UNSUPPORTED_MEDIA_TYPE",
+    got === null ? "A request body needs Content-Type: application/json" : `Content-Type "${got.slice(0, 100)}" is not accepted`,
+    'Send the body as JSON with the header "Content-Type: application/json"',
+    { contentType: got === null ? null : got.slice(0, 100) },
+  );
+
+/** host[:port] of the request as the client addressed it (Host, or the proxy's X-Forwarded-Host). */
+function requestHosts(req: Request): string[] {
+  const out: string[] = [];
+  for (const h of [req.headers.get("host"), req.headers.get("x-forwarded-host")]) {
+    for (const part of (h ?? "").split(",")) if (part.trim()) out.push(part.trim().toLowerCase());
+  }
+  try {
+    out.push(new URL(req.url).host.toLowerCase());
+  } catch {
+    /* relative URL: Host only */
+  }
+  return out;
+}
+
+/**
+ * Cross-site request forgery guard for state-changing requests. Identity is a body field (demo-grade; production
+ * identity is out of scope), so a page on another site must not be able to submit one through a visitor's browser:
+ * a browser always sends Origin on a cross-origin POST/PUT/PATCH, and it must name this host. Callers that send no
+ * Origin (curl, the check scripts, demo-mesh, the worker) are not browsers and are unaffected.
+ */
+export function crossOriginProblem(req: Request): Response | null {
+  const origin = req.headers.get("origin");
+  const refuse = (why: string) =>
+    apiError(403, "CROSS_ORIGIN", "Cross-origin requests may not change the platform's state", why, { origin: origin?.slice(0, 200) ?? null });
+  if ((req.headers.get("sec-fetch-site") ?? "").toLowerCase() === "cross-site") return refuse("The browser marked this request cross-site; use the platform's own UI or a non-browser client");
+  if (origin === null) return null;
+  let o: URL;
+  try {
+    o = new URL(origin); // "null" (sandboxed frame, file://) is not a URL
+  } catch {
+    return refuse(`Origin "${origin.slice(0, 100)}" is not this platform`);
+  }
+  const hosts = requestHosts(req);
+  // A proxy that forwards Host without the port (nginx `$host`) still names the same machine.
+  const same = hosts.some((h) => h === o.host.toLowerCase() || (!/:\d+$/.test(h) && h === o.hostname.toLowerCase()));
+  return same ? null : refuse(`Origin ${o.origin} does not match this host (${hosts[0] ?? "unknown"})`);
+}
+
 /**
  * Parses a JSON body: null for an empty body; a Response for a body that is too large (413), malformed (400), not an
  * object (400), nested too deeply or carrying a NUL byte (422 INVALID_FIELD naming the field). `maxBytes` defaults to
  * MAX_BODY_BYTES; only a bulk ingest route (a live telemetry snapshot) passes a larger limit.
  */
 export async function readJson(req: Request, maxBytes: number = MAX_BODY_BYTES): Promise<Record<string, unknown> | null | Response> {
+  const crossSite = crossOriginProblem(req);
+  if (crossSite) return crossSite;
+  const contentType = req.headers.get("content-type");
+  if (contentType !== null && !isJsonContentType(contentType)) return unsupportedMediaType(contentType);
   const tooLarge = () =>
     apiError(413, "PAYLOAD_TOO_LARGE", `Request body is larger than ${maxBytes} bytes`, "Send only the fields the endpoint documents");
   const declared = Number(req.headers.get("content-length") ?? NaN);
@@ -111,6 +167,8 @@ export async function readJson(req: Request, maxBytes: number = MAX_BODY_BYTES):
   const text = await readLimited(req, maxBytes);
   if (text === null) return tooLarge();
   if (!text.trim()) return null;
+  // A body is read only when it is declared JSON (an empty body may come without a content type, e.g. curl -X POST).
+  if (contentType === null) return unsupportedMediaType(null);
   let body: unknown;
   try {
     body = JSON.parse(text);

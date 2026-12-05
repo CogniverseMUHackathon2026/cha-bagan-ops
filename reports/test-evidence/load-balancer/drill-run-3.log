@@ -1,0 +1,96 @@
+
+ RUN  v5.1.2 D:/CODING/MU-hackathon
+
+stdout | tests/chaos/chaos.test.ts > chaos R17: one API instance killed behind nginx mid-incident (CHAOS_LB=1, real servers) > kill api-3001 in the middle of a Git revert: traffic keeps succeeding via api-3002, the retried action is applied once and the incident moves on
+[lb-drill +10.6s] incident INC-537 (run RUN-A-20261205001706-9098) EXECUTING, action ACT-1-1
+
+stdout | tests/chaos/chaos.test.ts > chaos R17: one API instance killed behind nginx mid-incident (CHAOS_LB=1, real servers) > kill api-3001 in the middle of a Git revert: traffic keeps succeeding via api-3002, the retried action is applied once and the incident moves on
+[lb-drill +33.6s] mid-action ledger {"prs":[{"number":82,"status":"merged"}],"clusterChanges":[],"idempotency":{"status":"IN_PROGRESS","leaseExpired":false,"replays":0,"leaseRecovered":0},"events":{},"incidentStatus":"EXECUTING"}
+[lb-drill +36.0s] killed api-3001 (pid 23296)
+
+stdout | tests/chaos/chaos.test.ts > chaos R17: one API instance killed behind nginx mid-incident (CHAOS_LB=1, real servers) > kill api-3001 in the middle of a Git revert: traffic keeps succeeding via api-3002, the retried action is applied once and the incident moves on
+[lb-drill +36.4s] in-flight request to the victim: 0 ECONNRESET
+
+stdout | tests/chaos/chaos.test.ts > chaos R17: one API instance killed behind nginx mid-incident (CHAOS_LB=1, real servers) > kill api-3001 in the middle of a Git revert: traffic keeps succeeding via api-3002, the retried action is applied once and the incident moves on
+[lb-drill +36.9s] after-kill ledger {"prs":[{"number":82,"status":"merged"}],"clusterChanges":[],"idempotency":{"status":"IN_PROGRESS","leaseExpired":false,"replays":0,"leaseRecovered":0},"events":{},"incidentStatus":"EXECUTING"}
+
+stdout | tests/chaos/chaos.test.ts > chaos R17: one API instance killed behind nginx mid-incident (CHAOS_LB=1, real servers) > kill api-3001 in the middle of a Git revert: traffic keeps succeeding via api-3002, the retried action is applied once and the incident moves on
+[lb-drill +37.5s] immediate retry via LB: 409 IN_PROGRESS upstream=3002
+
+stdout | tests/chaos/chaos.test.ts > chaos R17: one API instance killed behind nginx mid-incident (CHAOS_LB=1, real servers) > kill api-3001 in the middle of a Git revert: traffic keeps succeeding via api-3002, the retried action is applied once and the incident moves on
+[lb-drill +172.2s] recovery answered via : 502  
+
+stdout | tests/chaos/chaos.test.ts > chaos R17: one API instance killed behind nginx mid-incident (CHAOS_LB=1, real servers) > kill api-3001 in the middle of a Git revert: traffic keeps succeeding via api-3002, the retried action is applied once and the incident moves on
+[lb-drill +172.3s] final ledger {"prs":[{"number":82,"status":"merged"}],"clusterChanges":[],"idempotency":{"status":"IN_PROGRESS","leaseExpired":false,"replays":27,"leaseRecovered":0},"events":{"action_replayed":27},"incidentStatus":"EXECUTING"}
+
+stdout | tests/chaos/chaos.test.ts > chaos R17: one API instance killed behind nginx mid-incident (CHAOS_LB=1, real servers) > kill api-3001 in the middle of a Git revert: traffic keeps succeeding via api-3002, the retried action is applied once and the incident moves on
+[lb-drill +214.2s] routing {"victim":3001,"survivor":3002,"windowMs":137668,"requests":1671,"non2xx":126,"incompletePages":0,"servedByVictim":1,"servedBySurvivor":1547,"attemptsOnVictim":16,"failedOverInline":15,"lastAttemptOnVictimAfterKillMs":137649,"attemptsOnVictimAfterFirstFailTimeout":14,"failures":[{"at":1796429883871,"path":"/api/slo","status":502,"upstream":[3002],"ms":1023,"complete":true},{"at":1796429986310,"path":"/api/slo","status":502,"upstream":[3002],"ms":1003,"complete":true},{"at":1796429992044,"path":"/api/slo","status":502,"upstream":[3002,3001],"ms":1013,"complete":true},{"at":1796429993083,"path":"/incidents","status":502,"upstream":[],"ms":2,"complete":true},{"at":1796429993116,"path":"/api/livez","status":502,"upstream":[],"ms":2,"complete":true}]}
+
+stdout | tests/chaos/chaos.test.ts > chaos R17: one API instance killed behind nginx mid-incident (CHAOS_LB=1, real servers) > kill api-3002 after the effect is recorded but before the incident moves on: the retry is a replay and the incident is not stranded
+[lb-drill +221.1s] incident INC-538 (run RUN-A-20261205002039-1a37) EXECUTING, action ACT-1-1
+
+stdout | tests/chaos/chaos.test.ts > chaos R17: one API instance killed behind nginx mid-incident (CHAOS_LB=1, real servers) > kill api-3002 after the effect is recorded but before the incident moves on: the retry is a replay and the incident is not stranded
+[lb-drill +221.4s] mid-action ledger {"prs":[{"number":83,"status":"synced"}],"clusterChanges":[{"field":"trafficPolicy.connectionPool.tcp.maxConnections","before":"20","after":"200","channel":"gitops_sync"},{"field":"trafficPolicy.connectionPool.http.http1MaxPendingRequests","before":"10","after":"1024","channel":"gitops_sync"}],"idempotency":{"status":"DONE","leaseExpired":false,"replays":0,"leaseRecovered":0},"events":{},"incidentStatus":"EXECUTING"}
+[lb-drill +222.4s] killed api-3002 (pid 11568)
+
+stdout | tests/chaos/chaos.test.ts > chaos R17: one API instance killed behind nginx mid-incident (CHAOS_LB=1, real servers) > kill api-3002 after the effect is recorded but before the incident moves on: the retry is a replay and the incident is not stranded
+[lb-drill +223.3s] retry via LB: 200 replayed=true upstream=3001 incident=EXECUTING
+
+stdout | tests/chaos/chaos.test.ts > chaos R17: one API instance killed behind nginx mid-incident (CHAOS_LB=1, real servers) > kill api-3002 after the effect is recorded but before the incident moves on: the retry is a replay and the incident is not stranded
+[lb-drill +223.3s] final ledger {"prs":[{"number":83,"status":"synced"}],"clusterChanges":[{"field":"trafficPolicy.connectionPool.tcp.maxConnections","before":"20","after":"200","channel":"gitops_sync"},{"field":"trafficPolicy.connectionPool.http.http1MaxPendingRequests","before":"10","after":"1024","channel":"gitops_sync"}],"idempotency":{"status":"DONE","leaseExpired":false,"replays":1,"leaseRecovered":0},"events":{"action_replayed":1},"incidentStatus":"EXECUTING"}
+
+ ❯ tests/chaos/chaos.test.ts (17 tests | 2 failed | 14 skipped) 226418ms
+   ❯ chaos R17: one API instance killed behind nginx mid-incident (CHAOS_LB=1, real servers) (3)
+     × kill api-3001 in the middle of a Git revert: traffic keeps succeeding via api-3002, the retried action is applied once and the incident moves on 212768ms
+     × kill api-3002 after the effect is recorded but before the incident moves on: the retry is a replay and the incident is not stranded 12298ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/chaos/chaos.test.ts > chaos R17: one API instance killed behind nginx mid-incident (CHAOS_LB=1, real servers) > kill api-3001 in the middle of a Git revert: traffic keeps succeeding via api-3002, the retried action is applied once and the incident moves on
+AssertionError: [{"at":1796429883871,"path":"/api/slo","status":502,"upstream":[3002],"ms":1023,"complete":true},{"at":1796429986310,"path":"/api/slo","status":502,"upstream":[3002],"ms":1003,"complete":true},{"at":1796429992044,"path":"/api/slo","status":502,"upstream":[3002,3001],"ms":1013,"complete":true},{"at":1796429993083,"path":"/incidents","status":502,"upstream":[],"ms":2,"complete":true},{"at":1796429993116,"path":"/api/livez","status":502,"upstream":[],"ms":2,"complete":true}]: expected 126 to be +0 // Object.is equality
+
+- Expected
++ Received
+
+- 0
++ 126
+
+ ❯ tests/chaos/chaos.test.ts:470:78
+    468|         // was answered by the dead instance or failed; every attempt …
+    469|         expect(routing.requests).toBeGreaterThan(50);
+    470|         expect(routing.non2xx, JSON.stringify(routing.failures.slice(0…
+       |                                                                              ^
+    471|         expect(routing.servedByVictim).toBe(0);
+    472|         expect(routing.failedOverInline).toBe(routing.attemptsOnVictim…
+ ❯ Module.withDrillSettings tests/chaos/lbDrill.ts:297:12
+ ❯ tests/chaos/chaos.test.ts:393:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/chaos/chaos.test.ts > chaos R17: one API instance killed behind nginx mid-incident (CHAOS_LB=1, real servers) > kill api-3002 after the effect is recorded but before the incident moves on: the retry is a replay and the incident is not stranded
+AssertionError: action_executed recorded once for the applied effect: expected +0 to be 1 // Object.is equality
+
+- Expected
++ Received
+
+- 1
++ 0
+
+ ❯ tests/chaos/chaos.test.ts:545:105
+    543|       expect(new Set(fields).size).toBe(fields.length);
+    544|       // Not lost: the execution the dead instance performed reaches t…
+    545|       expect(after.events.action_executed ?? 0, "action_executed recor…
+       |                                                                                                         ^
+    546|       expect(after.incidentStatus, "the incident must not stay EXECUTI…
+    547|     });
+ ❯ Module.withDrillSettings tests/chaos/lbDrill.ts:297:12
+ ❯ tests/chaos/chaos.test.ts:504:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 1 passed | 14 skipped (17)
+   Start at  06:17:02
+   Duration  228.75s (tests 99%)
+

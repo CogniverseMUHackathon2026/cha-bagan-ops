@@ -1,0 +1,21 @@
+
+ RUN  v5.1.2 D:/CODING/MU-hackathon
+
+ ✓ tests/telemetry/read.test.ts > run telemetry reader > fixture mode: a pass-through of the fixture ports, no gaps, not degraded 10ms
+ ✓ tests/telemetry/read.test.ts > run telemetry reader > fixture mode leaves the attribution untouched 2ms
+ ✓ tests/telemetry/read.test.ts > run telemetry reader > live mode, healthy: rows come from the live ports 3ms
+ ✓ tests/telemetry/read.test.ts > run telemetry reader > live backend degraded (breaker open): fails over to the Postgres copy and says so 4ms
+ ✓ tests/telemetry/read.test.ts > run telemetry reader > a live answer with no data is unknown, not zero: the backup path serves the signal 2ms
+ ✓ tests/telemetry/read.test.ts > run telemetry reader > partial live evidence keeps the live rows and lists the gaps as attribution unknowns 7ms
+ ✓ tests/telemetry/read.test.ts > run telemetry reader > collector down after the run's window: live rows kept, flagged degraded 1ms
+ ✓ tests/telemetry/read.test.ts > run telemetry reader > collector down inside the run's window: the live copy may be partial, so the backup path serves it 3ms
+ ✓ tests/telemetry/read.test.ts > run telemetry reader > a Collector outage that is over but fell inside the run's window (mocked pipeline history) > is remembered: labelled degraded, a collector_outage gap with the interval, and the backup path serves the run 6ms
+ ✓ tests/telemetry/read.test.ts > run telemetry reader > a Collector outage that is over but fell inside the run's window (mocked pipeline history) > an outage entirely outside the window changes nothing 8ms
+ ✓ tests/telemetry/read.test.ts > run telemetry reader > a Collector outage that is over but fell inside the run's window (mocked pipeline history) > no Collector history for the window (null) or Prometheus unreachable: unknown, so the read is unchanged 2ms
+ ✓ tests/telemetry/read.test.ts > run telemetry reader > both paths down: analysis stops, read-only, the store's error code is kept 2ms
+
+ Test Files  1 passed (1)
+      Tests  12 passed (12)
+   Start at  06:03:39
+   Duration  2.16s (transform 61%, import 34%, tests 4%, worker 1%)
+

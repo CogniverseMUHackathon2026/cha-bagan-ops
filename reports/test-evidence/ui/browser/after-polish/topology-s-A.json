@@ -1,0 +1,27 @@
+{
+  "page": "topology-s-A",
+  "url": "http://localhost:3000/topology?s=A",
+  "httpStatus": 200,
+  "navError": null,
+  "loadMs": 4032,
+  "consoleMessages": [],
+  "pageErrors": [],
+  "failedRequests": [],
+  "nonGetRequests": [],
+  "detailsExpanded": 0,
+  "dom": {
+    "title": "Topology · Cha-Bagan Ops",
+    "h1": [
+      "Who calls whom. And who is actually hurt."
+    ],
+    "mainTextLength": 2444,
+    "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 18 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K A Replay Connection pool collapsed SR Topology Who calls whom. And who is actually hurt. Eight services, one path that customers touch. The service returning errors is often the vic",
+    "alerts": [],
+    "errorPhrases": [],
+    "brokenImgs": [],
+    "loadingIndicatorsRemaining": 4,
+    "detailsCount": 0,
+    "docHeight": 1408
+  },
+  "screenshot": "topology-s-A.png"
+}

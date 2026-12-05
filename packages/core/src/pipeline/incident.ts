@@ -26,6 +26,8 @@ import { classify } from "../slo/sli";
 import { sliFromMetrics, type MetricPathResult } from "../slo/metrics";
 import type { ConfigRevision, LogLine, MetricSample, RequestObservation, TraceSpan } from "../types";
 import { Pipeline, proceed, stop, type PipelineRun, type Stage, type StageHooks } from "./stage";
+import type { CorrelationResult } from "../correlate/correlate";
+import { assessPostRemediation, assessRunLatency, correlateRunAlerts, type LatencyFinding, type PostRemediationFinding } from "./advanced";
 
 // ---------- input and per-stage outputs ----------
 
@@ -73,13 +75,19 @@ export interface MeasureOutput {
   edge: EdgeMeasurement;
   /** Per edge-path service, with that service's own policy. */
   services: { id: string; evaluation: SloEvaluation }[];
+  /** Latency SLI beside availability (gray failure, Part II N); null when the run declares no latency SLO. */
+  latency?: LatencyFinding | null;
 }
 
 export interface AttributeOutput {
   attribution: AttributionResult;
+  /** R12 on a fix already applied inside the window (Part II M): cause removed vs symptom resolved; null when none. */
+  postRemediation?: PostRemediationFinding | null;
 }
 
 export interface BlastOutput {
+  /** The run's firing alerts grouped into incidents by the dependency graph (Part II O); null below two alerts. */
+  correlation?: CorrelationResult | null;
   blast: BlastRadius;
   /** User-visible error rate before the onset (healthy baseline). */
   baselineErrorRate: number;
@@ -226,8 +234,9 @@ export const measureStage: Stage<An, MeasureOutput> = {
         }),
       }));
     const edge = { ...edgeEval, metricPath, pathsAgree };
+    const latency = assessRunLatency(s, facts)?.finding ?? null;
     return proceed(
-      { facts, edge, services },
+      { facts, edge, services, latency },
       `${edge.measured.bad}/${edge.measured.total} user-visible errors (${(edge.measured.errorRate * 100).toFixed(3)}%), decision ${edge.decision}`,
       { "ops.slo.decision": edge.decision, "ops.slo.error_rate": edge.measured.errorRate, "ops.slo.firing_tier": edge.firing?.tier ?? 0, "ops.rows.requests": s.requests.length },
     );
@@ -252,9 +261,10 @@ export function attributeStage(after?: IncidentPipelineOptions["afterAttribute"]
         evaluationMs: s.evaluationMs,
       });
       const attribution = after ? after(raw, s) : raw;
+      const postRemediation = assessPostRemediation(s, s.facts);
       const c = attribution.cause;
       return proceed(
-        { attribution },
+        { attribution, postRemediation },
         c ? `${attribution.kind}: ${c.objectKind}/${c.objectName} ${c.field} ${c.previousValue} → ${c.currentValue}` : `${attribution.kind}: ${attribution.summary}`,
         {
           "ops.attribution.kind": attribution.kind,
@@ -281,8 +291,9 @@ export const blastRadiusStage: Stage<An & MeasureOutput & AttributeOutput, Blast
     const baselineErrorRate = before.length ? before.filter((k) => k.outcome === "error").length / before.length : 0;
     const spanMs = Math.max(30_000, s.windowEndMs - s.windowStartMs);
     const requestsPer30s = Math.max(1, Math.round((kept.length / spanMs) * 30_000));
+    const correlation = correlateRunAlerts(s, s.facts, s.attribution);
     return proceed(
-      { blast, baselineErrorRate, requestsPer30s },
+      { blast, baselineErrorRate, requestsPer30s, correlation },
       `user ${(blast.userVisible.errorRate * 100).toFixed(3)}% vs internal ${(blast.internal.errorRate * 100).toFixed(2)}%; ${blast.affectedServices.length} service(s) affected`,
       { "ops.blast.user_visible.bad": blast.userVisible.bad, "ops.blast.internal.bad": blast.internal.bad, "ops.blast.affected_services": blast.affectedServices.length },
     );
@@ -293,7 +304,7 @@ export const severityStage: Stage<An & MeasureOutput & AttributeOutput & BlastOu
   name: "severity",
   description: "Severity from the user-visible impact and burn, never from the internal attempt rate",
   run(s) {
-    const severity = assignSeverity({ slo: s.edge, blast: s.blast, attribution: s.attribution });
+    const severity = assignSeverity({ slo: s.edge, blast: s.blast, attribution: s.attribution, latency: s.latency ?? null });
     return proceed({ severity }, `${severity.severity}: ${severity.reason}`, { "ops.severity": severity.severity });
   },
 };
@@ -424,6 +435,10 @@ export interface IncidentAnalysis {
   causeRevision: ConfigRevision | null;
   plan: RemediationPlan | null;
   gates: GateOutput["gates"];
+  /** Part II findings (N latency SLI, O alert correlation, M post-remediation verification); null when not applicable. */
+  latency: LatencyFinding | null;
+  correlation: CorrelationResult | null;
+  postRemediation: PostRemediationFinding | null;
   run: Omit<PipelineRun<IncidentPipelineState>, "state">;
 }
 
@@ -453,6 +468,9 @@ export function analyzeIncident(input: IncidentPipelineInput, clock: Clock, hook
     causeRevision: s.causeRevision ?? null,
     plan: s.plan ?? null,
     gates: s.gates ?? [],
+    latency: s.latency ?? null,
+    correlation: s.correlation ?? null,
+    postRemediation: s.postRemediation ?? null,
     run,
   };
 }

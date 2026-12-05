@@ -1,0 +1,27 @@
+# Live endpoint exposure check against the running dev server (LIVE_INGEST_TOKEN unset)
+
+## Run 1: 2026-12-04T23:49Z, right after liveAuth.ts was changed (dev server hot-reloaded; output copied from the session)
+LAN address used: 172.17.176.1 (a non-loopback interface of this machine; the socket's remote address is that address, not 127.0.0.1)
+
+GET http://localhost:3000/api/live/remediations?feed=LIVE&status=pending            -> 200
+GET http://127.0.0.1:3000/api/live/remediations?feed=LIVE&status=pending            -> 200
+GET http://172.17.176.1:3000/api/live/remediations?feed=LIVE&status=pending         -> 401
+    {"error":"UNAUTHORISED","message":"Live routes accept only local callers while LIVE_INGEST_TOKEN is unset","detail":"Call from this machine (http://localhost:3000), or set LIVE_INGEST_TOKEN on the platform and the same value for demo-mesh, then send Authorization: Bearer <token>"}
+GET http://172.17.176.1:3000/... with forged "X-Forwarded-For: 127.0.0.1"            -> 401   (Host is still the LAN address)
+POST http://localhost:3000/api/live/remediations/LRM-999999 with Origin https://evil.example -> 401
+
+demo-mesh (calls http://localhost:3000, no token) kept publishing after the change:
+  RUN-LIVE-20261204234954-8810 ingested 2026-12-04T23:49:54.657Z
+  RUN-LIVE-20261204234923-121c ingested 2026-12-04T23:49:23.329Z
+  (and the incident sweep at 23:55Z ran while demo-mesh kept polling)
+
+## Run 2: 2026-12-05T00:06Z
+Every route of the dev server returned 500 at that moment: a compile error in another agent's in-progress GitOps code
+(apps/web/src/server/gitops/githubApp.ts imports `redact`, which packages/adapters/src/git/githubAuth.ts does not
+export; import trace via apps/web/src/server/incidents/commands.ts). Not related to these fixes; re-run the commands
+below once that compiles.
+
+  curl -s -o /dev/null -w "%{http_code}\n" "http://localhost:3000/api/live/remediations?feed=LIVE&status=pending"   # expect 200
+  curl -s -o /dev/null -w "%{http_code}\n" "http://<LAN-IP>:3000/api/live/remediations?feed=LIVE&status=pending"    # expect 401
+
+The same behaviour is pinned by tests/web/live-security.test.ts (see vitest-new-and-worker-replay.txt).

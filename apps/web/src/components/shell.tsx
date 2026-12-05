@@ -10,6 +10,7 @@ import {
   ChevronDown,
   CornerDownLeft,
   GitCommitHorizontal,
+  GitPullRequestArrow,
   Gauge,
   History,
   LayoutDashboard,
@@ -23,6 +24,8 @@ import {
   Sun,
 } from "lucide-react";
 import { LogoMark } from "./brand";
+import { usePageScenario } from "./page-scenario";
+import { incidentRoute } from "@/server/pages/scenario-state";
 import { CONSOLE_HUMAN, LEVEL_SHORT, LEVELS, loadSettings, updateSettings, useSettings, useSettingsBroadcast } from "./settings-client";
 
 export interface CatalogItem {
@@ -41,6 +44,7 @@ const WORKSPACE = [
   { href: "/agent", label: "Agent", icon: ShieldCheck, hint: "R15" },
   { href: "/reliability", label: "Reliability", icon: Activity, hint: "R8" },
   { href: "/audit", label: "Audit log", icon: History, hint: "R6" },
+  { href: "/settings/gitops", label: "GitOps", icon: GitPullRequestArrow, hint: "R11" },
 ];
 
 /**
@@ -57,8 +61,12 @@ function scenarioHref(path: string, search: string, id: string) {
 function useScenario() {
   const sp = useSearchParams();
   const path = usePathname();
-  const fromPath = path.startsWith("/incidents/") ? path.split("/")[2] : null;
-  return (fromPath ?? sp.get("s") ?? "A").toUpperCase();
+  // /incidents/A names scenario A; /incidents/INC-482 names an incident, not a scenario: the incident page declares
+  // its own scenario (PageScenario), and until it has mounted ?s= or the default stands in.
+  const route = path.startsWith("/incidents/") && path.split("/")[2] ? incidentRoute(path.split("/")[2]) : null;
+  const fromPath = route?.kind === "scenario" ? route.id : null;
+  const declared = usePageScenario(path);
+  return (fromPath ?? declared ?? sp.get("s") ?? "A").toUpperCase();
 }
 
 /* ---------------- theme ---------------- */
@@ -89,8 +97,11 @@ export function ThemeToggle() {
  * Open incidents: per scenario, the incident of its latest replay run (the one the list and the detail page show)
  * that is not resolved yet; older replays are history. Run ids embed a timestamp (RUN-A-20261204075025-559a), so
  * within one scenario comparing them as strings orders runs by time. Incident numbers do not follow run order.
+ * Only scenarios in the catalog count (the ones /incidents lists): the store also holds incidents of scenarios that
+ * the Incidents page does not show (e.g. reliability drills), and counting them made the badge disagree with it.
  */
-function useOpenIncidents(path: string) {
+function useOpenIncidents(path: string, catalog: CatalogItem[]) {
+  const ids = catalog.map((c) => c.id).join(",");
   const [n, setN] = useState<number | null>(null);
   useEffect(() => {
     let live = true;
@@ -98,8 +109,10 @@ function useOpenIncidents(path: string) {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!live || !d) return;
+        const listed = new Set(ids.split(","));
         const latest = new Map<string, { runId: string; number: number; status: string }>();
         for (const i of (d.incidents ?? []) as { scenarioId: string; runId: string; number: number; status: string }[]) {
+          if (!listed.has(i.scenarioId)) continue;
           const cur = latest.get(i.scenarioId);
           if (!cur || i.runId > cur.runId || (i.runId === cur.runId && i.number > cur.number)) latest.set(i.scenarioId, i);
         }
@@ -109,14 +122,14 @@ function useOpenIncidents(path: string) {
     return () => {
       live = false;
     };
-  }, [path]);
+  }, [path, ids]);
   return n;
 }
 
-export function Sidebar() {
+export function Sidebar({ catalog }: { catalog: CatalogItem[] }) {
   const path = usePathname();
   const s = useScenario();
-  const open = useOpenIncidents(path);
+  const open = useOpenIncidents(path, catalog);
   return (
     <aside className="sticky top-0 flex h-dvh w-[232px] flex-none flex-col border-r border-line bg-canvas/70 px-3 pb-3 pt-4 backdrop-blur">
       <Link href={`/?s=${s}`} className="flex items-center gap-2.5 rounded-lg px-2 py-1">
@@ -151,7 +164,10 @@ export function Sidebar() {
               <n.icon size={16} strokeWidth={2} className="opacity-80" />
               {n.label}
               {n.label === "Incidents" && !!open && (
-                <span className="ml-auto rounded-full bg-crit px-1.5 text-[10.5px] font-semibold leading-[17px] text-white" aria-label={`${open} open incidents`}>
+                <span className="ml-auto rounded-full bg-crit px-1.5 text-[10.5px] font-semibold leading-[17px] text-white"
+                  aria-label={`${open} open incidents`}
+                  title={`${open} open: each scenario's newest incident that is not resolved yet (as "Open incidents" on the Incidents page; older replays are history)`}
+                >
                   {open}
                 </span>
               )}
@@ -373,7 +389,7 @@ export function Topbar({ catalog }: { catalog: CatalogItem[] }) {
           <div
             role="listbox"
             aria-label="Replay a recorded incident window"
-            className="rise absolute right-0 top-10 w-[380px] overflow-hidden rounded-xl bg-surface p-1.5 shadow-pop"
+            className="rise absolute right-0 top-10 max-h-[calc(100vh-5rem)] w-[380px] overflow-y-auto overscroll-contain rounded-xl bg-surface p-1.5 shadow-pop"
             ref={(el) => {
               // Opening the menu moves focus to the current scenario so the arrow keys work straight away.
               if (el && !el.contains(document.activeElement)) el.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus();

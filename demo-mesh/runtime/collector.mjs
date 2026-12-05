@@ -13,6 +13,30 @@ const labelKey = (name, labels) =>
     .map((k) => `${k}=${labels[k]}`)
     .join(",")}`;
 
+/**
+ * context.gitops of a snapshot from the GitOps controller's state() (the fields attribution/facts.ts reads):
+ * `sync_window` is null while open, else "closed: <reason>"; `auto_sync` is false while the controller is paused.
+ */
+export function gitopsContextOf(s) {
+  const w = s.syncWindow ?? { open: true };
+  return {
+    controller: s.controller,
+    repository: s.repositoryId,
+    kind: s.kind,
+    self_heal: s.selfHeal === true,
+    auto_sync: s.paused !== true,
+    reconcile_interval_seconds: s.reconcileIntervalSeconds,
+    ...(s.lastReconcileAtMs ? { last_reconcile_at: iso(s.lastReconcileAtMs) } : {}),
+    managed_paths: [...(s.managedPaths ?? [])],
+    sync_window: w.open === false ? `closed${w.reason ? `: ${w.reason}` : ""}` : null,
+    ...(w.open === false && w.opensAtMs ? { sync_window_opens_at: iso(w.opensAtMs) } : {}),
+    branch: s.branch,
+    revision: s.revision ?? null,
+    ...(s.syncedAtMs ? { synced_at: iso(s.syncedAtMs) } : {}),
+    health: s.health,
+  };
+}
+
 export class Collector {
   constructor() {
     this.requests = [];
@@ -94,7 +118,8 @@ export class Collector {
 
   /**
    * The compact scenario document for [startMs, endMs].
-   * @param {{ startMs: number, endMs: number, pods: Record<string, any>, revisions: any[], rps: number, windowSeconds: number }} o
+   * @param {{ startMs: number, endMs: number, pods: Record<string, any>, revisions: any[], rps: number, windowSeconds: number,
+   *           gitops?: ReturnType<import("./gitops-controller.mjs").GitOpsController["state"]> }} o
    */
   snapshot(o) {
     const { startMs, endMs } = o;
@@ -251,19 +276,29 @@ export class Collector {
       config_revisions: revisions,
       context: {
         pods: o.pods ?? {},
-        gitops: {
-          controller: "demo-mesh-sync",
-          repository: "demo-mesh/mesh",
-          self_heal: false,
-          managed_paths: ["destinationrules", "virtualservices", "envoyfilters", "configmaps"],
-          sync_window: null,
-        },
+        // GitOps mode: the real controller's state (runtime/gitops-controller.mjs state()); otherwise the working-tree default.
+        gitops: o.gitops
+          ? gitopsContextOf(o.gitops)
+          : {
+              controller: "demo-mesh-sync",
+              repository: "demo-mesh/mesh",
+              self_heal: false,
+              managed_paths: ["destinationrules", "virtualservices", "envoyfilters", "configmaps"],
+              sync_window: null,
+            },
         change_records: [],
-        change_sources: [
-          { source: "git", repository: "demo-mesh/mesh", reachable: true },
-          { source: "git", repository: "demo-mesh/services", reachable: true },
-          { source: "k8s_audit", cluster: "demo-mesh-local", reachable: true },
-        ],
+        change_sources: o.gitops
+          ? [
+              { source: "git", repository: o.gitops.repositoryId, reachable: o.gitops.reachable !== false },
+              { source: "git", repository: "demo-mesh/services", reachable: true },
+              { source: "k8s_audit", cluster: "demo-mesh-local", reachable: true },
+              { source: "gitops", controller: o.gitops.controller, repository: o.gitops.repositoryId, reachable: true },
+            ]
+          : [
+              { source: "git", repository: "demo-mesh/mesh", reachable: true },
+              { source: "git", repository: "demo-mesh/services", reachable: true },
+              { source: "k8s_audit", cluster: "demo-mesh-local", reachable: true },
+            ],
         live: { feed: "LIVE", publisher: "demo-mesh", rps: o.rps, windowSeconds: o.windowSeconds },
       },
     };

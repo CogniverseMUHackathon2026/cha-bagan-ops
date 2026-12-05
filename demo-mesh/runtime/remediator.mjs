@@ -11,9 +11,19 @@
 //     order is reported failed ("the world changed").
 // The write is announced to the change watcher first, so the resulting revision is recorded as the platform's own
 // (service account), and its id is reported back as `revertRevisionId`.
+//
+// Which file an order may touch is decided here, never by the order: resolveRemediationTarget() maps the order's kind
+// to its own folder (mesh/<plural>/ for mesh kinds, services/<name>.mjs for a Deployment), accepts only a plain
+// Kubernetes-style name, and checks that the resolved absolute path stays inside that folder. Anything else (an
+// unknown kind, "../", a drive path, a separator, a field naming __proto__) is reported failed and nothing is touched.
+//
+// GitOps mode (start.mjs --gitops): meshDir is the controller's live directory, and a GitOps-owned mesh object is
+// never written live (gitopsRefusal below): its fix is a pull request on the mesh repo. Deployments are unchanged.
 
 import { rename, readFile, writeFile } from "node:fs/promises";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { flattenObject, PLATFORM_SERVICE_ACCOUNT, sha } from "./changes.mjs";
+import { MESH_KINDS } from "./topology.mjs";
 
 const POLL_MS = 3000;
 const REVISION_WAIT_MS = 6000;
@@ -21,7 +31,8 @@ const ABSENT = "(absent)";
 
 /**
  * @param {{ platform: string, token?: string, feed?: string, changes: import("./changes.mjs").ChangeWatcher,
- *           log: (rec: { tsMs: number, service: string, level: string, message: string, traceId: null }) => void }} o
+ *           log: (rec: { tsMs: number, service: string, level: string, message: string, traceId: null }) => void,
+ *           gitops?: { ownerOf: (abs: string) => object | null, allowLivePatch?: boolean } }} o
  */
 export function startRemediator(o) {
   const base = o.platform.replace(/\/+$/, "");
@@ -100,13 +111,21 @@ export function startRemediator(o) {
   }
 
   async function apply(order) {
+    // The order names an object; only this resolver turns it into a file (inside mesh/ or services/), before anything else.
+    const target = resolveRemediationTarget({ meshDir: changes.meshDir, servicesDir: changes.servicesDir }, order);
+    if (!target.ok) return failed(`refused: ${target.reason}; nothing was touched`);
+
     // Already applied (e.g. the mesh restarted before reporting): the revert revision is in the persisted history.
     const prior = changes.revisionsOfRemediation(order.id);
     if (prior.length) return appliedResult(order, prior, "(already applied)");
 
+    // GitOps mode: a GitOps-owned mesh object changes in Git (a pull request the controller syncs), not live.
+    const refusal = order.objectKind !== "Deployment" ? gitopsRefusal(o.gitops, target.abs, order) : null;
+    if (refusal) return failed(refusal);
+
     const rev = locateRevision(order);
-    if (order.objectKind === "Deployment") return applyDeployment(order, rev);
-    return applyMesh(order, rev);
+    if (order.objectKind === "Deployment") return applyDeployment(order, rev, target);
+    return applyMesh(order, rev, target);
   }
 
   function locateRevision(order) {
@@ -125,9 +144,11 @@ export function startRemediator(o) {
 
   // ---------- Deployment: restore the earlier file content ----------
 
-  async function applyDeployment(order, rev) {
+  async function applyDeployment(order, rev0, resolved) {
     const svc = order.objectName;
-    const abs = rev?.abs ?? changes.codeFileOf(svc);
+    // Always the resolved file. A revision recorded for another file (another object's revision id) is not used at all.
+    const rev = rev0?.abs && !samePath(rev0.abs, resolved.abs) ? null : rev0;
+    const abs = resolved.abs;
     const tag = (v) => (v && v !== ABSENT ? String(v).split(":").pop().trim().toLowerCase() : null);
     const fromTag = tag(order.fromValue);
     const toTag = tag(order.toValue);
@@ -164,9 +185,15 @@ export function startRemediator(o) {
 
   // ---------- mesh object: set the leaves back ----------
 
-  async function applyMesh(order, rev) {
-    const abs = rev?.abs ?? changes.meshFileOf(order.objectKind, order.objectName);
-    if (!abs) return failed(`unknown object kind ${order.objectKind}`);
+  async function applyMesh(order, rev0, target) {
+    // Whatever matched (the revision's file, an object found by metadata.name), it must sit in this kind's own folder;
+    // a revision recorded for a file elsewhere is not used at all.
+    const inKindDir = (p) => typeof p === "string" && p.endsWith(".json") && isInsideDir(target.dir, p) && !samePath(target.dir, p);
+    const rev = rev0?.abs && !inKindDir(rev0.abs) ? null : rev0;
+    const abs = [rev?.abs, changes.meshFileOf(order.objectKind, order.objectName), target.abs].find(inKindDir);
+    if (!abs) return failed(`refused: no ${order.objectKind} file for ${order.objectName} under ${target.relDir}/; nothing was touched`);
+    const ownedRefusal = gitopsRefusal(o.gitops, abs, order);
+    if (ownedRefusal) return failed(ownedRefusal);
     const fields = splitList(order.field);
     const froms = splitList(order.fromValue, fields.length);
     const tos = splitList(order.toValue, fields.length);
@@ -305,6 +332,88 @@ export function startRemediator(o) {
     /** For tests: orders handled so far (id → result). */
     results: () => new Map(done),
   };
+}
+
+// ---------- GitOps ownership (start.mjs --gitops) ----------
+
+/**
+ * Why a live write to `abs` is refused in GitOps mode (null: allowed). `gitops` is { ownerOf(abs), allowLivePatch }:
+ *   - owned by a self-healing (argocd) controller: always refused, the write would be reverted (defence in depth;
+ *     the platform's safety gate should never send it);
+ *   - owned otherwise: refused unless --gitops-allow-live-patch (the silent-regression demo: Flux re-applies Git at
+ *     its next interval).
+ */
+export function gitopsRefusal(gitops, abs, order) {
+  const owner = gitops?.ownerOf?.(abs);
+  if (!owner) return null;
+  const obj = `${order.objectKind}/${order.objectName}`;
+  const where = `repository ${owner.repository}, ${owner.branch}:${owner.path}`;
+  if (owner.selfHeal && owner.style !== "flux") {
+    return `refused: ${obj} is managed by ${owner.controller} with self-heal (${where}); a live write would be reverted, so change Git instead (a pull request); nothing was touched`;
+  }
+  if (!gitops.allowLivePatch) {
+    return `refused: ${obj} is GitOps-owned by ${owner.controller} (${where}); in GitOps mode its fix goes through a pull request, not a live write; nothing was touched`;
+  }
+  return null;
+}
+
+// ---------- which file an order may touch ----------
+
+/** A Kubernetes-style object name (DNS label): lowercase letters, digits and "-", at most 63 characters. */
+export const OBJECT_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
+/** Field segments that would reach an object's prototype when the leaf path is walked. */
+const FORBIDDEN_FIELD_SEGMENT = /(^|[.[\]])(__proto__|prototype|constructor)([.[\]]|$)/;
+
+/** True when `abs` is `dir` itself or inside it (after resolving ".."; on Windows case-insensitively). */
+export function isInsideDir(dir, abs) {
+  if (typeof abs !== "string" || !abs) return false;
+  const rel = relative(resolve(dir), resolve(abs));
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+function samePath(a, b) {
+  return relative(resolve(a), resolve(b)) === "";
+}
+
+/**
+ * The file a remediation order may change, from the remediator's own mapping only (pure: nothing is read or written).
+ *   Deployment   → <servicesDir>/<name>.mjs
+ *   a mesh kind  → <meshDir>/<plural>/<name>.json (that kind's own folder, MESH_KINDS)
+ * The name must match OBJECT_NAME_PATTERN, the resolved path must stay inside its folder, and the field may not name
+ * __proto__ / prototype / constructor. Returns { ok: true, abs, dir, rel, relDir } or { ok: false, reason }.
+ *
+ * @param {{ meshDir: string, servicesDir: string }} dirs
+ * @param {{ objectKind?: unknown, objectName?: unknown, field?: unknown }} order
+ */
+export function resolveRemediationTarget(dirs, order) {
+  const kind = order?.objectKind;
+  const name = order?.objectName;
+  const show = (v) => JSON.stringify(String(v ?? "")).slice(0, 80);
+  if (typeof kind !== "string" || !kind) return { ok: false, reason: "the order names no object kind" };
+  if (typeof name !== "string" || !OBJECT_NAME_PATTERN.test(name)) {
+    return { ok: false, reason: `object name ${show(name)} is not a valid name (lowercase letters, digits and "-", at most 63 characters)` };
+  }
+  if (order.field !== undefined && order.field !== null && FORBIDDEN_FIELD_SEGMENT.test(String(order.field))) {
+    return { ok: false, reason: `field ${show(order.field)} names a reserved key` };
+  }
+  let dir;
+  let file;
+  let relDir;
+  if (kind === "Deployment") {
+    dir = resolve(dirs.servicesDir);
+    file = `${name}.mjs`;
+    relDir = "services";
+  } else {
+    const plural = Object.keys(MESH_KINDS).find((p) => MESH_KINDS[p] === kind);
+    if (!plural) return { ok: false, reason: `unknown object kind ${show(kind)} (known: Deployment, ${Object.values(MESH_KINDS).join(", ")})` };
+    dir = resolve(dirs.meshDir, plural);
+    file = `${name}.json`;
+    relDir = `mesh/${plural}`;
+  }
+  const abs = resolve(join(dir, file));
+  // Defence in depth: the name pattern already rules out separators, "..", drive letters and UNC paths.
+  if (!isInsideDir(dir, abs) || samePath(dir, abs)) return { ok: false, reason: `${show(name)} resolves outside ${relDir}/` };
+  return { ok: true, abs, dir, rel: `${relDir}/${file}`, relDir };
 }
 
 // ---------- value / path helpers ----------

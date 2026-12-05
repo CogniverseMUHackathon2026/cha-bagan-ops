@@ -20,6 +20,7 @@ loadgen ──HTTP──▶ gateway-edge :7100 ──▶ payments-api :7101 ─�
 | `services/*.mjs` | **students edit** | application code |
 | `mesh/<plural>/<name>.json` | **students edit** | Kubernetes-like objects: DestinationRule, VirtualService, EnvoyFilter, ConfigMap |
 | `start.mjs`, `runtime/supervisor.mjs`, `runtime/changes.mjs`, `runtime/collector.mjs`, `runtime/loadgen.mjs`, `runtime/publisher.mjs` | control plane | spawn/restart pods, detect changes, collect telemetry, drive traffic, publish snapshots |
+| `runtime/gitops-controller.mjs`, `gitops-init.mjs` | control plane (GitOps mode) | sync a Git repo to the live directory, self-heal, report status (see "GitOps mode") |
 
 ## Mesh objects (`mesh/<plural>/<name>.json`)
 
@@ -120,7 +121,7 @@ An exception thrown by `handle` becomes a 500 with an error log `Unhandled excep
 The platform never writes demo-mesh's files. When an approved fix (roll back / revert / patch) is executed on an
 incident of a live feed, the platform records a **remediation order**. The mesh's remediator pulls pending orders,
 applies the revert to the real file, and reports the result. Both calls accept `Authorization: Bearer <LIVE_INGEST_TOKEN>`
-(required only when the platform sets that variable).
+(required when the platform sets that variable; without it the platform accepts these routes only from loopback callers).
 
 `GET /api/live/remediations?feed=LIVE&status=pending` →
 
@@ -147,9 +148,79 @@ The mesh applies an order exactly once:
 - mesh field: set the JSON leaf back to `toValue` (number/boolean kept as such; `(absent)` deletes the leaf), write atomically;
 - Deployment image: restore the exact previous file content (kept by content hash under `.state/blobs/`);
 - if the live value is no longer `fromValue` (someone changed it since), report `failed` ("the world changed") and touch nothing.
+- the file is chosen by the remediator, never by the order: `Deployment` → `services/<name>.mjs`, a mesh kind → `mesh/<plural>/<name>.json`. An unknown kind, a name that is not a DNS label (`^[a-z0-9][a-z0-9-]{0,62}$`), a field naming `__proto__`/`constructor`/`prototype`, or a path that would leave that folder is reported `failed` ("refused: …; nothing was touched"). The platform refuses to create or serve such an order too.
 
 The resulting change is recorded as the platform's own revision: source `k8s_audit`, author
 `system:serviceaccount:payments:cha-bagan-ops` (service_account), message `revert <revisionId> for <incidentId> (<actionId>, approved by <approvedBy>)`.
 
 Verification of a live incident measures recovery from the feed's snapshots published after the execution
 (`observation: "measured"`), and `causeRemoved` comes from the order's `applied` status.
+
+## GitOps mode (`start.mjs --gitops`, `runtime/gitops-controller.mjs`)
+
+Opt-in; without `--gitops` everything above is unchanged. Git is the source of truth and a controller syncs it to
+the "cluster":
+
+| Piece | Where |
+|---|---|
+| the remote (source of truth) | `--gitops <path|url>`; default `demo-mesh/.gitops/mesh.git` (`pnpm mesh:gitops-init`), objects at the repo root: `<plural>/<name>.json` |
+| a work clone for humans | `demo-mesh/.gitops/work` (edit, commit, push) |
+| the controller's mirror | `.state/gitops/mirror.git` (`git clone --mirror`, `git fetch --prune` every interval) |
+| the live "cluster" | `.state/cluster/mesh/<plural>/<name>.json`: the change watcher's `meshDir`; the pods get what is here |
+| cluster history | `.state/gitops/changes.json` (revision ids `CFG-G…`, apart from the working-tree mode's `CFG-L…`) |
+| controller state | `.state/gitops/controller.json` (last synced revision, report sequence) |
+
+Managed paths: `destinationrules`, `virtualservices`, `envoyfilters`, `configmaps` (repo-relative). `services/*.mjs`
+stays in working-tree mode (a Deployment is not GitOps-owned).
+
+**Reconcile.** Every second the controller ticks; Git is fetched every `--gitops-interval` seconds (argocd 30, flux 600).
+- New revision on the branch: each first-parent commit in `<last synced>..<head>` touching a managed path gives one
+  config revision per changed field: `source: "gitops"`, `repository` = `--gitops-repo-id`, `path` repo-relative,
+  `commit_sha` the full 40-hex SHA, `author` (email, or the `…[bot]` name) with `author_kind` `bot` for a `[bot]` or the
+  platform's `cha-bagan-ops[bot] <ops@cha-bagan.local>` else `human`; for a merge commit the change is the branch's last
+  commit touching the file and `merged_by` the merge commit's author; `committed_at`, `merged_at` and `synced_at` are
+  kept apart (errata 10); `is_emergency` from `^EMERGENCY-`. The files are then written atomically (deleted ones pruned).
+- Drift (a live file differs from Git, compared field by field; formatting alone is not drift):
+  - argocd + `--self-heal`: re-applied after a backoff of 5, 10, 20, 40 … s (capped at 180 s; it decays after 10 min
+    without a self-heal). The out-of-band edit is first recorded (`k8s_audit`), then the re-apply is recorded as
+    `gitops` by `demo-mesh-sync` (`bot`), message `self-heal: re-applied <sha7> over out-of-band change <CFG-G…>`, and
+    reported in `self_heal_reverts` (with the overwritten revision id and its author: the platform's service account
+    when the platform wrote it live, alert 3).
+  - argocd without self-heal: left alone, reported in `drift`.
+  - flux: every interval re-applies Git whatever the self-heal flag (`trigger: "interval"`, message `reconcile: …`, not a
+    self-heal revert): a live patch silently regresses (errata 11).
+- Sync window closed (`--sync-window-closed-for <s>`, or `setWindow`): no apply, no self-heal; it opens at `opens_at`.
+- Paused (`--gitops-paused`): nothing fetched or applied, `health: "degraded"`, `context.gitops.auto_sync: false`.
+
+**Status wire format.** After every sync / self-heal / re-apply (with `report`), and as a heartbeat (without it) at
+least every `min(interval, 30 s)`: `POST /api/gitops/controllers/status`, `Authorization: Bearer <LIVE_INGEST_TOKEN>`
+when set. Reports are queued (oldest first, at most 200) and retried; a 404 (platform without the route) backs off
+30 s → 5 min and is logged once.
+
+```json
+{ "controller": "demo-mesh-sync", "repository": "local/demo-mesh-mesh", "branch": "main",
+  "kind": "argocd", "self_heal": true, "reconcile_interval_seconds": 30,
+  "sync_window": { "open": true, "reason": null, "opens_at": null },
+  "health": "healthy", "revision": "<40-hex last synced>", "synced_at": "ISO",
+  "drift": [ { "object": "DestinationRule/ledger-service", "field": "trafficPolicy.connectionPool.tcp.maxConnections", "live_value": "1", "git_value": "200" } ],
+  "report": { "report_id": "demo-mesh-sync:<revision>:<seq>", "trigger": "new_revision" | "self_heal" | "interval",
+              "changed": [ { "object": "DestinationRule/ledger-service", "path": "destinationrules/ledger-service.json",
+                             "field": "trafficPolicy.connectionPool.tcp.maxConnections", "from": "20", "to": "200", "commit": "<40-hex>" } ],
+              "objects": [ { "object": "DestinationRule/ledger-service", "path": "destinationrules/ledger-service.json", "fields": { "…": "200" } } ],
+              "self_heal_reverts": [ { "object": "…", "field": "…", "live_value": "1", "git_value": "200", "reverted_revision_id": "CFG-G0003", "author": "…" } ] } }
+```
+
+`health`: `error` when the fetch fails or the branch is missing, `degraded` while paused, else `healthy`. `revision` is
+the last *applied* revision (a revision waiting behind a closed window is not reported as synced).
+
+**Snapshot context.** `context.gitops` comes from `controller.state()` (`collector.mjs gitopsContextOf`): `controller`,
+`repository`, `kind`, `self_heal`, `auto_sync`, `reconcile_interval_seconds`, `last_reconcile_at`, `managed_paths`,
+`sync_window` (null while open, else `"closed: <reason>"`), `sync_window_opens_at`, `branch`, `revision`, `synced_at`,
+`health`. `change_sources` adds `{ source: "gitops", controller, repository, reachable }`.
+
+**Remediation orders.** The remediator resolves files inside the live directory. A GitOps-owned mesh object is never
+written live: with self-heal (argocd) the order is refused (`managed by demo-mesh-sync with self-heal …; change Git
+instead (a pull request)`); otherwise refused too (`… its fix goes through a pull request, not a live write`) unless
+`--gitops-allow-live-patch` (the silent-regression demo with `--gitops-style flux`). Deployment roll-backs are applied
+as before. The platform's GitOps route opens a pull request on the mesh repo instead; merging it is what the
+controller syncs.

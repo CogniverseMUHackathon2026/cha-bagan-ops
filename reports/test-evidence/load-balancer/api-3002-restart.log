@@ -1,0 +1,35 @@
+[cluster] started api-3002 (pid 21548)
+[api-3002] ▲ Next.js 16.5.0
+[api-3002] - Local:         http://localhost:3002
+[api-3002] - Network:       http://192.168.53.94:3002
+[api-3002] ✓ Ready in 982ms
+[api-3002] ✓ Running next.config.ts took 198ms
+[cluster] api-3002 exited (1)
+[cluster] started api-3002 (pid 15016)
+[api-3002] ▲ Next.js 16.5.0
+[api-3002] - Local:         http://localhost:3002
+[api-3002] - Network:       http://192.168.53.94:3002
+[api-3002] ✓ Ready in 730ms
+[api-3002] ✓ Running next.config.ts took 100ms
+[cluster] api-3002 exited (3221225786)
+[cluster] started api-3002 (pid 10344)
+[api-3002] ▲ Next.js 16.5.0
+[api-3002] - Local:         http://localhost:3002
+[api-3002] - Network:       http://192.168.53.94:3002
+[api-3002] ✓ Ready in 1159ms
+[api-3002] ✓ Running next.config.ts took 168ms
+[cluster] api-3002 exited (3221225786)
+[cluster] started api-3002 (pid 22816)
+[api-3002] ▲ Next.js 16.5.0
+[api-3002] - Local:         http://localhost:3002
+[api-3002] - Network:       http://192.168.53.94:3002
+[api-3002] ✓ Ready in 1479ms
+[api-3002] ✓ Running next.config.ts took 196ms
+[cluster] api-3002 exited (1)
+[cluster] started api-3002 (pid 21368)
+[api-3002] ▲ Next.js 16.5.0
+[api-3002] - Local:         http://localhost:3002
+[api-3002] - Network:       http://192.168.53.94:3002
+[api-3002] ✓ Ready in 682ms
+[api-3002] ✓ Running next.config.ts took 158ms
+[cluster] api-3002 exited (3221225786)

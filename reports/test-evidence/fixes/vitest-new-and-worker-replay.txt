@@ -1,0 +1,44 @@
+
+ RUN  v5.1.2 D:/CODING/MU-hackathon
+
+ ❯ tests/demo-mesh/gitops-controller.test.ts (19 tests | 2 failed) 236191ms
+   ❯ GitOpsController: sync window, pause, flux (3)
+     × a closed sync window defers both sync and self-heal; it opens on time and syncs 30206ms
+   ❯ GitOpsController: reporting (3)
+     × a platform without the route (404) is retried with backoff; reports arrive later, in order, with unique ids 30188ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/demo-mesh/gitops-controller.test.ts > GitOpsController: sync window, pause, flux > a closed sync window defers both sync and self-heal; it opens on time and syncs
+TestTimeoutError: Test timed out in 30000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/demo-mesh/gitops-controller.test.ts:343:3
+    341|     expect(maxConnOf(join(e.live, DR))).toBe(1);
+    342|     expect(reportsOf(e.sent, "self_heal")).toEqual([]);
+    343|     const status = e.sent[e.sent.length - 1];
+       |   ^
+    344|     expect(status.self_heal).toBe(false);
+    345|     expect(status.drift).toEqual([{ object: "DestinationRule/ledger-se…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/demo-mesh/gitops-controller.test.ts > GitOpsController: reporting > a platform without the route (404) is retried with backoff; reports arrive later, in order, with unique ids
+TestTimeoutError: Test timed out in 30000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/demo-mesh/gitops-controller.test.ts:421:3
+    419|
+    420|     // A live patch (what the platform's remediator would write) …
+    421|     editJson(join(e.live, DR), (o) => (o.spec.trafficPolicy.connection…
+       |   ^
+    422|     for (let i = 0; i < 5; i++) {
+    423|       e.t.now += 60_000;
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed | 8 passed (9)
+      Tests  2 failed | 85 passed (87)
+   Start at  06:02:57
+   Duration  263.62s (tests 96%, import 3%, transform 1%)
+
+exit=1

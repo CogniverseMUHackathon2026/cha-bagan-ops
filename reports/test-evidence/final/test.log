@@ -1,0 +1,14 @@
+$ vitest run
+
+ RUN  v5.1.2 D:/CODING/MU-hackathon
+
+
+ Test Files  53 passed | 4 skipped (57)
+      Tests  1210 passed | 25 skipped | 2 todo (1237)
+   Start at  07:04:00
+   Duration  256.21s (tests 91%, import 8%)
+
+    Isolate  57 workers spawned · ~253ms startup each (spawn + environment, per file)
+             at least ~14.17s faster with isolate: false — reuses workers across files instead of one per file
+
+exit 0

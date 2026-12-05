@@ -1,0 +1,2055 @@
+{
+  "play": {
+    "run": {
+      "id": "RUN-C-20261205010559-a367",
+      "scenarioId": "C",
+      "title": "Mesh is shedding",
+      "description": "The edge local rate limiter rejects 30% of requests with 429 RL; the application and its upstreams are healthy.",
+      "seed": 42,
+      "windowStartMs": 1796241600000,
+      "windowEndMs": 1796241900000,
+      "evaluationMs": 1796241900000,
+      "startedAtMs": 1796432759556
+    },
+    "counts": {
+      "requestObservations": 30000,
+      "metricSeries": 5,
+      "logLines": 1,
+      "traceSpans": 1,
+      "configRevisions": 1
+    },
+    "summary": {
+      "configVersion": 7,
+      "objective": 0.999,
+      "historyAssumption": "sustained",
+      "rawErrorRate": 0.30033333333333334,
+      "userVisibleErrorRate": 0.0004761904761904762,
+      "removedByRule": {
+        "off_edge_path": 0,
+        "canary": 0,
+        "rate_limited": 9000,
+        "retry_attempt": 0
+      },
+      "decision": "none",
+      "firingTier": null,
+      "singleWindowBurn": 0.4761904761904758,
+      "budgetConsumedFraction": 0.00005511463844797173,
+      "metricPathAgrees": true
+    },
+    "incident": {
+      "id": "INC-631",
+      "status": "PLANNING"
+    }
+  },
+  "detail": {
+    "incident": {
+      "id": "INC-631",
+      "number": 631,
+      "runId": "RUN-C-20261205010559-a367",
+      "scenarioId": "C",
+      "service": "payments-api",
+      "summary": "payments-api: 0.05% user-visible errors (10 of 21,000), SLO decision none; subset: rate_limited edge local rate limiter",
+      "status": "PLANNING",
+      "severity": "SEV-2",
+      "severityReason": "Degradation confined to requests shed at the edge: 30.0% of requests (9,000) were shed with 429 before reaching the app; application traffic is healthy. Burn 0.5× is below the 14.4× page threshold, so nobody is paged.",
+      "version": 8,
+      "attributedCause": {
+        "field": "local_rate_limit.token_bucket.max_tokens",
+        "objectKind": "EnvoyFilter",
+        "objectName": "edge-local-ratelimit",
+        "revisionId": "CFG-C364",
+        "changeEvent": "e86c6a9",
+        "currentValue": "7000",
+        "previousValue": "10000"
+      },
+      "attributionConfirmedBy": null,
+      "pendingApproval": null,
+      "createdAt": "2026-12-05T01:06:03.577Z",
+      "updatedAt": "2026-12-05T01:06:03.577Z",
+      "allowedCommands": [
+        "confirm_attribution",
+        "request_review",
+        "plan",
+        "request_approval",
+        "execute_auto",
+        "escalate"
+      ],
+      "clock": {
+        "nowMs": 1796241905717,
+        "now": "2026-12-02T20:05:05.717Z",
+        "note": "incident time = scenario evaluation time + wall time since the replay"
+      }
+    },
+    "indicator": {
+      "configVersion": 7,
+      "objective": 0.999,
+      "historyAssumption": "sustained",
+      "rawErrorRate": 0.30033333333333334,
+      "userVisibleErrorRate": 0.0004761904761904762,
+      "removedByRule": {
+        "off_edge_path": 0,
+        "canary": 0,
+        "rate_limited": 9000,
+        "retry_attempt": 0
+      },
+      "decision": "none",
+      "firingTier": null,
+      "singleWindowBurn": 0.4761904761904758,
+      "budgetConsumedFraction": 0.00005511463844797173,
+      "metricPathAgrees": true,
+      "measured": {
+        "total": 21000,
+        "good": 20990,
+        "bad": 10,
+        "errorRate": 0.0004761904761904762,
+        "sli": 0.9995238095238095,
+        "noData": false
+      },
+      "raw": {
+        "total": 30000,
+        "good": 20990,
+        "bad": 9010,
+        "errorRate": 0.30033333333333334,
+        "sli": 0.6996666666666667,
+        "noData": false
+      },
+      "exclusions": [
+        {
+          "ruleId": "off_edge_path",
+          "label": "Off the edge request path",
+          "reason": "service is not on the edge request path (edgePath: false in the platform config)",
+          "removed": 0,
+          "samples": [],
+          "sliWithout": 0.9995238095238095,
+          "errorRateWithout": 0.0004761904761904762,
+          "burnWithout": 0.4761904761904758,
+          "operatorNotes": []
+        },
+        {
+          "ruleId": "canary",
+          "label": "Active canary route",
+          "reason": "rollout = canary",
+          "removed": 0,
+          "samples": [],
+          "sliWithout": 0.9995238095238095,
+          "errorRateWithout": 0.0004761904761904762,
+          "burnWithout": 0.4761904761904758,
+          "operatorNotes": []
+        },
+        {
+          "ruleId": "rate_limited",
+          "label": "Shed by mesh local rate limiter",
+          "reason": "mesh_rejected = true (429, response flag RL)",
+          "removed": 9000,
+          "samples": [
+            "REQ-00002",
+            "REQ-00005",
+            "REQ-00006",
+            "REQ-00007",
+            "REQ-00011"
+          ],
+          "sliWithout": 0.6996666666666667,
+          "errorRateWithout": 0.30033333333333334,
+          "burnWithout": 300.3333333333331,
+          "operatorNotes": []
+        },
+        {
+          "ruleId": "retry_attempt",
+          "label": "Retried attempts of one user request",
+          "reason": "attempt_number > 1 of the same request; the user sees one outcome",
+          "removed": 0,
+          "samples": [],
+          "sliWithout": 0.9995238095238095,
+          "errorRateWithout": 0.0004761904761904762,
+          "burnWithout": 0.4761904761904758,
+          "operatorNotes": []
+        }
+      ],
+      "exclusionNotesApplied": [],
+      "tiers": [
+        {
+          "tier": 1,
+          "threshold": 14.4,
+          "action": "page",
+          "long": {
+            "minutes": 60,
+            "coverage": 0.08333333333333333,
+            "counts": {
+              "total": 21000,
+              "good": 20990,
+              "bad": 10,
+              "errorRate": 0.0004761904761904762,
+              "sli": 0.9995238095238095,
+              "noData": false
+            },
+            "errorRateSustained": 0.0004761904761904762,
+            "errorRateCleanPrior": 0.00003968253968253968,
+            "errorRate": 0.0004761904761904762,
+            "burn": 0.4761904761904758
+          },
+          "short": {
+            "minutes": 5,
+            "coverage": 1,
+            "counts": {
+              "total": 21000,
+              "good": 20990,
+              "bad": 10,
+              "errorRate": 0.0004761904761904762,
+              "sli": 0.9995238095238095,
+              "noData": false
+            },
+            "errorRateSustained": 0.0004761904761904762,
+            "errorRateCleanPrior": 0.0004761904761904762,
+            "errorRate": 0.0004761904761904762,
+            "burn": 0.4761904761904758
+          },
+          "fires": false,
+          "explanation": "Tier 1: 1h burn 0.5× and 5m burn 0.5× vs 14.4× → not both over threshold, no alert"
+        },
+        {
+          "tier": 2,
+          "threshold": 6,
+          "action": "page",
+          "long": {
+            "minutes": 360,
+            "coverage": 0.013888888888888888,
+            "counts": {
+              "total": 21000,
+              "good": 20990,
+              "bad": 10,
+              "errorRate": 0.0004761904761904762,
+              "sli": 0.9995238095238095,
+              "noData": false
+            },
+            "errorRateSustained": 0.0004761904761904762,
+            "errorRateCleanPrior": 0.000006613756613756614,
+            "errorRate": 0.0004761904761904762,
+            "burn": 0.4761904761904758
+          },
+          "short": {
+            "minutes": 30,
+            "coverage": 0.16666666666666666,
+            "counts": {
+              "total": 21000,
+              "good": 20990,
+              "bad": 10,
+              "errorRate": 0.0004761904761904762,
+              "sli": 0.9995238095238095,
+              "noData": false
+            },
+            "errorRateSustained": 0.0004761904761904762,
+            "errorRateCleanPrior": 0.00007936507936507937,
+            "errorRate": 0.0004761904761904762,
+            "burn": 0.4761904761904758
+          },
+          "fires": false,
+          "explanation": "Tier 2: 6h burn 0.5× and 30m burn 0.5× vs 6× → not both over threshold, no alert"
+        },
+        {
+          "tier": 3,
+          "threshold": 3,
+          "action": "ticket",
+          "long": {
+            "minutes": 1440,
+            "coverage": 0.003472222222222222,
+            "counts": {
+              "total": 21000,
+              "good": 20990,
+              "bad": 10,
+              "errorRate": 0.0004761904761904762,
+              "sli": 0.9995238095238095,
+              "noData": false
+            },
+            "errorRateSustained": 0.0004761904761904762,
+            "errorRateCleanPrior": 0.0000016534391534391535,
+            "errorRate": 0.0004761904761904762,
+            "burn": 0.4761904761904758
+          },
+          "short": {
+            "minutes": 120,
+            "coverage": 0.041666666666666664,
+            "counts": {
+              "total": 21000,
+              "good": 20990,
+              "bad": 10,
+              "errorRate": 0.0004761904761904762,
+              "sli": 0.9995238095238095,
+              "noData": false
+            },
+            "errorRateSustained": 0.0004761904761904762,
+            "errorRateCleanPrior": 0.00001984126984126984,
+            "errorRate": 0.0004761904761904762,
+            "burn": 0.4761904761904758
+          },
+          "fires": false,
+          "explanation": "Tier 3: 1d burn 0.5× and 2h burn 0.5× vs 3× → not both over threshold, no alert"
+        },
+        {
+          "tier": 4,
+          "threshold": 1,
+          "action": "ticket",
+          "long": {
+            "minutes": 4320,
+            "coverage": 0.0011574074074074073,
+            "counts": {
+              "total": 21000,
+              "good": 20990,
+              "bad": 10,
+              "errorRate": 0.0004761904761904762,
+              "sli": 0.9995238095238095,
+              "noData": false
+            },
+            "errorRateSustained": 0.0004761904761904762,
+            "errorRateCleanPrior": 5.511463844797178e-7,
+            "errorRate": 0.0004761904761904762,
+            "burn": 0.4761904761904758
+          },
+          "short": {
+            "minutes": 360,
+            "coverage": 0.013888888888888888,
+            "counts": {
+              "total": 21000,
+              "good": 20990,
+              "bad": 10,
+              "errorRate": 0.0004761904761904762,
+              "sli": 0.9995238095238095,
+              "noData": false
+            },
+            "errorRateSustained": 0.0004761904761904762,
+            "errorRateCleanPrior": 0.000006613756613756614,
+            "errorRate": 0.0004761904761904762,
+            "burn": 0.4761904761904758
+          },
+          "fires": false,
+          "explanation": "Tier 4: 3d burn 0.5× and 6h burn 0.5× vs 1× → not both over threshold, no alert"
+        }
+      ],
+      "budget": {
+        "requestRatePerSec": 70,
+        "allowedFailures": 181440.00000000017,
+        "consumedFailures": 10,
+        "consumedFraction": 0.00005511463844797173,
+        "remainingFraction": 0.999944885361552
+      },
+      "latency": null
+    },
+    "attribution": {
+      "processing": {
+        "cause": {
+          "field": "local_rate_limit.token_bucket.max_tokens",
+          "objectKind": "EnvoyFilter",
+          "objectName": "edge-local-ratelimit",
+          "revisionId": "CFG-C364",
+          "changeEvent": "e86c6a9",
+          "currentValue": "7000",
+          "previousValue": "10000"
+        },
+        "evidence": [
+          "MET-C863",
+          "MET-C865",
+          "LOG-C734",
+          "SPN-C575"
+        ],
+        "ruledOut": [
+          "payments-api itself is broken: 6/6 pods ready, 0 restarts; restarting or scaling it would not change a limit set elsewhere",
+          "Requests timing out: no 504 / UT among 9,010 failing attempts",
+          "A failing canary: no failing requests on a canary route"
+        ],
+        "by": {
+          "id": "attribution-engine",
+          "kind": "system",
+          "role": "platform"
+        },
+        "atMs": 1796241900000
+      },
+      "declined": null,
+      "confirmedBy": null,
+      "correctionsApplied": [],
+      "reviewRequests": [],
+      "corrections": [],
+      "analysis": {
+        "kind": "attributed",
+        "summary": "9,000 failing attempts are shed by the mesh local rate limiter (429 with response flag RL). Cause: EnvoyFilter/edge-local-ratelimit local_rate_limit.token_bucket.max_tokens 10000 → 7000 (commit e86c6a9). payments-api is the symptom, not the cause.",
+        "mechanism": {
+          "mode": "rate_limited",
+          "label": "Shed by the mesh local rate limiter",
+          "signal": "429 with response flag RL; envoy_http_local_rate_limited",
+          "configuredLimit": true,
+          "restartHelps": false,
+          "attempts": 9000,
+          "userVisible": 9000,
+          "canaryAttempts": 0,
+          "statusCodes": [
+            429
+          ],
+          "flags": [
+            "RL"
+          ],
+          "services": [
+            "payments-api"
+          ],
+          "sampleIds": [
+            "REQ-00002",
+            "REQ-00005",
+            "REQ-00006",
+            "REQ-00007",
+            "REQ-00011"
+          ],
+          "caller": "payments-api",
+          "upstream": null,
+          "segment": "all",
+          "pod": null
+        },
+        "candidates": [
+          {
+            "rank": 1,
+            "revision": {
+              "id": "CFG-C364",
+              "source": "git",
+              "repository": "infra/mesh",
+              "path": "envoyfilters/edge-local-ratelimit.yaml",
+              "objectKind": "EnvoyFilter",
+              "objectName": "edge-local-ratelimit",
+              "field": "local_rate_limit.token_bucket.max_tokens",
+              "previousValue": "10000",
+              "currentValue": "7000",
+              "commitSha": "e86c6a9",
+              "author": "nusrat.jahan@kolapata.example",
+              "authorKind": "human",
+              "mergedBy": "rakib.hasan@kolapata.example",
+              "committedAtMs": 1796238780000,
+              "mergedAtMs": 1796238900000,
+              "syncedAtMs": 1796238960000,
+              "message": "tune edge limiter ahead of merchant promo",
+              "isEmergency": false
+            },
+            "fit": "direct",
+            "fitReason": "local_rate_limit.token_bucket.max_tokens sizes the local rate limiter; RL/429 are requests it shed",
+            "target": null,
+            "timing": {
+              "committedAtMs": 1796238780000,
+              "mergedAtMs": 1796238900000,
+              "syncedAtMs": 1796238960000,
+              "effectiveAtMs": 1796238960000,
+              "minutesBeforeOnset": 44,
+              "beforeOnset": true
+            },
+            "principals": {
+              "author": "nusrat.jahan@kolapata.example",
+              "authorKind": "human",
+              "mergedBy": "rakib.hasan@kolapata.example",
+              "mergedByKind": "human"
+            }
+          }
+        ],
+        "relatedChanges": [],
+        "intent": {
+          "reading": "routine",
+          "declaredEmergency": false,
+          "minutesSinceChange": 52,
+          "recentHuman": false,
+          "hints": [
+            "Authored by human nusrat.jahan@kolapata.example 52 min before evaluation.",
+            "Merged by rakib.hasan@kolapata.example (human)."
+          ]
+        },
+        "ruledOut": [
+          {
+            "alternative": "payments-api itself is broken",
+            "reason": "6/6 pods ready, 0 restarts; restarting or scaling it would not change a limit set elsewhere"
+          },
+          {
+            "alternative": "Requests timing out",
+            "reason": "no 504 / UT among 9,010 failing attempts"
+          },
+          {
+            "alternative": "A failing canary",
+            "reason": "no failing requests on a canary route"
+          }
+        ],
+        "unknowns": [
+          "Only 1 trace span(s) available; traces are sampled."
+        ],
+        "missingEvidence": [],
+        "sourcesSearched": [
+          {
+            "source": "git",
+            "name": "git (change-event port)",
+            "reachable": null,
+            "returned": 1,
+            "relevant": 1,
+            "revisionIds": [
+              "CFG-C364"
+            ],
+            "note": "searched git (change-event port) (git): 1 change(s), 1 fit the mechanism"
+          },
+          {
+            "source": "gitops",
+            "name": "gitops (change-event port)",
+            "reachable": null,
+            "returned": 0,
+            "relevant": 0,
+            "revisionIds": [],
+            "note": "searched gitops (change-event port) (gitops): no change in the window"
+          },
+          {
+            "source": "k8s_audit",
+            "name": "k8s audit (change-event port)",
+            "reachable": null,
+            "returned": 0,
+            "relevant": 0,
+            "revisionIds": [],
+            "note": "searched k8s audit (change-event port) (k8s_audit): no change in the window"
+          },
+          {
+            "source": "feature_flag",
+            "name": "feature flag (change-event port)",
+            "reachable": null,
+            "returned": 0,
+            "relevant": 0,
+            "revisionIds": [],
+            "note": "searched feature flag (change-event port) (feature_flag): no change in the window"
+          }
+        ],
+        "changeSearch": {
+          "searched": [
+            {
+              "source": "git",
+              "name": "infra/mesh",
+              "reachable": true,
+              "returned": 1,
+              "revisionIds": [
+                "CFG-C364"
+              ],
+              "rejected": [],
+              "note": "searched infra/mesh (git): 1 change(s)"
+            },
+            {
+              "source": "gitops",
+              "name": "argocd-mesh",
+              "reachable": true,
+              "returned": 0,
+              "revisionIds": [],
+              "rejected": [],
+              "note": "searched argocd-mesh (gitops): 0 change(s)"
+            },
+            {
+              "source": "k8s_audit",
+              "name": "kubernetes-audit",
+              "reachable": true,
+              "returned": 0,
+              "revisionIds": [],
+              "rejected": [],
+              "note": "searched kubernetes-audit (k8s_audit): 0 change(s)"
+            },
+            {
+              "source": "feature_flag",
+              "name": "feature-flags",
+              "reachable": true,
+              "returned": 0,
+              "revisionIds": [],
+              "rejected": [],
+              "note": "searched feature-flags (feature_flag): 0 change(s)"
+            }
+          ],
+          "duplicates": []
+        },
+        "discriminators": [],
+        "mechanismNotes": [
+          "Delayed effect: the change took effect 44 min before the first failure; attribution follows the mechanism, not the most recent commit."
+        ],
+        "externalUpstream": null,
+        "externalDependency": null,
+        "meshExonerated": [],
+        "leads": []
+      }
+    },
+    "evidence": {
+      "refs": {
+        "metrics": [
+          {
+            "kind": "metric",
+            "id": "MET-C863",
+            "why": "gateway-edge reports 9,000 × 429 RL"
+          },
+          {
+            "kind": "metric",
+            "id": "MET-C865",
+            "why": "envoy_http_local_rate_limited = 9,000 (requests shed by limiter)"
+          }
+        ],
+        "logs": [
+          {
+            "kind": "log",
+            "id": "LOG-C734",
+            "why": "gateway-edge: [2026-12-03T02:00:00.017+06:00] \"POST /v1/payments/charge HTTP/1.1\" 429 RL local_rate_limited - \"-\" 0 18 0 - \"-\" \"merchant-sdk/3.1\" \"rq-a…"
+          }
+        ],
+        "spans": [
+          {
+            "kind": "span",
+            "id": "SPN-C575",
+            "why": "gateway-edge SERVER span 429 RL"
+          }
+        ],
+        "orphanClientSpans": []
+      },
+      "metrics": [
+        {
+          "id": "MET-C863",
+          "name": "http_requests_errors_total",
+          "labels": {
+            "status": "429",
+            "rollout": "stable",
+            "service": "payments-api",
+            "reporter": "gateway-edge",
+            "response_flags": "RL"
+          },
+          "windowStartMs": 1796241600000,
+          "windowEndMs": 1796241900000,
+          "value": 9000
+        },
+        {
+          "id": "MET-C865",
+          "name": "envoy_http_local_rate_limited",
+          "labels": {
+            "filter": "edge-local-ratelimit",
+            "reporter": "gateway-edge"
+          },
+          "windowStartMs": 1796241600000,
+          "windowEndMs": 1796241900000,
+          "value": 9000
+        }
+      ],
+      "logs": [
+        {
+          "id": "LOG-C734",
+          "tsMs": 1796241600017,
+          "service": "gateway-edge",
+          "level": "info",
+          "message": "[2026-12-03T02:00:00.017+06:00] \"POST /v1/payments/charge HTTP/1.1\" 429 RL local_rate_limited - \"-\" 0 18 0 - \"-\" \"merchant-sdk/3.1\" \"rq-ae376c81fcc4\" \"payments-api\" \"-\" x-envoy-ratelimited: true",
+          "traceId": "f5b5aedec9437b8f64dceed8feaedac8"
+        }
+      ],
+      "spans": [
+        {
+          "id": "SPN-C575",
+          "traceId": "f5b5aedec9437b8f64dceed8feaedac8",
+          "spanId": "dd3fac4e4d5256bf",
+          "parentSpanId": null,
+          "service": "gateway-edge",
+          "spanKind": "SERVER",
+          "statusCode": 429,
+          "attributes": {
+            "http.route": "/v1/payments/charge",
+            "envoy.response_flags": "RL",
+            "http.response.status_code": 429
+          }
+        }
+      ],
+      "revisions": [
+        {
+          "id": "CFG-C364",
+          "source": "git",
+          "repository": "infra/mesh",
+          "path": "envoyfilters/edge-local-ratelimit.yaml",
+          "objectKind": "EnvoyFilter",
+          "objectName": "edge-local-ratelimit",
+          "field": "local_rate_limit.token_bucket.max_tokens",
+          "previousValue": "10000",
+          "currentValue": "7000",
+          "commitSha": "e86c6a9",
+          "author": "nusrat.jahan@kolapata.example",
+          "authorKind": "human",
+          "mergedBy": "rakib.hasan@kolapata.example",
+          "committedAtMs": 1796238780000,
+          "mergedAtMs": 1796238900000,
+          "syncedAtMs": 1796238960000,
+          "message": "tune edge limiter ahead of merchant promo",
+          "isEmergency": false
+        }
+      ]
+    },
+    "blastRadius": {
+      "userVisible": {
+        "total": 21000,
+        "good": 20990,
+        "bad": 10,
+        "errorRate": 0.0004761904761904762,
+        "sli": 0.9995238095238095,
+        "noData": false
+      },
+      "internal": {
+        "total": 21000,
+        "good": 20990,
+        "bad": 10,
+        "errorRate": 0.0004761904761904762,
+        "sli": 0.9995238095238095,
+        "noData": false
+      },
+      "amplification": {
+        "userRequests": 21000,
+        "attempts": 21000,
+        "retryAttempts": 0,
+        "failedUserRequests": 10,
+        "failedAttempts": 10,
+        "attemptsPerFailedRequest": 1,
+        "loadAmplification": 1,
+        "fromMetrics": null
+      },
+      "affectedServices": [
+        {
+          "service": "payments-api",
+          "owner": "TEAM-PAYMENTS",
+          "role": "symptom",
+          "reason": "returns the errors users see; it is the victim, not the cause"
+        }
+      ],
+      "excludedServices": [],
+      "routes": [
+        {
+          "route": "/v1/payments/charge",
+          "requests": 12479,
+          "failed": 5,
+          "errorRate": 0.00040067313085984454
+        },
+        {
+          "route": "/v1/payments/refund",
+          "requests": 4286,
+          "failed": 4,
+          "errorRate": 0.0009332711152589828
+        },
+        {
+          "route": "/v1/payments/status",
+          "requests": 4235,
+          "failed": 1,
+          "errorRate": 0.0002361275088547816
+        }
+      ],
+      "pods": [
+        {
+          "pod": "payments-api-a1033-423e4",
+          "attempts": 3503,
+          "failed": 3,
+          "errorRate": 0.0008564087924636027
+        },
+        {
+          "pod": "payments-api-a1033-6db9f",
+          "attempts": 3457,
+          "failed": 3,
+          "errorRate": 0.0008678044547295343
+        },
+        {
+          "pod": "payments-api-a1033-41cf3",
+          "attempts": 3486,
+          "failed": 2,
+          "errorRate": 0.0005737234652897303
+        },
+        {
+          "pod": "payments-api-a1033-b29ea",
+          "attempts": 3553,
+          "failed": 1,
+          "errorRate": 0.00028145229383619476
+        },
+        {
+          "pod": "payments-api-a1033-4a66a",
+          "attempts": 3510,
+          "failed": 1,
+          "errorRate": 0.0002849002849002849
+        },
+        {
+          "pod": "payments-api-a1033-2c984",
+          "attempts": 3491,
+          "failed": 0,
+          "errorRate": 0
+        }
+      ],
+      "canary": null,
+      "shed": {
+        "requests": 9000,
+        "shedRate": 0.3
+      },
+      "subset": {
+        "kind": "rate_limited",
+        "name": "edge local rate limiter",
+        "shed": 9000,
+        "shedRate": 0.3,
+        "reason": "30.0% of requests (9,000) were shed with 429 before reaching the app; application traffic is healthy"
+      }
+    },
+    "severity": {
+      "current": "SEV-2",
+      "reason": "Degradation confined to requests shed at the edge: 30.0% of requests (9,000) were shed with 429 before reaching the app; application traffic is healthy. Burn 0.5× is below the 14.4× page threshold, so nobody is paged.",
+      "assessed": {
+        "severity": "SEV-2",
+        "reason": "Degradation confined to requests shed at the edge: 30.0% of requests (9,000) were shed with 429 before reaching the app; application traffic is healthy. Burn 0.5× is below the 14.4× page threshold, so nobody is paged.",
+        "threshold": 14.4,
+        "basis": [
+          "user-visible error rate 0.048% (10 of 21,000)",
+          "internal attempt error rate 0.05%",
+          "burn 0.5× (60m) / 0.5× (5m)"
+        ],
+        "unattributed": false
+      }
+    },
+    "plan": {
+      "id": "PLAN-631-1",
+      "notes": [
+        "Not proposed: restarting or scaling payments-api; it shows the symptom but is not the cause.",
+        "1. Roll back: Revert e86c6a9 through Git",
+        "2. Roll back: Patch live EnvoyFilter/edge-local-ratelimit back to 10000",
+        "3. Escalate to a human: Escalate to a human with the evidence bundle"
+      ],
+      "digest": "21bef95a26eb45e2",
+      "actions": [
+        {
+          "id": "ACT-1-1",
+          "args": {
+            "to": "10000",
+            "from": "7000",
+            "field": "local_rate_limit.token_bucket.max_tokens",
+            "object": "EnvoyFilter/edge-local-ratelimit",
+            "revert_of": "e86c6a9"
+          },
+          "level": "roll_back",
+          "title": "Revert e86c6a9 through Git",
+          "target": {
+            "kind": "EnvoyFilter",
+            "name": "edge-local-ratelimit",
+            "path": "envoyfilters/edge-local-ratelimit.yaml",
+            "field": "local_rate_limit.token_bucket.max_tokens",
+            "repository": "infra/mesh"
+          },
+          "channel": "git_pr",
+          "rationale": "EnvoyFilter/edge-local-ratelimit local_rate_limit.token_bucket.max_tokens changed 10000 → 7000 in e86c6a9; the mesh enforces it at payments-api's sidecar.",
+          "reversible": true,
+          "allowlisted": false,
+          "blastRadius": {
+            "scope": "single_object",
+            "objects": [
+              "EnvoyFilter/edge-local-ratelimit"
+            ],
+            "services": [
+              "edge-local-ratelimit"
+            ],
+            "description": "one field of EnvoyFilter/edge-local-ratelimit"
+          },
+          "description": "Open a pull request in infra/mesh setting local_rate_limit.token_bucket.max_tokens back from 7000 to 10000",
+          "idempotency": "idempotent",
+          "ladderIndex": 4,
+          "reversibility": "revert the revert; Git keeps the full history",
+          "revertsRevisionId": "CFG-C364"
+        },
+        {
+          "id": "ACT-1-2",
+          "args": {
+            "to": "10000",
+            "from": "7000",
+            "field": "local_rate_limit.token_bucket.max_tokens",
+            "object": "EnvoyFilter/edge-local-ratelimit",
+            "revert_of": "e86c6a9"
+          },
+          "level": "roll_back",
+          "title": "Patch live EnvoyFilter/edge-local-ratelimit back to 10000",
+          "target": {
+            "kind": "EnvoyFilter",
+            "name": "edge-local-ratelimit",
+            "path": "envoyfilters/edge-local-ratelimit.yaml",
+            "field": "local_rate_limit.token_bucket.max_tokens",
+            "repository": "infra/mesh"
+          },
+          "channel": "live_cluster",
+          "rationale": "Fastest path, but Git still declares the bad value: a self-healing controller would undo it.",
+          "reversible": true,
+          "allowlisted": true,
+          "blastRadius": {
+            "scope": "single_object",
+            "objects": [
+              "EnvoyFilter/edge-local-ratelimit"
+            ],
+            "services": [
+              "edge-local-ratelimit"
+            ],
+            "description": "one field of EnvoyFilter/edge-local-ratelimit"
+          },
+          "description": "Apply local_rate_limit.token_bucket.max_tokens=10000 directly to the running cluster (out of band)",
+          "idempotency": "idempotent",
+          "ladderIndex": 4,
+          "reversibility": "re-apply 7000; Git still holds 7000",
+          "revertsRevisionId": "CFG-C364"
+        },
+        {
+          "id": "ACT-1-3",
+          "args": {
+            "to": "sre-on-call"
+          },
+          "level": "escalate",
+          "title": "Escalate to a human with the evidence bundle",
+          "channel": "none",
+          "rationale": "Always available as the last step.",
+          "reversible": true,
+          "allowlisted": true,
+          "blastRadius": {
+            "scope": "none",
+            "objects": [],
+            "services": [],
+            "description": "no system change"
+          },
+          "description": "Hand ownership to the on-call engineer with the attribution, evidence and plan history",
+          "idempotency": "idempotent",
+          "ladderIndex": 6,
+          "reversibility": "a human may hand back at any time"
+        }
+      ],
+      "incidentId": "INC-631",
+      "recommendedActionId": "ACT-1-1",
+      "gates": [
+        {
+          "actionId": "ACT-1-1",
+          "argsDigest": "cf6d74b8987b7858",
+          "approverRole": "platform-engineer",
+          "approval": null,
+          "decision": {
+            "outcome": "requires_approval",
+            "approverRole": "platform-engineer",
+            "escalate": false,
+            "heldBy": [
+              "autonomy",
+              "approval"
+            ],
+            "trace": [
+              {
+                "outcome": "pass",
+                "reason": "nusrat.jahan@kolapata.example changed EnvoyFilter/edge-local-ratelimit 52 min ago (≥ 30 min)",
+                "facts": {
+                  "author": "nusrat.jahan@kolapata.example",
+                  "ageMinutes": 52
+                },
+                "guardId": "human_recency",
+                "guardName": "Recent human change",
+                "order": 1
+              },
+              {
+                "outcome": "pass",
+                "reason": "No emergency declaration on e86c6a9",
+                "guardId": "emergency",
+                "guardName": "Declared emergency",
+                "order": 2
+              },
+              {
+                "outcome": "pass",
+                "reason": "argocd-mesh does not manage envoyfilters/edge-local-ratelimit.yaml",
+                "guardId": "self_heal",
+                "guardName": "Self-healing controller ownership",
+                "order": 3
+              },
+              {
+                "outcome": "pass",
+                "reason": "No closed sync window applies",
+                "guardId": "sync_window",
+                "guardName": "Sync window",
+                "order": 4
+              },
+              {
+                "outcome": "pass",
+                "reason": "No live change to a GitOps-managed object",
+                "guardId": "silent_regression",
+                "guardName": "GitOps silent-regression prediction",
+                "order": 5
+              },
+              {
+                "outcome": "pass",
+                "reason": "Idempotent and reversible: revert the revert; Git keeps the full history",
+                "guardId": "idempotency",
+                "guardName": "Idempotency and reversibility",
+                "order": 6
+              },
+              {
+                "outcome": "pass",
+                "reason": "Limited to one field of EnvoyFilter/edge-local-ratelimit",
+                "facts": {
+                  "objects": 1
+                },
+                "guardId": "blast_radius",
+                "guardName": "Blast radius",
+                "order": 7
+              },
+              {
+                "outcome": "hold",
+                "reason": "Autonomy L2: a named human must approve this exact action and its arguments",
+                "guardId": "autonomy",
+                "guardName": "Autonomy level",
+                "order": 8
+              },
+              {
+                "outcome": "hold",
+                "reason": "Needs approval from a platform-engineer: Autonomy level",
+                "approverRole": "platform-engineer",
+                "guardId": "approval",
+                "guardName": "Human approval",
+                "order": 9
+              }
+            ],
+            "summary": "Held for approval by a platform-engineer. Autonomy L2: a named human must approve this exact action and its arguments"
+          },
+          "exemptFromGate": false
+        },
+        {
+          "actionId": "ACT-1-2",
+          "argsDigest": "268313385045b610",
+          "approverRole": "platform-engineer",
+          "approval": null,
+          "decision": {
+            "outcome": "requires_approval",
+            "approverRole": "platform-engineer",
+            "escalate": false,
+            "heldBy": [
+              "silent_regression",
+              "autonomy",
+              "approval"
+            ],
+            "trace": [
+              {
+                "outcome": "pass",
+                "reason": "nusrat.jahan@kolapata.example changed EnvoyFilter/edge-local-ratelimit 52 min ago (≥ 30 min)",
+                "facts": {
+                  "author": "nusrat.jahan@kolapata.example",
+                  "ageMinutes": 52
+                },
+                "guardId": "human_recency",
+                "guardName": "Recent human change",
+                "order": 1
+              },
+              {
+                "outcome": "pass",
+                "reason": "No emergency declaration on e86c6a9",
+                "guardId": "emergency",
+                "guardName": "Declared emergency",
+                "order": 2
+              },
+              {
+                "outcome": "pass",
+                "reason": "argocd-mesh does not manage envoyfilters/edge-local-ratelimit.yaml",
+                "guardId": "self_heal",
+                "guardName": "Self-healing controller ownership",
+                "order": 3
+              },
+              {
+                "outcome": "pass",
+                "reason": "No closed sync window applies",
+                "guardId": "sync_window",
+                "guardName": "Sync window",
+                "order": 4
+              },
+              {
+                "outcome": "hold",
+                "reason": "Silent regression predicted: argocd-mesh leaves drift alone (self-heal off) but syncs every new Git revision automatically; the next sync of infra/mesh re-applies EnvoyFilter/edge-local-ratelimit with local_rate_limit.token_bucket.max_tokens = 7000. When that happens depends on the next merge to the repository, not on the clock: the fix can disappear with an unrelated commit. Change local_rate_limit.token_bucket.max_tokens to 10000 in infra/mesh/envoyfilters/edge-local-ratelimit.yaml through a pull request first; then the controller applies the fix instead of undoing it.",
+                "facts": {
+                  "controller": "argocd-mesh",
+                  "risk": "may_regress"
+                },
+                "guardId": "silent_regression",
+                "guardName": "GitOps silent-regression prediction",
+                "order": 5
+              },
+              {
+                "outcome": "pass",
+                "reason": "Idempotent and reversible: re-apply 7000; Git still holds 7000",
+                "guardId": "idempotency",
+                "guardName": "Idempotency and reversibility",
+                "order": 6
+              },
+              {
+                "outcome": "pass",
+                "reason": "Limited to one field of EnvoyFilter/edge-local-ratelimit",
+                "facts": {
+                  "objects": 1
+                },
+                "guardId": "blast_radius",
+                "guardName": "Blast radius",
+                "order": 7
+              },
+              {
+                "outcome": "hold",
+                "reason": "Autonomy L2: a named human must approve this exact action and its arguments",
+                "guardId": "autonomy",
+                "guardName": "Autonomy level",
+                "order": 8
+              },
+              {
+                "outcome": "hold",
+                "reason": "Needs approval from a platform-engineer: GitOps silent-regression prediction, Autonomy level",
+                "approverRole": "platform-engineer",
+                "guardId": "approval",
+                "guardName": "Human approval",
+                "order": 9
+              }
+            ],
+            "summary": "Held for approval by a platform-engineer. Silent regression predicted: argocd-mesh leaves drift alone (self-heal off) but syncs every new Git revision automatically; the next sync of infra/mesh re-applies EnvoyFilter/edge-local-ratelimit with local_rate_limit.token_bucket.max_tokens = 7000. When that happens depends on the next merge to the repository, not on the clock: the fix can disappear with an unrelated commit. Change local_rate_limit.token_bucket.max_tokens to 10000 in infra/mesh/envoyfilters/edge-local-ratelimit.yaml through a pull request first; then the controller applies the fix instead of undoing it. Autonomy L2: a named human must approve this exact action and its arguments"
+          },
+          "exemptFromGate": false
+        },
+        {
+          "actionId": "ACT-1-3",
+          "argsDigest": "b5a1e46304f75ca9",
+          "approverRole": "sre-on-call",
+          "approval": null,
+          "decision": {
+            "outcome": "execute",
+            "mode": "autonomous",
+            "escalate": false,
+            "heldBy": [],
+            "trace": [
+              {
+                "outcome": "pass",
+                "reason": "escalation changes no system; always allowed, even with the kill switch",
+                "facts": {
+                  "escalationExempt": true
+                },
+                "guardId": "human_recency",
+                "guardName": "Recent human change",
+                "order": 1
+              },
+              {
+                "outcome": "pass",
+                "reason": "escalation changes no system; always allowed, even with the kill switch",
+                "facts": {
+                  "escalationExempt": true
+                },
+                "guardId": "emergency",
+                "guardName": "Declared emergency",
+                "order": 2
+              },
+              {
+                "outcome": "pass",
+                "reason": "escalation changes no system; always allowed, even with the kill switch",
+                "facts": {
+                  "escalationExempt": true
+                },
+                "guardId": "self_heal",
+                "guardName": "Self-healing controller ownership",
+                "order": 3
+              },
+              {
+                "outcome": "pass",
+                "reason": "escalation changes no system; always allowed, even with the kill switch",
+                "facts": {
+                  "escalationExempt": true
+                },
+                "guardId": "sync_window",
+                "guardName": "Sync window",
+                "order": 4
+              },
+              {
+                "outcome": "pass",
+                "reason": "No live change to a GitOps-managed object",
+                "guardId": "silent_regression",
+                "guardName": "GitOps silent-regression prediction",
+                "order": 5
+              },
+              {
+                "outcome": "pass",
+                "reason": "escalation changes no system; always allowed, even with the kill switch",
+                "facts": {
+                  "escalationExempt": true
+                },
+                "guardId": "idempotency",
+                "guardName": "Idempotency and reversibility",
+                "order": 6
+              },
+              {
+                "outcome": "pass",
+                "reason": "escalation changes no system; always allowed, even with the kill switch",
+                "facts": {
+                  "escalationExempt": true
+                },
+                "guardId": "blast_radius",
+                "guardName": "Blast radius",
+                "order": 7
+              },
+              {
+                "outcome": "pass",
+                "reason": "escalation changes no system; always allowed, even with the kill switch",
+                "facts": {
+                  "escalationExempt": true
+                },
+                "guardId": "autonomy",
+                "guardName": "Autonomy level",
+                "order": 8
+              },
+              {
+                "outcome": "pass",
+                "reason": "escalation changes no system; always allowed, even with the kill switch",
+                "facts": {
+                  "escalationExempt": true
+                },
+                "guardId": "approval",
+                "guardName": "Human approval",
+                "order": 9
+              }
+            ],
+            "summary": "Escalation changes no system: always allowed, at any autonomy level and with the kill switch on"
+          },
+          "exemptFromGate": true
+        }
+      ],
+      "autonomy": "L2",
+      "effectiveAutonomy": "L2"
+    },
+    "planHistory": [
+      {
+        "id": "PLAN-631-1",
+        "digest": "21bef95a26eb45e2",
+        "actions": 3
+      }
+    ],
+    "pendingApproval": null,
+    "decisions": {
+      "approvals": [],
+      "corrections": [],
+      "reviewRequests": []
+    },
+    "verification": null,
+    "postRemediation": null,
+    "correlation": null,
+    "processing": {
+      "failedVerifications": 0,
+      "attribution": {
+        "cause": {
+          "field": "local_rate_limit.token_bucket.max_tokens",
+          "objectKind": "EnvoyFilter",
+          "objectName": "edge-local-ratelimit",
+          "revisionId": "CFG-C364",
+          "changeEvent": "e86c6a9",
+          "currentValue": "7000",
+          "previousValue": "10000"
+        },
+        "evidence": [
+          "MET-C863",
+          "MET-C865",
+          "LOG-C734",
+          "SPN-C575"
+        ],
+        "ruledOut": [
+          "payments-api itself is broken: 6/6 pods ready, 0 restarts; restarting or scaling it would not change a limit set elsewhere",
+          "Requests timing out: no 504 / UT among 9,010 failing attempts",
+          "A failing canary: no failing requests on a canary route"
+        ],
+        "by": {
+          "id": "attribution-engine",
+          "kind": "system",
+          "role": "platform"
+        },
+        "atMs": 1796241900000
+      },
+      "planId": "PLAN-631-1"
+    },
+    "closures": [],
+    "reopenings": [],
+    "escalations": [],
+    "remediation": {
+      "executions": [],
+      "cluster": [
+        {
+          "objectRef": "EnvoyFilter/edge-local-ratelimit",
+          "field": "local_rate_limit.token_bucket.max_tokens",
+          "value": "7000",
+          "version": 1,
+          "updatedBy": "seed:CFG-C364",
+          "updatedAtMs": 1796432763709
+        }
+      ],
+      "clusterChanges": [],
+      "pullRequests": []
+    },
+    "liveRemediations": [],
+    "settings": {
+      "autonomy": "L2",
+      "killSwitch": false,
+      "effectiveAutonomy": "L2",
+      "gitCiDelayMs": 0,
+      "updatedBy": "manager-demo",
+      "updatedAtMs": 1796432742154
+    },
+    "notifications": [
+      {
+        "id": "3463",
+        "outbox_id": "3464",
+        "channel": "incident",
+        "subject": "INC-631: cause attributed",
+        "body": "EnvoyFilter/edge-local-ratelimit local_rate_limit.token_bucket.max_tokens: 10000 → 7000 (e86c6a9)",
+        "entity_id": "INC-631",
+        "created_at": "2026-12-05T01:06:03.683Z"
+      },
+      {
+        "id": "3462",
+        "outbox_id": "3463",
+        "channel": "incident",
+        "subject": "INC-631: severity changed",
+        "body": "Degradation confined to requests shed at the edge: 30.0% of requests (9,000) were shed with 429 before reaching the app; application traffic is healthy. Burn 0.5× is below the 14.4× page threshold, so nobody is paged.",
+        "entity_id": "INC-631",
+        "created_at": "2026-12-05T01:06:03.683Z"
+      },
+      {
+        "id": "3461",
+        "outbox_id": "3462",
+        "channel": "oncall",
+        "subject": "INC-631: incident detected",
+        "body": "payments-api: 0.05% user-visible errors (10 of 21,000), SLO decision none; subset: rate_limited edge local rate limiter",
+        "entity_id": "INC-631",
+        "created_at": "2026-12-05T01:06:03.683Z"
+      }
+    ],
+    "history": [
+      {
+        "version": 1,
+        "id": "EVT-5b3b824b-4609-4cf3-afe2-e704bf1d518e",
+        "type": "incident_detected",
+        "actor": {
+          "id": "platform",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:06:03.577Z",
+        "lifecycle": true,
+        "payload": {
+          "summary": "payments-api: 0.05% user-visible errors (10 of 21,000), SLO decision none; subset: rate_limited edge local rate limiter",
+          "severity": "SEV-2",
+          "severityReason": "Degradation confined to requests shed at the edge: 30.0% of requests (9,000) were shed with 429 before reaching the app; application traffic is healthy. Burn 0.5× is below the 14.4× page threshold, so nobody is paged."
+        }
+      },
+      {
+        "version": 2,
+        "id": "EVT-152fe638-76c2-4fb7-85a4-d0b12ef3d637",
+        "type": "severity_changed",
+        "actor": {
+          "id": "platform",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:06:03.577Z",
+        "lifecycle": true,
+        "payload": {
+          "to": "SEV-2",
+          "reason": "Degradation confined to requests shed at the edge: 30.0% of requests (9,000) were shed with 429 before reaching the app; application traffic is healthy. Burn 0.5× is below the 14.4× page threshold, so nobody is paged."
+        }
+      },
+      {
+        "version": 3,
+        "id": "EVT-eefc7808-b67d-4a9a-9752-e52dfc128c23",
+        "type": "indicator_computed",
+        "actor": {
+          "id": "platform",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:06:03.577Z",
+        "lifecycle": true,
+        "payload": {
+          "runId": "RUN-C-20261205010559-a367",
+          "latency": null,
+          "decision": "none",
+          "objective": 0.999,
+          "firingTier": null,
+          "scenarioId": "C",
+          "rawErrorRate": 0.30033333333333334,
+          "configVersion": 7,
+          "removedByRule": {
+            "canary": 0,
+            "rate_limited": 9000,
+            "off_edge_path": 0,
+            "retry_attempt": 0
+          },
+          "metricPathAgrees": true,
+          "singleWindowBurn": 0.4761904761904758,
+          "historyAssumption": "sustained",
+          "userVisibleErrorRate": 0.0004761904761904762,
+          "budgetConsumedFraction": 0.00005511463844797173
+        }
+      },
+      {
+        "version": 4,
+        "id": "EVT-d41e8fdb-cbbd-4d1d-aff1-ac7c828a590a",
+        "type": "status_changed",
+        "actor": {
+          "id": "attribution-engine",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:06:03.577Z",
+        "lifecycle": true,
+        "payload": {
+          "to": "ATTRIBUTING",
+          "from": "DETECTED",
+          "command": "start_attribution"
+        }
+      },
+      {
+        "version": 5,
+        "id": "EVT-b97da9ec-5090-4783-b920-229274487ebf",
+        "type": "cause_attributed",
+        "actor": {
+          "id": "attribution-engine",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:06:03.577Z",
+        "lifecycle": true,
+        "payload": {
+          "kind": "attributed",
+          "cause": {
+            "field": "local_rate_limit.token_bucket.max_tokens",
+            "objectKind": "EnvoyFilter",
+            "objectName": "edge-local-ratelimit",
+            "revisionId": "CFG-C364",
+            "changeEvent": "e86c6a9",
+            "currentValue": "7000",
+            "previousValue": "10000"
+          },
+          "intent": {
+            "hints": [
+              "Authored by human nusrat.jahan@kolapata.example 52 min before evaluation.",
+              "Merged by rakib.hasan@kolapata.example (human)."
+            ],
+            "reading": "routine",
+            "recentHuman": false,
+            "declaredEmergency": false,
+            "minutesSinceChange": 52
+          },
+          "summary": "9,000 failing attempts are shed by the mesh local rate limiter (429 with response flag RL). Cause: EnvoyFilter/edge-local-ratelimit local_rate_limit.token_bucket.max_tokens 10000 → 7000 (commit e86c6a9). payments-api is the symptom, not the cause.",
+          "evidence": [
+            "MET-C863",
+            "MET-C865",
+            "LOG-C734",
+            "SPN-C575"
+          ],
+          "ruledOut": [
+            "payments-api itself is broken: 6/6 pods ready, 0 restarts; restarting or scaling it would not change a limit set elsewhere",
+            "Requests timing out: no 504 / UT among 9,010 failing attempts",
+            "A failing canary: no failing requests on a canary route"
+          ],
+          "unknowns": [
+            "Only 1 trace span(s) available; traces are sampled."
+          ],
+          "mechanism": {
+            "pod": null,
+            "mode": "rate_limited",
+            "flags": [
+              "RL"
+            ],
+            "label": "Shed by the mesh local rate limiter",
+            "caller": "payments-api",
+            "signal": "429 with response flag RL; envoy_http_local_rate_limited",
+            "segment": "all",
+            "attempts": 9000,
+            "services": [
+              "payments-api"
+            ],
+            "upstream": null,
+            "sampleIds": [
+              "REQ-00002",
+              "REQ-00005",
+              "REQ-00006",
+              "REQ-00007",
+              "REQ-00011"
+            ],
+            "statusCodes": [
+              429
+            ],
+            "userVisible": 9000,
+            "restartHelps": false,
+            "canaryAttempts": 0,
+            "configuredLimit": true
+          },
+          "correlation": null,
+          "changeSearch": {
+            "searched": [
+              {
+                "name": "infra/mesh",
+                "note": "searched infra/mesh (git): 1 change(s)",
+                "source": "git",
+                "rejected": [],
+                "returned": 1,
+                "reachable": true,
+                "revisionIds": [
+                  "CFG-C364"
+                ]
+              },
+              {
+                "name": "argocd-mesh",
+                "note": "searched argocd-mesh (gitops): 0 change(s)",
+                "source": "gitops",
+                "rejected": [],
+                "returned": 0,
+                "reachable": true,
+                "revisionIds": []
+              },
+              {
+                "name": "kubernetes-audit",
+                "note": "searched kubernetes-audit (k8s_audit): 0 change(s)",
+                "source": "k8s_audit",
+                "rejected": [],
+                "returned": 0,
+                "reachable": true,
+                "revisionIds": []
+              },
+              {
+                "name": "feature-flags",
+                "note": "searched feature-flags (feature_flag): 0 change(s)",
+                "source": "feature_flag",
+                "rejected": [],
+                "returned": 0,
+                "reachable": true,
+                "revisionIds": []
+              }
+            ],
+            "duplicates": []
+          },
+          "relatedChanges": [],
+          "postRemediation": null,
+          "sourcesSearched": [
+            {
+              "name": "git (change-event port)",
+              "note": "searched git (change-event port) (git): 1 change(s), 1 fit the mechanism",
+              "source": "git",
+              "relevant": 1,
+              "returned": 1,
+              "reachable": null,
+              "revisionIds": [
+                "CFG-C364"
+              ]
+            },
+            {
+              "name": "gitops (change-event port)",
+              "note": "searched gitops (change-event port) (gitops): no change in the window",
+              "source": "gitops",
+              "relevant": 0,
+              "returned": 0,
+              "reachable": null,
+              "revisionIds": []
+            },
+            {
+              "name": "k8s audit (change-event port)",
+              "note": "searched k8s audit (change-event port) (k8s_audit): no change in the window",
+              "source": "k8s_audit",
+              "relevant": 0,
+              "returned": 0,
+              "reachable": null,
+              "revisionIds": []
+            },
+            {
+              "name": "feature flag (change-event port)",
+              "note": "searched feature flag (change-event port) (feature_flag): no change in the window",
+              "source": "feature_flag",
+              "relevant": 0,
+              "returned": 0,
+              "reachable": null,
+              "revisionIds": []
+            }
+          ],
+          "correctionsApplied": []
+        }
+      },
+      {
+        "version": 6,
+        "id": "EVT-a3f1d98d-263c-413e-a246-6d69daeeab63",
+        "type": "status_changed",
+        "actor": {
+          "id": "attribution-engine",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:06:03.577Z",
+        "lifecycle": true,
+        "payload": {
+          "to": "ATTRIBUTED",
+          "from": "ATTRIBUTING",
+          "command": "attribute"
+        }
+      },
+      {
+        "version": 7,
+        "id": "EVT-77398239-d605-4481-8b77-b59b93d414f0",
+        "type": "plan_proposed",
+        "actor": {
+          "id": "planner",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:06:03.577Z",
+        "lifecycle": true,
+        "payload": {
+          "digest": "21bef95a26eb45e2",
+          "planId": "PLAN-631-1",
+          "replan": false,
+          "actions": [
+            {
+              "id": "ACT-1-1",
+              "level": "roll_back",
+              "title": "Revert e86c6a9 through Git",
+              "channel": "git_pr"
+            },
+            {
+              "id": "ACT-1-2",
+              "level": "roll_back",
+              "title": "Patch live EnvoyFilter/edge-local-ratelimit back to 10000",
+              "channel": "live_cluster"
+            },
+            {
+              "id": "ACT-1-3",
+              "level": "escalate",
+              "title": "Escalate to a human with the evidence bundle",
+              "channel": "none"
+            }
+          ],
+          "command": "plan",
+          "summary": "1. Roll back: Revert e86c6a9 through Git · 2. Roll back: Patch live EnvoyFilter/edge-local-ratelimit back to 10000 · 3. Escalate to a human: Escalate to a human with the evidence bundle",
+          "replaces": null
+        }
+      },
+      {
+        "version": 8,
+        "id": "EVT-f2b33aba-2523-48b7-bb24-502d117905a5",
+        "type": "status_changed",
+        "actor": {
+          "id": "planner",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:06:03.577Z",
+        "lifecycle": true,
+        "payload": {
+          "to": "PLANNING",
+          "from": "ATTRIBUTED",
+          "command": "plan"
+        }
+      }
+    ]
+  },
+  "plans": {
+    "incidentId": "INC-631",
+    "currentPlanId": "PLAN-631-1",
+    "autonomy": "L2",
+    "effectiveAutonomy": "L2",
+    "plans": [
+      {
+        "id": "PLAN-631-1",
+        "notes": [
+          "Not proposed: restarting or scaling payments-api; it shows the symptom but is not the cause.",
+          "1. Roll back: Revert e86c6a9 through Git",
+          "2. Roll back: Patch live EnvoyFilter/edge-local-ratelimit back to 10000",
+          "3. Escalate to a human: Escalate to a human with the evidence bundle"
+        ],
+        "digest": "21bef95a26eb45e2",
+        "actions": [
+          {
+            "id": "ACT-1-1",
+            "args": {
+              "to": "10000",
+              "from": "7000",
+              "field": "local_rate_limit.token_bucket.max_tokens",
+              "object": "EnvoyFilter/edge-local-ratelimit",
+              "revert_of": "e86c6a9"
+            },
+            "level": "roll_back",
+            "title": "Revert e86c6a9 through Git",
+            "target": {
+              "kind": "EnvoyFilter",
+              "name": "edge-local-ratelimit",
+              "path": "envoyfilters/edge-local-ratelimit.yaml",
+              "field": "local_rate_limit.token_bucket.max_tokens",
+              "repository": "infra/mesh"
+            },
+            "channel": "git_pr",
+            "rationale": "EnvoyFilter/edge-local-ratelimit local_rate_limit.token_bucket.max_tokens changed 10000 → 7000 in e86c6a9; the mesh enforces it at payments-api's sidecar.",
+            "reversible": true,
+            "allowlisted": false,
+            "blastRadius": {
+              "scope": "single_object",
+              "objects": [
+                "EnvoyFilter/edge-local-ratelimit"
+              ],
+              "services": [
+                "edge-local-ratelimit"
+              ],
+              "description": "one field of EnvoyFilter/edge-local-ratelimit"
+            },
+            "description": "Open a pull request in infra/mesh setting local_rate_limit.token_bucket.max_tokens back from 7000 to 10000",
+            "idempotency": "idempotent",
+            "ladderIndex": 4,
+            "reversibility": "revert the revert; Git keeps the full history",
+            "revertsRevisionId": "CFG-C364"
+          },
+          {
+            "id": "ACT-1-2",
+            "args": {
+              "to": "10000",
+              "from": "7000",
+              "field": "local_rate_limit.token_bucket.max_tokens",
+              "object": "EnvoyFilter/edge-local-ratelimit",
+              "revert_of": "e86c6a9"
+            },
+            "level": "roll_back",
+            "title": "Patch live EnvoyFilter/edge-local-ratelimit back to 10000",
+            "target": {
+              "kind": "EnvoyFilter",
+              "name": "edge-local-ratelimit",
+              "path": "envoyfilters/edge-local-ratelimit.yaml",
+              "field": "local_rate_limit.token_bucket.max_tokens",
+              "repository": "infra/mesh"
+            },
+            "channel": "live_cluster",
+            "rationale": "Fastest path, but Git still declares the bad value: a self-healing controller would undo it.",
+            "reversible": true,
+            "allowlisted": true,
+            "blastRadius": {
+              "scope": "single_object",
+              "objects": [
+                "EnvoyFilter/edge-local-ratelimit"
+              ],
+              "services": [
+                "edge-local-ratelimit"
+              ],
+              "description": "one field of EnvoyFilter/edge-local-ratelimit"
+            },
+            "description": "Apply local_rate_limit.token_bucket.max_tokens=10000 directly to the running cluster (out of band)",
+            "idempotency": "idempotent",
+            "ladderIndex": 4,
+            "reversibility": "re-apply 7000; Git still holds 7000",
+            "revertsRevisionId": "CFG-C364"
+          },
+          {
+            "id": "ACT-1-3",
+            "args": {
+              "to": "sre-on-call"
+            },
+            "level": "escalate",
+            "title": "Escalate to a human with the evidence bundle",
+            "channel": "none",
+            "rationale": "Always available as the last step.",
+            "reversible": true,
+            "allowlisted": true,
+            "blastRadius": {
+              "scope": "none",
+              "objects": [],
+              "services": [],
+              "description": "no system change"
+            },
+            "description": "Hand ownership to the on-call engineer with the attribution, evidence and plan history",
+            "idempotency": "idempotent",
+            "ladderIndex": 6,
+            "reversibility": "a human may hand back at any time"
+          }
+        ],
+        "incidentId": "INC-631",
+        "current": true,
+        "gates": [
+          {
+            "actionId": "ACT-1-1",
+            "argsDigest": "cf6d74b8987b7858",
+            "approverRole": "platform-engineer",
+            "approval": null,
+            "decision": {
+              "outcome": "requires_approval",
+              "approverRole": "platform-engineer",
+              "escalate": false,
+              "heldBy": [
+                "autonomy",
+                "approval"
+              ],
+              "trace": [
+                {
+                  "outcome": "pass",
+                  "reason": "nusrat.jahan@kolapata.example changed EnvoyFilter/edge-local-ratelimit 52 min ago (≥ 30 min)",
+                  "facts": {
+                    "author": "nusrat.jahan@kolapata.example",
+                    "ageMinutes": 52
+                  },
+                  "guardId": "human_recency",
+                  "guardName": "Recent human change",
+                  "order": 1
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "No emergency declaration on e86c6a9",
+                  "guardId": "emergency",
+                  "guardName": "Declared emergency",
+                  "order": 2
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "argocd-mesh does not manage envoyfilters/edge-local-ratelimit.yaml",
+                  "guardId": "self_heal",
+                  "guardName": "Self-healing controller ownership",
+                  "order": 3
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "No closed sync window applies",
+                  "guardId": "sync_window",
+                  "guardName": "Sync window",
+                  "order": 4
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "No live change to a GitOps-managed object",
+                  "guardId": "silent_regression",
+                  "guardName": "GitOps silent-regression prediction",
+                  "order": 5
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "Idempotent and reversible: revert the revert; Git keeps the full history",
+                  "guardId": "idempotency",
+                  "guardName": "Idempotency and reversibility",
+                  "order": 6
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "Limited to one field of EnvoyFilter/edge-local-ratelimit",
+                  "facts": {
+                    "objects": 1
+                  },
+                  "guardId": "blast_radius",
+                  "guardName": "Blast radius",
+                  "order": 7
+                },
+                {
+                  "outcome": "hold",
+                  "reason": "Autonomy L2: a named human must approve this exact action and its arguments",
+                  "guardId": "autonomy",
+                  "guardName": "Autonomy level",
+                  "order": 8
+                },
+                {
+                  "outcome": "hold",
+                  "reason": "Needs approval from a platform-engineer: Autonomy level",
+                  "approverRole": "platform-engineer",
+                  "guardId": "approval",
+                  "guardName": "Human approval",
+                  "order": 9
+                }
+              ],
+              "summary": "Held for approval by a platform-engineer. Autonomy L2: a named human must approve this exact action and its arguments"
+            },
+            "exemptFromGate": false
+          },
+          {
+            "actionId": "ACT-1-2",
+            "argsDigest": "268313385045b610",
+            "approverRole": "platform-engineer",
+            "approval": null,
+            "decision": {
+              "outcome": "requires_approval",
+              "approverRole": "platform-engineer",
+              "escalate": false,
+              "heldBy": [
+                "silent_regression",
+                "autonomy",
+                "approval"
+              ],
+              "trace": [
+                {
+                  "outcome": "pass",
+                  "reason": "nusrat.jahan@kolapata.example changed EnvoyFilter/edge-local-ratelimit 52 min ago (≥ 30 min)",
+                  "facts": {
+                    "author": "nusrat.jahan@kolapata.example",
+                    "ageMinutes": 52
+                  },
+                  "guardId": "human_recency",
+                  "guardName": "Recent human change",
+                  "order": 1
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "No emergency declaration on e86c6a9",
+                  "guardId": "emergency",
+                  "guardName": "Declared emergency",
+                  "order": 2
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "argocd-mesh does not manage envoyfilters/edge-local-ratelimit.yaml",
+                  "guardId": "self_heal",
+                  "guardName": "Self-healing controller ownership",
+                  "order": 3
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "No closed sync window applies",
+                  "guardId": "sync_window",
+                  "guardName": "Sync window",
+                  "order": 4
+                },
+                {
+                  "outcome": "hold",
+                  "reason": "Silent regression predicted: argocd-mesh leaves drift alone (self-heal off) but syncs every new Git revision automatically; the next sync of infra/mesh re-applies EnvoyFilter/edge-local-ratelimit with local_rate_limit.token_bucket.max_tokens = 7000. When that happens depends on the next merge to the repository, not on the clock: the fix can disappear with an unrelated commit. Change local_rate_limit.token_bucket.max_tokens to 10000 in infra/mesh/envoyfilters/edge-local-ratelimit.yaml through a pull request first; then the controller applies the fix instead of undoing it.",
+                  "facts": {
+                    "controller": "argocd-mesh",
+                    "risk": "may_regress"
+                  },
+                  "guardId": "silent_regression",
+                  "guardName": "GitOps silent-regression prediction",
+                  "order": 5
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "Idempotent and reversible: re-apply 7000; Git still holds 7000",
+                  "guardId": "idempotency",
+                  "guardName": "Idempotency and reversibility",
+                  "order": 6
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "Limited to one field of EnvoyFilter/edge-local-ratelimit",
+                  "facts": {
+                    "objects": 1
+                  },
+                  "guardId": "blast_radius",
+                  "guardName": "Blast radius",
+                  "order": 7
+                },
+                {
+                  "outcome": "hold",
+                  "reason": "Autonomy L2: a named human must approve this exact action and its arguments",
+                  "guardId": "autonomy",
+                  "guardName": "Autonomy level",
+                  "order": 8
+                },
+                {
+                  "outcome": "hold",
+                  "reason": "Needs approval from a platform-engineer: GitOps silent-regression prediction, Autonomy level",
+                  "approverRole": "platform-engineer",
+                  "guardId": "approval",
+                  "guardName": "Human approval",
+                  "order": 9
+                }
+              ],
+              "summary": "Held for approval by a platform-engineer. Silent regression predicted: argocd-mesh leaves drift alone (self-heal off) but syncs every new Git revision automatically; the next sync of infra/mesh re-applies EnvoyFilter/edge-local-ratelimit with local_rate_limit.token_bucket.max_tokens = 7000. When that happens depends on the next merge to the repository, not on the clock: the fix can disappear with an unrelated commit. Change local_rate_limit.token_bucket.max_tokens to 10000 in infra/mesh/envoyfilters/edge-local-ratelimit.yaml through a pull request first; then the controller applies the fix instead of undoing it. Autonomy L2: a named human must approve this exact action and its arguments"
+            },
+            "exemptFromGate": false
+          },
+          {
+            "actionId": "ACT-1-3",
+            "argsDigest": "b5a1e46304f75ca9",
+            "approverRole": "sre-on-call",
+            "approval": null,
+            "decision": {
+              "outcome": "execute",
+              "mode": "autonomous",
+              "escalate": false,
+              "heldBy": [],
+              "trace": [
+                {
+                  "outcome": "pass",
+                  "reason": "escalation changes no system; always allowed, even with the kill switch",
+                  "facts": {
+                    "escalationExempt": true
+                  },
+                  "guardId": "human_recency",
+                  "guardName": "Recent human change",
+                  "order": 1
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "escalation changes no system; always allowed, even with the kill switch",
+                  "facts": {
+                    "escalationExempt": true
+                  },
+                  "guardId": "emergency",
+                  "guardName": "Declared emergency",
+                  "order": 2
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "escalation changes no system; always allowed, even with the kill switch",
+                  "facts": {
+                    "escalationExempt": true
+                  },
+                  "guardId": "self_heal",
+                  "guardName": "Self-healing controller ownership",
+                  "order": 3
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "escalation changes no system; always allowed, even with the kill switch",
+                  "facts": {
+                    "escalationExempt": true
+                  },
+                  "guardId": "sync_window",
+                  "guardName": "Sync window",
+                  "order": 4
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "No live change to a GitOps-managed object",
+                  "guardId": "silent_regression",
+                  "guardName": "GitOps silent-regression prediction",
+                  "order": 5
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "escalation changes no system; always allowed, even with the kill switch",
+                  "facts": {
+                    "escalationExempt": true
+                  },
+                  "guardId": "idempotency",
+                  "guardName": "Idempotency and reversibility",
+                  "order": 6
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "escalation changes no system; always allowed, even with the kill switch",
+                  "facts": {
+                    "escalationExempt": true
+                  },
+                  "guardId": "blast_radius",
+                  "guardName": "Blast radius",
+                  "order": 7
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "escalation changes no system; always allowed, even with the kill switch",
+                  "facts": {
+                    "escalationExempt": true
+                  },
+                  "guardId": "autonomy",
+                  "guardName": "Autonomy level",
+                  "order": 8
+                },
+                {
+                  "outcome": "pass",
+                  "reason": "escalation changes no system; always allowed, even with the kill switch",
+                  "facts": {
+                    "escalationExempt": true
+                  },
+                  "guardId": "approval",
+                  "guardName": "Human approval",
+                  "order": 9
+                }
+              ],
+              "summary": "Escalation changes no system: always allowed, at any autonomy level and with the kill switch on"
+            },
+            "exemptFromGate": true
+          }
+        ]
+      }
+    ]
+  }
+}

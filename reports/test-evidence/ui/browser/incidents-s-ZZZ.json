@@ -1,0 +1,27 @@
+{
+  "page": "incidents-s-ZZZ",
+  "url": "http://localhost:3000/incidents?s=ZZZ",
+  "httpStatus": 200,
+  "navError": null,
+  "loadMs": 9923,
+  "consoleMessages": [],
+  "pageErrors": [],
+  "failedRequests": [],
+  "nonGetRequests": [],
+  "detailsExpanded": 0,
+  "dom": {
+    "title": "Incidents · Cha-Bagan Ops",
+    "h1": [
+      "Every failure we replayed. Ranked by what users felt."
+    ],
+    "mainTextLength": 9709,
+    "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 20 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K ZZZ Replay scenario SR Incidents Every failure we replayed. Ranked by what users felt. One incident per recorded window that went wrong, with its live lifecycle status from the inci",
+    "alerts": [],
+    "errorPhrases": [],
+    "brokenImgs": [],
+    "loadingIndicatorsRemaining": 0,
+    "detailsCount": 0,
+    "docHeight": 1979
+  },
+  "screenshot": "incidents-s-ZZZ.png"
+}

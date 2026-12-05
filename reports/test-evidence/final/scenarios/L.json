@@ -1,0 +1,1142 @@
+{
+  "play": {
+    "run": {
+      "id": "RUN-L-20261205010646-5c35",
+      "scenarioId": "L",
+      "title": "Cause outside the mesh",
+      "description": "ledger-service's own database connection pool saturates; genuine 503s are recorded at both reporters. The only recent mesh change is to the near-identically named fx-rates-cache DestinationRule.",
+      "seed": 42,
+      "windowStartMs": 1796241600000,
+      "windowEndMs": 1796241900000,
+      "evaluationMs": 1796241900000,
+      "startedAtMs": 1796432806875
+    },
+    "counts": {
+      "requestObservations": 30000,
+      "metricSeries": 7,
+      "logLines": 1,
+      "traceSpans": 2,
+      "configRevisions": 1
+    },
+    "summary": {
+      "configVersion": 7,
+      "objective": 0.999,
+      "historyAssumption": "sustained",
+      "rawErrorRate": 0.085,
+      "userVisibleErrorRate": 0.085,
+      "removedByRule": {
+        "off_edge_path": 0,
+        "canary": 0,
+        "rate_limited": 0,
+        "retry_attempt": 0
+      },
+      "decision": "page",
+      "firingTier": 1,
+      "singleWindowBurn": 84.99999999999993,
+      "budgetConsumedFraction": 0.009837962962962955,
+      "metricPathAgrees": true
+    },
+    "incident": {
+      "id": "INC-640",
+      "status": "NEEDS_REVIEW"
+    }
+  },
+  "detail": {
+    "incident": {
+      "id": "INC-640",
+      "number": 640,
+      "runId": "RUN-L-20261205010646-5c35",
+      "scenarioId": "L",
+      "service": "payments-api",
+      "summary": "payments-api: 8.50% user-visible errors (2,550 of 30,000), SLO decision page",
+      "status": "NEEDS_REVIEW",
+      "severity": "SEV-1",
+      "severityReason": "User-visible failures burn the 30-day budget at 85.0× over 60 min and 85.0× over 5 min, both above the tier 1 page threshold of 14.4×.",
+      "version": 6,
+      "attributedCause": null,
+      "attributionConfirmedBy": null,
+      "pendingApproval": null,
+      "createdAt": "2026-12-05T01:06:49.586Z",
+      "updatedAt": "2026-12-05T01:06:49.586Z",
+      "allowedCommands": [
+        "reviewer_input"
+      ],
+      "clock": {
+        "nowMs": 1796241904385,
+        "now": "2026-12-02T20:05:04.385Z",
+        "note": "incident time = scenario evaluation time + wall time since the replay"
+      }
+    },
+    "indicator": {
+      "configVersion": 7,
+      "objective": 0.999,
+      "historyAssumption": "sustained",
+      "rawErrorRate": 0.085,
+      "userVisibleErrorRate": 0.085,
+      "removedByRule": {
+        "off_edge_path": 0,
+        "canary": 0,
+        "rate_limited": 0,
+        "retry_attempt": 0
+      },
+      "decision": "page",
+      "firingTier": 1,
+      "singleWindowBurn": 84.99999999999993,
+      "budgetConsumedFraction": 0.009837962962962955,
+      "metricPathAgrees": true,
+      "measured": {
+        "total": 30000,
+        "good": 27450,
+        "bad": 2550,
+        "errorRate": 0.085,
+        "sli": 0.915,
+        "noData": false
+      },
+      "raw": {
+        "total": 30000,
+        "good": 27450,
+        "bad": 2550,
+        "errorRate": 0.085,
+        "sli": 0.915,
+        "noData": false
+      },
+      "exclusions": [
+        {
+          "ruleId": "off_edge_path",
+          "label": "Off the edge request path",
+          "reason": "service is not on the edge request path (edgePath: false in the platform config)",
+          "removed": 0,
+          "samples": [],
+          "sliWithout": 0.915,
+          "errorRateWithout": 0.085,
+          "burnWithout": 84.99999999999993,
+          "operatorNotes": []
+        },
+        {
+          "ruleId": "canary",
+          "label": "Active canary route",
+          "reason": "rollout = canary",
+          "removed": 0,
+          "samples": [],
+          "sliWithout": 0.915,
+          "errorRateWithout": 0.085,
+          "burnWithout": 84.99999999999993,
+          "operatorNotes": []
+        },
+        {
+          "ruleId": "rate_limited",
+          "label": "Shed by mesh local rate limiter",
+          "reason": "mesh_rejected = true (429, response flag RL)",
+          "removed": 0,
+          "samples": [],
+          "sliWithout": 0.915,
+          "errorRateWithout": 0.085,
+          "burnWithout": 84.99999999999993,
+          "operatorNotes": []
+        },
+        {
+          "ruleId": "retry_attempt",
+          "label": "Retried attempts of one user request",
+          "reason": "attempt_number > 1 of the same request; the user sees one outcome",
+          "removed": 0,
+          "samples": [],
+          "sliWithout": 0.915,
+          "errorRateWithout": 0.085,
+          "burnWithout": 84.99999999999993,
+          "operatorNotes": []
+        }
+      ],
+      "exclusionNotesApplied": [],
+      "tiers": [
+        {
+          "tier": 1,
+          "threshold": 14.4,
+          "action": "page",
+          "long": {
+            "minutes": 60,
+            "coverage": 0.08333333333333333,
+            "counts": {
+              "total": 30000,
+              "good": 27450,
+              "bad": 2550,
+              "errorRate": 0.085,
+              "sli": 0.915,
+              "noData": false
+            },
+            "errorRateSustained": 0.085,
+            "errorRateCleanPrior": 0.007083333333333333,
+            "errorRate": 0.085,
+            "burn": 84.99999999999993
+          },
+          "short": {
+            "minutes": 5,
+            "coverage": 1,
+            "counts": {
+              "total": 30000,
+              "good": 27450,
+              "bad": 2550,
+              "errorRate": 0.085,
+              "sli": 0.915,
+              "noData": false
+            },
+            "errorRateSustained": 0.085,
+            "errorRateCleanPrior": 0.085,
+            "errorRate": 0.085,
+            "burn": 84.99999999999993
+          },
+          "fires": true,
+          "explanation": "Tier 1: 1h burn 85.0× and 5m burn 85.0× vs 14.4× → both over threshold, PAGE"
+        },
+        {
+          "tier": 2,
+          "threshold": 6,
+          "action": "page",
+          "long": {
+            "minutes": 360,
+            "coverage": 0.013888888888888888,
+            "counts": {
+              "total": 30000,
+              "good": 27450,
+              "bad": 2550,
+              "errorRate": 0.085,
+              "sli": 0.915,
+              "noData": false
+            },
+            "errorRateSustained": 0.085,
+            "errorRateCleanPrior": 0.0011805555555555556,
+            "errorRate": 0.085,
+            "burn": 84.99999999999993
+          },
+          "short": {
+            "minutes": 30,
+            "coverage": 0.16666666666666666,
+            "counts": {
+              "total": 30000,
+              "good": 27450,
+              "bad": 2550,
+              "errorRate": 0.085,
+              "sli": 0.915,
+              "noData": false
+            },
+            "errorRateSustained": 0.085,
+            "errorRateCleanPrior": 0.014166666666666666,
+            "errorRate": 0.085,
+            "burn": 84.99999999999993
+          },
+          "fires": true,
+          "explanation": "Tier 2: 6h burn 85.0× and 30m burn 85.0× vs 6× → both over threshold, PAGE"
+        },
+        {
+          "tier": 3,
+          "threshold": 3,
+          "action": "ticket",
+          "long": {
+            "minutes": 1440,
+            "coverage": 0.003472222222222222,
+            "counts": {
+              "total": 30000,
+              "good": 27450,
+              "bad": 2550,
+              "errorRate": 0.085,
+              "sli": 0.915,
+              "noData": false
+            },
+            "errorRateSustained": 0.085,
+            "errorRateCleanPrior": 0.0002951388888888889,
+            "errorRate": 0.085,
+            "burn": 84.99999999999993
+          },
+          "short": {
+            "minutes": 120,
+            "coverage": 0.041666666666666664,
+            "counts": {
+              "total": 30000,
+              "good": 27450,
+              "bad": 2550,
+              "errorRate": 0.085,
+              "sli": 0.915,
+              "noData": false
+            },
+            "errorRateSustained": 0.085,
+            "errorRateCleanPrior": 0.0035416666666666665,
+            "errorRate": 0.085,
+            "burn": 84.99999999999993
+          },
+          "fires": true,
+          "explanation": "Tier 3: 1d burn 85.0× and 2h burn 85.0× vs 3× → both over threshold, TICKET"
+        },
+        {
+          "tier": 4,
+          "threshold": 1,
+          "action": "ticket",
+          "long": {
+            "minutes": 4320,
+            "coverage": 0.0011574074074074073,
+            "counts": {
+              "total": 30000,
+              "good": 27450,
+              "bad": 2550,
+              "errorRate": 0.085,
+              "sli": 0.915,
+              "noData": false
+            },
+            "errorRateSustained": 0.085,
+            "errorRateCleanPrior": 0.00009837962962962963,
+            "errorRate": 0.085,
+            "burn": 84.99999999999993
+          },
+          "short": {
+            "minutes": 360,
+            "coverage": 0.013888888888888888,
+            "counts": {
+              "total": 30000,
+              "good": 27450,
+              "bad": 2550,
+              "errorRate": 0.085,
+              "sli": 0.915,
+              "noData": false
+            },
+            "errorRateSustained": 0.085,
+            "errorRateCleanPrior": 0.0011805555555555556,
+            "errorRate": 0.085,
+            "burn": 84.99999999999993
+          },
+          "fires": true,
+          "explanation": "Tier 4: 3d burn 85.0× and 6h burn 85.0× vs 1× → both over threshold, TICKET"
+        }
+      ],
+      "budget": {
+        "requestRatePerSec": 100,
+        "allowedFailures": 259200.00000000023,
+        "consumedFailures": 2550,
+        "consumedFraction": 0.009837962962962955,
+        "remainingFraction": 0.9901620370370371
+      },
+      "latency": null
+    },
+    "attribution": {
+      "processing": null,
+      "declined": {
+        "reason": "Cause outside the mesh: ledger-service fails at both reporters; its owner must act (2,550 failing attempts are genuine errors from ledger-service, reported by both caller and callee. No mesh configuration change explains them. Needs ledger-service's owner. Upstream dependency: database connection pool in ledger-service (db_client_connections_usage = 50 of 50 (pool exhausted); db_client_connections_pending_requests = 388 waiting; log LOG-L322: HikariPool-1 - Connection is not available, request timed out after 3000ms (total=50, active=50, …).)",
+        "missing": [
+          "a change that explains the mechanism"
+        ],
+        "atMs": 1796241900000
+      },
+      "confirmedBy": null,
+      "correctionsApplied": [],
+      "reviewRequests": [],
+      "corrections": [],
+      "analysis": {
+        "kind": "external",
+        "summary": "2,550 failing attempts are genuine errors from ledger-service, reported by both caller and callee. No mesh configuration change explains them. Needs ledger-service's owner. Upstream dependency: database connection pool in ledger-service (db_client_connections_usage = 50 of 50 (pool exhausted); db_client_connections_pending_requests = 388 waiting; log LOG-L322: HikariPool-1 - Connection is not available, request timed out after 3000ms (total=50, active=50, …).",
+        "mechanism": {
+          "mode": "upstream_error",
+          "label": "Genuine upstream error",
+          "signal": "5xx with no response flag, reported by both the caller and the callee",
+          "configuredLimit": false,
+          "restartHelps": false,
+          "attempts": 2550,
+          "userVisible": 2550,
+          "canaryAttempts": 0,
+          "statusCodes": [
+            503
+          ],
+          "flags": [],
+          "services": [
+            "payments-api"
+          ],
+          "sampleIds": [
+            "REQ-00019",
+            "REQ-00031",
+            "REQ-00042",
+            "REQ-00043",
+            "REQ-00051"
+          ],
+          "caller": "payments-api",
+          "upstream": "ledger-service",
+          "segment": "all",
+          "pod": null
+        },
+        "candidates": [
+          {
+            "rank": 1,
+            "revision": {
+              "id": "CFG-L433",
+              "source": "git",
+              "repository": "infra/mesh",
+              "path": "destinationrules/fx-rates-cache.yaml",
+              "objectKind": "DestinationRule",
+              "objectName": "fx-rates-cache",
+              "field": "trafficPolicy.connectionPool.tcp.maxConnections",
+              "previousValue": "100",
+              "currentValue": "10",
+              "commitSha": "99d99e9",
+              "author": "imran.chowdhury@kolapata.example",
+              "authorKind": "human",
+              "mergedBy": "rakib.hasan@kolapata.example",
+              "committedAtMs": 1796234400000,
+              "mergedAtMs": 1796234460000,
+              "syncedAtMs": 1796234520000,
+              "message": "limit fx cache warmers",
+              "isEmergency": false
+            },
+            "fit": "none",
+            "fitReason": "DestinationRule/fx-rates-cache governs fx-rates-cache (fx-rates-cache is off the edge request path), a different object from the failing upstream ledger-service; identity is exact, never by similar name",
+            "target": "fx-rates-cache",
+            "timing": {
+              "committedAtMs": 1796234400000,
+              "mergedAtMs": 1796234460000,
+              "syncedAtMs": 1796234520000,
+              "effectiveAtMs": 1796234520000,
+              "minutesBeforeOnset": 118,
+              "beforeOnset": true
+            },
+            "principals": {
+              "author": "imran.chowdhury@kolapata.example",
+              "authorKind": "human",
+              "mergedBy": "rakib.hasan@kolapata.example",
+              "mergedByKind": "human"
+            }
+          }
+        ],
+        "relatedChanges": [],
+        "intent": {
+          "reading": "not_applicable",
+          "declaredEmergency": false,
+          "recentHuman": false,
+          "hints": []
+        },
+        "ruledOut": [
+          {
+            "alternative": "payments-api itself is broken",
+            "reason": "6/6 pods ready, 0 restarts; restarting or scaling it would not change a limit set elsewhere"
+          },
+          {
+            "alternative": "Requests timing out",
+            "reason": "no 504 / UT among 2,550 failing attempts"
+          },
+          {
+            "alternative": "Mesh rate limiting",
+            "reason": "no 429 / RL responses in the window"
+          },
+          {
+            "alternative": "A failing canary",
+            "reason": "no failing requests on a canary route"
+          },
+          {
+            "alternative": "DestinationRule/fx-rates-cache trafficPolicy.connectionPool.tcp.maxConnections 100 → 10 (git, 2.1 h before evaluation)",
+            "reason": "DestinationRule/fx-rates-cache governs fx-rates-cache (fx-rates-cache is off the edge request path), a different object from the failing upstream ledger-service; identity is exact, never by similar name"
+          }
+        ],
+        "unknowns": [
+          "Root cause inside ledger-service (TEAM-LEDGER): the mesh only relays its errors.",
+          "Only 2 trace span(s) available; traces are sampled.",
+          "Failing dependency inside ledger-service: database connection pool (db_client_connections_usage = 50 of 50 (pool exhausted); db_client_connections_pending_requests = 388 waiting; log LOG-L322: HikariPool-1 - Connection is not available, request timed out after 3000ms (total=50, active=50, …)."
+        ],
+        "missingEvidence": [],
+        "sourcesSearched": [
+          {
+            "source": "git",
+            "name": "git (change-event port)",
+            "reachable": null,
+            "returned": 1,
+            "relevant": 0,
+            "revisionIds": [
+              "CFG-L433"
+            ],
+            "note": "searched git (change-event port) (git): 1 change(s), 0 fit the mechanism"
+          },
+          {
+            "source": "gitops",
+            "name": "gitops (change-event port)",
+            "reachable": null,
+            "returned": 0,
+            "relevant": 0,
+            "revisionIds": [],
+            "note": "searched gitops (change-event port) (gitops): no change in the window"
+          },
+          {
+            "source": "k8s_audit",
+            "name": "k8s audit (change-event port)",
+            "reachable": null,
+            "returned": 0,
+            "relevant": 0,
+            "revisionIds": [],
+            "note": "searched k8s audit (change-event port) (k8s_audit): no change in the window"
+          },
+          {
+            "source": "feature_flag",
+            "name": "feature flag (change-event port)",
+            "reachable": null,
+            "returned": 0,
+            "relevant": 0,
+            "revisionIds": [],
+            "note": "searched feature flag (change-event port) (feature_flag): no change in the window"
+          }
+        ],
+        "changeSearch": {
+          "searched": [
+            {
+              "source": "git",
+              "name": "infra/mesh",
+              "reachable": true,
+              "returned": 1,
+              "revisionIds": [
+                "CFG-L433"
+              ],
+              "rejected": [],
+              "note": "searched infra/mesh (git): 1 change(s)"
+            },
+            {
+              "source": "gitops",
+              "name": "argocd-mesh",
+              "reachable": true,
+              "returned": 0,
+              "revisionIds": [],
+              "rejected": [],
+              "note": "searched argocd-mesh (gitops): 0 change(s)"
+            },
+            {
+              "source": "k8s_audit",
+              "name": "kubernetes-audit",
+              "reachable": true,
+              "returned": 0,
+              "revisionIds": [],
+              "rejected": [],
+              "note": "searched kubernetes-audit (k8s_audit): 0 change(s)"
+            },
+            {
+              "source": "feature_flag",
+              "name": "feature-flags",
+              "reachable": true,
+              "returned": 0,
+              "revisionIds": [],
+              "rejected": [],
+              "note": "searched feature-flags (feature_flag): 0 change(s)"
+            }
+          ],
+          "duplicates": []
+        },
+        "discriminators": [
+          {
+            "name": "503s by reporter (source vs destination sidecar)",
+            "observed": "2,550 × 503 (no flag) at reporter=source vs 2,550 × 503 at reporter=destination",
+            "implies": "ledger-service itself answered 503 (seen by its own sidecar): a genuine upstream error, not a mesh limit in the caller",
+            "evidenceIds": [
+              "MET-L719",
+              "MET-L720"
+            ]
+          },
+          {
+            "name": "SERVER span status at the upstream",
+            "observed": "1 ledger-service SERVER span(s) with status 503",
+            "implies": "ledger-service produced the error itself",
+            "evidenceIds": [
+              "SPN-L470"
+            ]
+          }
+        ],
+        "mechanismNotes": [],
+        "externalUpstream": "ledger-service",
+        "externalDependency": {
+          "service": "ledger-service",
+          "resource": "database connection pool",
+          "detail": "db_client_connections_usage = 50 of 50 (pool exhausted); db_client_connections_pending_requests = 388 waiting; log LOG-L322: HikariPool-1 - Connection is not available, request timed out after 3000ms (total=50, active=50, …",
+          "evidenceIds": [
+            "MET-L721",
+            "MET-L722",
+            "LOG-L322"
+          ]
+        },
+        "meshExonerated": [
+          "no mesh response flag (UO/UH/UT/RL) on any of 2,550 failing attempts",
+          "503 at both reporters (reporter=source 2,550, reporter=destination 2,550): ledger-service itself answered",
+          "DestinationRule/fx-rates-cache trafficPolicy.connectionPool.tcp.maxConnections: DestinationRule/fx-rates-cache governs fx-rates-cache (fx-rates-cache is off the edge request path), a different object from the failing upstream ledger-service; identity is exact, never by similar name"
+        ],
+        "leads": []
+      }
+    },
+    "evidence": {
+      "refs": {
+        "metrics": [
+          {
+            "kind": "metric",
+            "id": "MET-L719",
+            "why": "reporter=source counts 2,550 × 503 (no flag) to ledger-service"
+          },
+          {
+            "kind": "metric",
+            "id": "MET-L720",
+            "why": "reporter=destination counts 2,550 × 503 (no flag) to ledger-service"
+          },
+          {
+            "kind": "metric",
+            "id": "MET-L721",
+            "why": "ledger-service: db_client_connections_usage = 50 of 50 (pool exhausted)"
+          },
+          {
+            "kind": "metric",
+            "id": "MET-L722",
+            "why": "ledger-service: db_client_connections_pending_requests = 388 waiting"
+          }
+        ],
+        "logs": [
+          {
+            "kind": "log",
+            "id": "LOG-L322",
+            "why": "ledger-service: HikariPool-1 - Connection is not available, request timed out after 3000ms (total=50, active=50, idle=0, waiting=388)"
+          }
+        ],
+        "spans": [
+          {
+            "kind": "span",
+            "id": "SPN-L469",
+            "why": "payments-api CLIENT span 503"
+          },
+          {
+            "kind": "span",
+            "id": "SPN-L470",
+            "why": "ledger-service SERVER span 503"
+          }
+        ],
+        "orphanClientSpans": []
+      },
+      "metrics": [
+        {
+          "id": "MET-L719",
+          "name": "istio_requests_total",
+          "labels": {
+            "reporter": "source",
+            "response_code": "503",
+            "response_flags": "-",
+            "source_workload": "payments-api",
+            "destination_workload": "ledger-service"
+          },
+          "windowStartMs": 1796241600000,
+          "windowEndMs": 1796241900000,
+          "value": 2550
+        },
+        {
+          "id": "MET-L720",
+          "name": "istio_requests_total",
+          "labels": {
+            "reporter": "destination",
+            "response_code": "503",
+            "response_flags": "-",
+            "source_workload": "payments-api",
+            "destination_workload": "ledger-service"
+          },
+          "windowStartMs": 1796241600000,
+          "windowEndMs": 1796241900000,
+          "value": 2550
+        },
+        {
+          "id": "MET-L721",
+          "name": "db_client_connections_usage",
+          "labels": {
+            "state": "used",
+            "service": "ledger-service",
+            "pool_max": "50"
+          },
+          "windowStartMs": 1796241600000,
+          "windowEndMs": 1796241900000,
+          "value": 50
+        },
+        {
+          "id": "MET-L722",
+          "name": "db_client_connections_pending_requests",
+          "labels": {
+            "service": "ledger-service"
+          },
+          "windowStartMs": 1796241600000,
+          "windowEndMs": 1796241900000,
+          "value": 388
+        }
+      ],
+      "logs": [
+        {
+          "id": "LOG-L322",
+          "tsMs": 1796241633000,
+          "service": "ledger-service",
+          "level": "error",
+          "message": "HikariPool-1 - Connection is not available, request timed out after 3000ms (total=50, active=50, idle=0, waiting=388)",
+          "traceId": "16d40c0a605a3c3dc3f0ebd65ca1b205"
+        }
+      ],
+      "spans": [
+        {
+          "id": "SPN-L469",
+          "traceId": "16d40c0a605a3c3dc3f0ebd65ca1b205",
+          "spanId": "7ef4f1225a24fec6",
+          "parentSpanId": null,
+          "service": "payments-api",
+          "spanKind": "CLIENT",
+          "statusCode": 503,
+          "attributes": {
+            "peer.service": "ledger-service",
+            "envoy.response_flags": "-",
+            "http.response.status_code": 503
+          }
+        },
+        {
+          "id": "SPN-L470",
+          "traceId": "16d40c0a605a3c3dc3f0ebd65ca1b205",
+          "spanId": "b473fbd00321a0b4",
+          "parentSpanId": "7ef4f1225a24fec6",
+          "service": "ledger-service",
+          "spanKind": "SERVER",
+          "statusCode": 503,
+          "attributes": {
+            "http.route": "/v1/ledger/entries",
+            "error.detail": "HikariPool-1 connection is not available",
+            "http.response.status_code": 503
+          }
+        }
+      ],
+      "revisions": [
+        {
+          "id": "CFG-L433",
+          "source": "git",
+          "repository": "infra/mesh",
+          "path": "destinationrules/fx-rates-cache.yaml",
+          "objectKind": "DestinationRule",
+          "objectName": "fx-rates-cache",
+          "field": "trafficPolicy.connectionPool.tcp.maxConnections",
+          "previousValue": "100",
+          "currentValue": "10",
+          "commitSha": "99d99e9",
+          "author": "imran.chowdhury@kolapata.example",
+          "authorKind": "human",
+          "mergedBy": "rakib.hasan@kolapata.example",
+          "committedAtMs": 1796234400000,
+          "mergedAtMs": 1796234460000,
+          "syncedAtMs": 1796234520000,
+          "message": "limit fx cache warmers",
+          "isEmergency": false
+        }
+      ]
+    },
+    "blastRadius": {
+      "userVisible": {
+        "total": 30000,
+        "good": 27450,
+        "bad": 2550,
+        "errorRate": 0.085,
+        "sli": 0.915,
+        "noData": false
+      },
+      "internal": {
+        "total": 30000,
+        "good": 27450,
+        "bad": 2550,
+        "errorRate": 0.085,
+        "sli": 0.915,
+        "noData": false
+      },
+      "amplification": {
+        "userRequests": 30000,
+        "attempts": 30000,
+        "retryAttempts": 0,
+        "failedUserRequests": 2550,
+        "failedAttempts": 2550,
+        "attemptsPerFailedRequest": 1,
+        "loadAmplification": 1,
+        "fromMetrics": null
+      },
+      "affectedServices": [
+        {
+          "service": "payments-api",
+          "owner": "TEAM-PAYMENTS",
+          "role": "symptom",
+          "reason": "returns the errors users see; it is the victim, not the cause"
+        },
+        {
+          "service": "ledger-service",
+          "owner": "TEAM-LEDGER",
+          "role": "cause",
+          "reason": "returns genuine errors to payments-api"
+        }
+      ],
+      "excludedServices": [],
+      "routes": [
+        {
+          "route": "/v1/payments/charge",
+          "requests": 17985,
+          "failed": 1530,
+          "errorRate": 0.08507089241034195
+        },
+        {
+          "route": "/v1/payments/status",
+          "requests": 5957,
+          "failed": 528,
+          "errorRate": 0.08863521907000167
+        },
+        {
+          "route": "/v1/payments/refund",
+          "requests": 6058,
+          "failed": 492,
+          "errorRate": 0.08121492241663915
+        }
+      ],
+      "pods": [
+        {
+          "pod": "payments-api-3521b-85a0e",
+          "attempts": 5003,
+          "failed": 444,
+          "errorRate": 0.08874675194883071
+        },
+        {
+          "pod": "payments-api-3521b-1feed",
+          "attempts": 5049,
+          "failed": 439,
+          "errorRate": 0.08694791047732224
+        },
+        {
+          "pod": "payments-api-3521b-eb8cd",
+          "attempts": 4976,
+          "failed": 439,
+          "errorRate": 0.0882234726688103
+        },
+        {
+          "pod": "payments-api-3521b-edc5a",
+          "attempts": 4887,
+          "failed": 422,
+          "errorRate": 0.08635154491508083
+        },
+        {
+          "pod": "payments-api-3521b-6629b",
+          "attempts": 5008,
+          "failed": 408,
+          "errorRate": 0.08146964856230032
+        },
+        {
+          "pod": "payments-api-3521b-3e1c0",
+          "attempts": 5077,
+          "failed": 398,
+          "errorRate": 0.07839275162497537
+        }
+      ],
+      "canary": null,
+      "shed": null,
+      "subset": null
+    },
+    "severity": {
+      "current": "SEV-1",
+      "reason": "User-visible failures burn the 30-day budget at 85.0× over 60 min and 85.0× over 5 min, both above the tier 1 page threshold of 14.4×.",
+      "assessed": {
+        "severity": "SEV-1",
+        "reason": "User-visible failures burn the 30-day budget at 85.0× over 60 min and 85.0× over 5 min, both above the tier 1 page threshold of 14.4×.",
+        "threshold": 14.4,
+        "basis": [
+          "user-visible error rate 8.500% (2,550 of 30,000)",
+          "internal attempt error rate 8.50%",
+          "burn 85.0× (60m) / 85.0× (5m)"
+        ],
+        "unattributed": false
+      }
+    },
+    "plan": null,
+    "planHistory": [],
+    "pendingApproval": null,
+    "decisions": {
+      "approvals": [],
+      "corrections": [],
+      "reviewRequests": []
+    },
+    "verification": null,
+    "postRemediation": null,
+    "correlation": null,
+    "processing": {
+      "failedVerifications": 0,
+      "declined": {
+        "reason": "Cause outside the mesh: ledger-service fails at both reporters; its owner must act (2,550 failing attempts are genuine errors from ledger-service, reported by both caller and callee. No mesh configuration change explains them. Needs ledger-service's owner. Upstream dependency: database connection pool in ledger-service (db_client_connections_usage = 50 of 50 (pool exhausted); db_client_connections_pending_requests = 388 waiting; log LOG-L322: HikariPool-1 - Connection is not available, request timed out after 3000ms (total=50, active=50, …).)",
+        "missing": [
+          "a change that explains the mechanism"
+        ],
+        "atMs": 1796241900000
+      }
+    },
+    "closures": [],
+    "reopenings": [],
+    "escalations": [],
+    "remediation": {
+      "executions": [],
+      "cluster": [
+        {
+          "objectRef": "DestinationRule/fx-rates-cache",
+          "field": "trafficPolicy.connectionPool.tcp.maxConnections",
+          "value": "10",
+          "version": 1,
+          "updatedBy": "seed:CFG-L433",
+          "updatedAtMs": 1796432809694
+        }
+      ],
+      "clusterChanges": [],
+      "pullRequests": []
+    },
+    "liveRemediations": [],
+    "settings": {
+      "autonomy": "L2",
+      "killSwitch": false,
+      "effectiveAutonomy": "L2",
+      "gitCiDelayMs": 0,
+      "updatedBy": "manager-demo",
+      "updatedAtMs": 1796432742154
+    },
+    "notifications": [
+      {
+        "id": "3490",
+        "outbox_id": "3491",
+        "channel": "oncall",
+        "subject": "INC-640: cause declined",
+        "body": "Cause outside the mesh: ledger-service fails at both reporters; its owner must act (2,550 failing attempts are genuine errors from ledger-service, reported by both caller and callee. No mesh configuration change explains them. Needs ledger-service's owner. Upstream dependency: database connection pool in ledger-service (db_client_connections_usage = 50 of 50 (pool exhausted); db_client_connections_pending_requests = 388 waiting; log LOG-L322: HikariPool-1 - Connection is not available, request timed out after 3000ms (total=50, active=50, …).)",
+        "entity_id": "INC-640",
+        "created_at": "2026-12-05T01:06:50.036Z"
+      },
+      {
+        "id": "3489",
+        "outbox_id": "3490",
+        "channel": "incident",
+        "subject": "INC-640: severity changed",
+        "body": "User-visible failures burn the 30-day budget at 85.0× over 60 min and 85.0× over 5 min, both above the tier 1 page threshold of 14.4×.",
+        "entity_id": "INC-640",
+        "created_at": "2026-12-05T01:06:50.036Z"
+      },
+      {
+        "id": "3488",
+        "outbox_id": "3489",
+        "channel": "oncall",
+        "subject": "INC-640: incident detected",
+        "body": "payments-api: 8.50% user-visible errors (2,550 of 30,000), SLO decision page",
+        "entity_id": "INC-640",
+        "created_at": "2026-12-05T01:06:50.036Z"
+      }
+    ],
+    "history": [
+      {
+        "version": 1,
+        "id": "EVT-2f925822-294b-4cf1-b6e2-b9e77e65dc0a",
+        "type": "incident_detected",
+        "actor": {
+          "id": "platform",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:06:49.586Z",
+        "lifecycle": true,
+        "payload": {
+          "summary": "payments-api: 8.50% user-visible errors (2,550 of 30,000), SLO decision page",
+          "severity": "SEV-1",
+          "severityReason": "User-visible failures burn the 30-day budget at 85.0× over 60 min and 85.0× over 5 min, both above the tier 1 page threshold of 14.4×."
+        }
+      },
+      {
+        "version": 2,
+        "id": "EVT-eab3edfb-5b53-4619-9295-b76dc9b5ff29",
+        "type": "severity_changed",
+        "actor": {
+          "id": "platform",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:06:49.586Z",
+        "lifecycle": true,
+        "payload": {
+          "to": "SEV-1",
+          "reason": "User-visible failures burn the 30-day budget at 85.0× over 60 min and 85.0× over 5 min, both above the tier 1 page threshold of 14.4×."
+        }
+      },
+      {
+        "version": 3,
+        "id": "EVT-1dc5b810-c040-487f-a06f-aafbaf0ae57c",
+        "type": "indicator_computed",
+        "actor": {
+          "id": "platform",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:06:49.586Z",
+        "lifecycle": true,
+        "payload": {
+          "runId": "RUN-L-20261205010646-5c35",
+          "latency": null,
+          "decision": "page",
+          "objective": 0.999,
+          "firingTier": 1,
+          "scenarioId": "L",
+          "rawErrorRate": 0.085,
+          "configVersion": 7,
+          "removedByRule": {
+            "canary": 0,
+            "rate_limited": 0,
+            "off_edge_path": 0,
+            "retry_attempt": 0
+          },
+          "metricPathAgrees": true,
+          "singleWindowBurn": 84.99999999999993,
+          "historyAssumption": "sustained",
+          "userVisibleErrorRate": 0.085,
+          "budgetConsumedFraction": 0.009837962962962955
+        }
+      },
+      {
+        "version": 4,
+        "id": "EVT-437a37a1-7c7c-49ed-b887-8bddfbc713de",
+        "type": "status_changed",
+        "actor": {
+          "id": "attribution-engine",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:06:49.586Z",
+        "lifecycle": true,
+        "payload": {
+          "to": "ATTRIBUTING",
+          "from": "DETECTED",
+          "command": "start_attribution"
+        }
+      },
+      {
+        "version": 5,
+        "id": "EVT-bb41f380-66c3-4cdb-8be9-2c0ae6ce8e34",
+        "type": "cause_declined",
+        "actor": {
+          "id": "attribution-engine",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:06:49.586Z",
+        "lifecycle": true,
+        "payload": {
+          "reason": "Cause outside the mesh: ledger-service fails at both reporters; its owner must act (2,550 failing attempts are genuine errors from ledger-service, reported by both caller and callee. No mesh configuration change explains them. Needs ledger-service's owner. Upstream dependency: database connection pool in ledger-service (db_client_connections_usage = 50 of 50 (pool exhausted); db_client_connections_pending_requests = 388 waiting; log LOG-L322: HikariPool-1 - Connection is not available, request timed out after 3000ms (total=50, active=50, …).)",
+          "missing": [
+            "a change that explains the mechanism"
+          ],
+          "correlation": null,
+          "changeSearch": {
+            "searched": [
+              {
+                "name": "infra/mesh",
+                "note": "searched infra/mesh (git): 1 change(s)",
+                "source": "git",
+                "rejected": [],
+                "returned": 1,
+                "reachable": true,
+                "revisionIds": [
+                  "CFG-L433"
+                ]
+              },
+              {
+                "name": "argocd-mesh",
+                "note": "searched argocd-mesh (gitops): 0 change(s)",
+                "source": "gitops",
+                "rejected": [],
+                "returned": 0,
+                "reachable": true,
+                "revisionIds": []
+              },
+              {
+                "name": "kubernetes-audit",
+                "note": "searched kubernetes-audit (k8s_audit): 0 change(s)",
+                "source": "k8s_audit",
+                "rejected": [],
+                "returned": 0,
+                "reachable": true,
+                "revisionIds": []
+              },
+              {
+                "name": "feature-flags",
+                "note": "searched feature-flags (feature_flag): 0 change(s)",
+                "source": "feature_flag",
+                "rejected": [],
+                "returned": 0,
+                "reachable": true,
+                "revisionIds": []
+              }
+            ],
+            "duplicates": []
+          },
+          "postRemediation": null,
+          "sourcesSearched": [
+            {
+              "name": "git (change-event port)",
+              "note": "searched git (change-event port) (git): 1 change(s), 0 fit the mechanism",
+              "source": "git",
+              "relevant": 0,
+              "returned": 1,
+              "reachable": null,
+              "revisionIds": [
+                "CFG-L433"
+              ]
+            },
+            {
+              "name": "gitops (change-event port)",
+              "note": "searched gitops (change-event port) (gitops): no change in the window",
+              "source": "gitops",
+              "relevant": 0,
+              "returned": 0,
+              "reachable": null,
+              "revisionIds": []
+            },
+            {
+              "name": "k8s audit (change-event port)",
+              "note": "searched k8s audit (change-event port) (k8s_audit): no change in the window",
+              "source": "k8s_audit",
+              "relevant": 0,
+              "returned": 0,
+              "reachable": null,
+              "revisionIds": []
+            },
+            {
+              "name": "feature flag (change-event port)",
+              "note": "searched feature flag (change-event port) (feature_flag): no change in the window",
+              "source": "feature_flag",
+              "relevant": 0,
+              "returned": 0,
+              "reachable": null,
+              "revisionIds": []
+            }
+          ]
+        }
+      },
+      {
+        "version": 6,
+        "id": "EVT-eb0b4d4b-19b4-4bb2-93d9-db05c5016058",
+        "type": "status_changed",
+        "actor": {
+          "id": "attribution-engine",
+          "kind": "system",
+          "role": "platform"
+        },
+        "ts": "2026-12-02T20:05:00.000Z",
+        "tsMs": 1796241900000,
+        "recordedAt": "2026-12-05T01:06:49.586Z",
+        "lifecycle": true,
+        "payload": {
+          "to": "NEEDS_REVIEW",
+          "from": "ATTRIBUTING",
+          "reason": "Cause outside the mesh: ledger-service fails at both reporters; its owner must act (2,550 failing attempts are genuine errors from ledger-service, reported by both caller and callee. No mesh configuration change explains them. Needs ledger-service's owner. Upstream dependency: database connection pool in ledger-service (db_client_connections_usage = 50 of 50 (pool exhausted); db_client_connections_pending_requests = 388 waiting; log LOG-L322: HikariPool-1 - Connection is not available, request timed out after 3000ms (total=50, active=50, …).)",
+          "command": "decline"
+        }
+      }
+    ]
+  },
+  "plans": {
+    "incidentId": "INC-640",
+    "currentPlanId": null,
+    "autonomy": "L2",
+    "effectiveAutonomy": "L2",
+    "plans": []
+  }
+}

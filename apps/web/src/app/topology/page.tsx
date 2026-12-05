@@ -4,6 +4,7 @@ import { int, pctSmart } from "@/lib/format";
 import { attempt, scenarioFrom } from "@/server/pages/data";
 import { loadTopology } from "@/server/pages/topology";
 import { ErrorState, PageFrame, PageHeader, Sk } from "@/components/pages/frame";
+import { ScenarioNotice } from "@/components/pages/scenario-notice";
 import { TopologyMap } from "@/components/pages/topology";
 
 export const metadata = { title: "Topology · Cha-Bagan Ops" };
@@ -36,7 +37,7 @@ async function TopologyBody({ searchParams }: { searchParams: SP }) {
   const res = await attempt(() => loadTopology(s));
   if (!res.ok) return <ErrorState error={res.error} hint={res.hint} />;
   const v = res.data;
-  if (!v) return <ErrorState error={`Replay ${s} could not be loaded`} hint="The fixture for this scenario is missing. Regenerate fixtures, then reload." />;
+  if (!v) return <ScenarioNotice id={s} hrefFor={(id) => `/topology?s=${id}`} />;
 
   const affected = v.nodes.filter((n) => n.role);
   const excluded = v.nodes.filter((n) => n.excludedReason);

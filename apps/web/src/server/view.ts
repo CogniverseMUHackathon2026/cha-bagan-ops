@@ -103,11 +103,12 @@ export async function buildRunView(
   ctx: Ctx,
   scenarioId: string,
   autonomy: AutonomyLevel = "L2",
-  opts: { killSwitch?: boolean } = {},
+  /** `run`: view this stored run (e.g. an incident's own run) instead of the scenario's latest. */
+  opts: { killSwitch?: boolean; run?: ScenarioRun } = {},
 ): Promise<RunView | null> {
   const killSwitch = opts.killSwitch ?? false;
   const index = readFixtureIndex();
-  const run = await resolveRun(ctx, scenarioId);
+  const run = opts.run ?? (await resolveRun(ctx, scenarioId));
   if (!run) return null;
 
   const [analysis, requests, runs] = await Promise.all([analyzeRun(ctx, run), ctx.observations.requests(run.id), ctx.scenarios.latestPerScenario()]);

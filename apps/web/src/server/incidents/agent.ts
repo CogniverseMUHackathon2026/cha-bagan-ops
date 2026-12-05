@@ -14,7 +14,7 @@ import type { ScenarioData } from "@ops/adapters/src/fixtures/loadScenario";
 import type { PlatformSettings } from "@ops/adapters/src/db/incidentStore";
 import { repoRoot } from "../paths";
 import type { IncidentCtx } from "./context";
-import { parseActor } from "./actors";
+import { parseActor, requireKnownActor } from "./actors";
 import { eventCtx, loadIncident } from "./service";
 import { makeEvent, type Actor } from "@ops/core";
 import { recordAgentStepSpan, setSpanAttrs, withStageSpan } from "../telemetry";
@@ -48,6 +48,7 @@ const AGENT: Actor = { id: "auto-agent", role: "agent", kind: "agent" };
 
 export async function runAgentForIncident(ctx: IncidentCtx, id: string, body: Record<string, unknown> | null) {
   const startedBy = parseActor(body, { required: false, fallback: "sre-demo" });
+  requireKnownActor(startedBy, "Running the agent");
   const l = await loadIncident(ctx, id);
   const a = l.analysis;
   const run = a.run;

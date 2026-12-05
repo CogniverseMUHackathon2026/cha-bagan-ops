@@ -1,0 +1,136 @@
+{
+  "incident": {
+    "id": "INC-571",
+    "runId": "RUN-A-20261205002850-dd15",
+    "planId": "PLAN-571-1",
+    "actionId": "ACT-1-1",
+    "objectRef": "DestinationRule/ledger-service"
+  },
+  "key": "r17-kill-after-effect-RUN-A-20261205002850-dd15",
+  "killAt": "2026-12-05T00:28:54.143Z",
+  "victimPid": 22816,
+  "midAction": {
+    "prs": [
+      {
+        "number": 89,
+        "status": "synced"
+      }
+    ],
+    "clusterChanges": [
+      {
+        "field": "trafficPolicy.connectionPool.tcp.maxConnections",
+        "before": "20",
+        "after": "200",
+        "channel": "gitops_sync"
+      },
+      {
+        "field": "trafficPolicy.connectionPool.http.http1MaxPendingRequests",
+        "before": "10",
+        "after": "1024",
+        "channel": "gitops_sync"
+      }
+    ],
+    "idempotency": {
+      "status": "DONE",
+      "leaseExpired": false,
+      "replays": 0,
+      "leaseRecovered": 0
+    },
+    "events": {},
+    "incidentStatus": "EXECUTING"
+  },
+  "inflight": {
+    "status": 0,
+    "json": null,
+    "upstream": [],
+    "ms": 691,
+    "bytes": 0,
+    "complete": false,
+    "error": "ECONNRESET"
+  },
+  "retry": {
+    "status": 200,
+    "upstream": [
+      3001
+    ],
+    "body": {
+      "replayed": true,
+      "outcome": {
+        "after": "trafficPolicy.connectionPool.tcp.maxConnections=200, trafficPolicy.connectionPool.http.http1MaxPendingRequests=1024",
+        "before": "trafficPolicy.connectionPool.tcp.maxConnections=20, trafficPolicy.connectionPool.http.http1MaxPendingRequests=10",
+        "detail": "PR #89 opened on revert/a41f9c2-inc-571 in infra/mesh: trafficPolicy.connectionPool.tcp.maxConnections 20 → 200; trafficPolicy.connectionPool.http.http1MaxPendingRequests 10 → 1024 | PR #89: approved by rakib.hasan@kolapata.example, CI green (yaml-lint, mesh-policy, server-side-dry-run) | argocd-mesh synced merge 5e37a58 of PR #89: trafficPolicy.connectionPool.tcp.maxConnections 20 → 200; trafficPolicy.connectionPool.http.http1MaxPendingRequests 10 → 1024",
+        "status": "applied"
+      },
+      "originalAt": "2026-12-02T20:05:03.704Z",
+      "originalActor": {
+        "id": "auto-agent",
+        "kind": "agent",
+        "role": "agent"
+      },
+      "actionId": "ACT-1-1",
+      "idempotencyKey": "r17-kill-after-effect-RUN-A-20261205002850-dd15",
+      "incident": {
+        "id": "INC-571",
+        "number": 571,
+        "runId": "RUN-A-20261205002850-dd15",
+        "scenarioId": "A",
+        "service": "payments-api",
+        "summary": "payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page",
+        "status": "EXECUTING",
+        "severity": "SEV-1",
+        "severityReason": "User-visible failures burn the 30-day budget at 142.0× over 60 min and 142.0× over 5 min, both above the tier 1 page threshold of 14.4×.",
+        "version": 14,
+        "attributedCause": {
+          "field": "trafficPolicy.connectionPool.tcp.maxConnections",
+          "objectKind": "DestinationRule",
+          "objectName": "ledger-service",
+          "revisionId": "CFG-014",
+          "changeEvent": "a41f9c2",
+          "currentValue": "20",
+          "previousValue": "200"
+        },
+        "attributionConfirmedBy": {
+          "id": "sre-demo",
+          "kind": "human",
+          "role": "sre-on-call"
+        },
+        "pendingApproval": null,
+        "createdAt": "2026-12-05T00:28:52.631Z",
+        "updatedAt": "2026-12-05T00:28:55.185Z"
+      }
+    }
+  },
+  "after": {
+    "prs": [
+      {
+        "number": 89,
+        "status": "synced"
+      }
+    ],
+    "clusterChanges": [
+      {
+        "field": "trafficPolicy.connectionPool.tcp.maxConnections",
+        "before": "20",
+        "after": "200",
+        "channel": "gitops_sync"
+      },
+      {
+        "field": "trafficPolicy.connectionPool.http.http1MaxPendingRequests",
+        "before": "10",
+        "after": "1024",
+        "channel": "gitops_sync"
+      }
+    ],
+    "idempotency": {
+      "status": "DONE",
+      "leaseExpired": false,
+      "replays": 1,
+      "leaseRecovered": 0
+    },
+    "events": {
+      "action_replayed": 1
+    },
+    "incidentStatus": "EXECUTING"
+  },
+  "restartAt": "2026-12-05T00:28:55.214Z"
+}

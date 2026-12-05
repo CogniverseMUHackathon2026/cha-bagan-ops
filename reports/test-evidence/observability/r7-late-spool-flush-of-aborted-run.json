@@ -1,0 +1,1 @@
+{"spooledBefore":26,"flush":{"sent":26,"failed":0,"records":146,"deadLettered":0},"left":0,"edgeRequestTotalAfterFlush":30000,"expected":30000,"secondFlush":{"sent":0,"failed":0,"records":0,"deadLettered":0},"series":8,"logs":3}

@@ -1,0 +1,45 @@
+{
+  "before": [
+    "001_init.sql",
+    "002_incidents.sql",
+    "003_request_observations_statement_fk.sql",
+    "004_idempotency_lease.sql",
+    "005_corrections.sql",
+    "007_lease_owner.sql",
+    "008_live_remediations.sql",
+    "009_append_only_truncate.sql",
+    "010_gitops.sql"
+  ],
+  "applied": [],
+  "triggers": [
+    {
+      "tgname": "history_events_no_truncate",
+      "tbl": "history_events"
+    },
+    {
+      "tgname": "incident_events_no_truncate",
+      "tbl": "incident_events"
+    }
+  ]
+}
+                   name                    |          applied_at           
+-------------------------------------------+-------------------------------
+ 001_init.sql                              | 2026-12-04 06:42:04.386018+00
+ 002_incidents.sql                         | 2026-12-04 07:28:05.760287+00
+ 003_request_observations_statement_fk.sql | 2026-12-04 07:37:21.109336+00
+ 004_idempotency_lease.sql                 | 2026-12-04 08:13:28.826336+00
+ 005_corrections.sql                       | 2026-12-04 08:13:28.826336+00
+ 007_lease_owner.sql                       | 2026-12-04 09:04:46.174625+00
+ 008_live_remediations.sql                 | 2026-12-04 23:02:50.424707+00
+ 009_append_only_truncate.sql              | 2026-12-04 23:52:09.826182+00
+ 010_gitops.sql                            | 2026-12-04 23:50:10.813829+00
+(9 rows)
+
+              now              
+-------------------------------
+ 2026-12-04 23:52:42.756895+00
+(1 row)
+
+ERROR:  column "updated_at" does not exist
+LINE 1: SELECT worker_id, updated_at, (stats->>'startedAt') AS start...
+                          ^

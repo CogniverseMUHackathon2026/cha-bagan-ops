@@ -1,0 +1,11 @@
+
+ RUN  v5.1.2 D:/CODING/MU-hackathon
+
+ ✓ tests/observability/alert-rules.test.ts > R13 alert rules fire and clear (promtool rule unit tests) [OBS_DOCKER=1] > the rule file is valid 7099ms
+ ✓ tests/observability/alert-rules.test.ts > R13 alert rules fire and clear (promtool rule unit tests) [OBS_DOCKER=1] > SLOPageBurn, WorkerStalledOrQueueAged (all three arms), SelfHealReverted (both counters), TelemetryCollectorDown, PlatformHeartbeatMissing and DeadMansSwitch fire and then clear 8656ms
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  05:52:59
+   Duration  19.22s (tests 88%, transform 9%, import 3%)
+

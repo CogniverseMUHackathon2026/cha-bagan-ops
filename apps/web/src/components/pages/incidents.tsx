@@ -93,7 +93,7 @@ export function IncidentTable({ rows }: { rows: IncidentRow[] }) {
             return (
               <li key={r.id} className="rise" style={{ animationDelay: `${i * 30}ms` }}>
                 <Link
-                  href={`/incidents/${r.id}`}
+                  href={r.href}
                   className={`group grid ${COLS} items-center gap-x-4 border-b border-line-2 px-5 py-3.5 transition-colors last:border-b-0 hover:bg-surface-2 focus-visible:!rounded-none focus-visible:bg-accent-soft-2`}
                 >
                   <div className="min-w-0">

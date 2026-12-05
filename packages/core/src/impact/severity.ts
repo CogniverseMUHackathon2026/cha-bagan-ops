@@ -26,8 +26,21 @@ export interface SeverityDecision {
 
 const pct = (x: number, d = 2) => `${(x * 100).toFixed(d)}%`;
 
-export function assignSeverity(args: { slo: SloEvaluation; blast: BlastRadius; attribution?: AttributionResult | null }): SeverityDecision {
-  const { slo, blast, attribution } = args;
+/** The latency SLI as severity reads it (pipeline/advanced.ts LatencyFinding): a gray failure is measured user impact. */
+export interface LatencySeverityInput {
+  thresholdMs: number;
+  objective: number;
+  latencyFires: boolean;
+  slowRate: number;
+  firingTier: number | null;
+  burn: { long: number; longMinutes: number; short: number; shortMinutes: number; threshold: number } | null;
+  affectedRoutes: string[];
+  unaffectedRoutes: string[];
+  slowPods: { pod: string; probesGreen: boolean }[];
+}
+
+export function assignSeverity(args: { slo: SloEvaluation; blast: BlastRadius; attribution?: AttributionResult | null; latency?: LatencySeverityInput | null }): SeverityDecision {
+  const { slo, blast, attribution, latency } = args;
   const tier1 = slo.tiers[0];
   const basis = [
     `user-visible error rate ${pct(blast.userVisible.errorRate, 3)} (${blast.userVisible.bad.toLocaleString("en-US")} of ${blast.userVisible.total.toLocaleString("en-US")})`,
@@ -59,6 +72,23 @@ export function assignSeverity(args: { slo: SloEvaluation; blast: BlastRadius; a
       severity: "SEV-2",
       reason: `Degradation confined to ${label}: ${s.reason}. Burn ${slo.singleWindow.burn.toFixed(1)}× is below the ${tier1?.threshold ?? 14.4}× page threshold, so nobody is paged.`,
       threshold: tier1?.threshold ?? null,
+    });
+  }
+
+  // Part II N (gray failure): the latency SLI fires while availability does not page. Slow user requests are measured
+  // user-visible impact (not SEV-3's "no measured impact"), confined to the routes the latency SLI names: SEV-2.
+  if (latency?.latencyFires && latency.burn) {
+    const b = latency.burn;
+    const pods = latency.slowPods.length
+      ? `; slow pods ${latency.slowPods.map((p) => `${p.pod}${p.probesGreen ? " (readiness green)" : ""}`).join(", ")}`
+      : "";
+    return decide({
+      severity: "SEV-2",
+      reason:
+        `Latency SLI (≤ ${latency.thresholdMs} ms, objective ${pct(latency.objective)}) fires at tier ${latency.firingTier}: ${pct(latency.slowRate)} of user requests slow, ` +
+        `burn ${b.long.toFixed(1)}× over ${b.longMinutes} min and ${b.short.toFixed(1)}× over ${b.shortMinutes} min vs ${b.threshold}×; availability burn ${slo.singleWindow.burn.toFixed(1)}× pages nobody. ` +
+        `Degradation confined to ${latency.affectedRoutes.join(", ") || "no route"}${latency.unaffectedRoutes.length ? ` (unaffected: ${latency.unaffectedRoutes.join(", ")})` : ""}${pods}.`,
+      threshold: b.threshold,
     });
   }
 

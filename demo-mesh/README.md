@@ -30,7 +30,7 @@ node demo-mesh/start.mjs --no-publish     # run the mesh only, publish nothing
 node demo-mesh/start.mjs --no-remediate   # do not apply the platform's approved reverts to your files
 ```
 
-`PLATFORM_URL` and `LIVE_INGEST_TOKEN` work too. If the platform sets `LIVE_INGEST_TOKEN`, the mesh must use the same one.
+`PLATFORM_URL` and `LIVE_INGEST_TOKEN` work too. If the platform sets `LIVE_INGEST_TOKEN`, the mesh must use the same one. Without a token the platform accepts the live routes only from this machine (keep `--platform http://localhost:3000`); set a token on both sides whenever the platform or the mesh is on another machine or the network is shared.
 
 ## What you can break
 
@@ -88,6 +88,61 @@ Some things to know:
 - Each order is applied once, even if the platform lists it again.
 - `--no-remediate` turns this off. You then undo changes yourself.
 
+## GitOps mode: Git is the source of truth, fixes are pull requests
+
+Everything above is the default (working-tree) mode. GitOps mode is opt-in and runs the mesh the way a team with
+Argo CD or Flux does: a controller syncs a Git repository to the "cluster", and the platform fixes mesh config by
+opening a pull request instead of writing files.
+
+```bash
+pnpm mesh:gitops-init                 # once: demo-mesh/.gitops/mesh.git (the "remote") + demo-mesh/.gitops/work (your clone)
+pnpm mesh --gitops --self-heal        # the mesh, with an Argo-CD-style controller that reverts out-of-band edits
+```
+
+In this mode `pnpm worker` is **required** (it moves each PR through CI, merge and sync), and the platform opens PRs
+only after you connect the repository at http://localhost:3000/settings/gitops (steps: `docs/LOCAL-SETUP.md`, section 8).
+Without a connection a mesh fix is not applied: the platform has no repository to open a PR on, and the remediator
+refuses a live write.
+
+`gitops-init` copies `demo-mesh/mesh/**` into a bare repository on branch `main` (one seed commit) and clones it to
+`demo-mesh/.gitops/work`. Both are gitignored and never touch this project's own history. Running it again changes
+nothing; `--reset` starts over; `--push-to <url>` also pushes it to a repository of yours (e.g. on GitHub) with your
+own credentials, which you can then pass as `--gitops <url>`.
+
+What changes in this mode:
+
+- The pods read `demo-mesh/.state/cluster/mesh/` (the live "cluster"), not `demo-mesh/mesh/`. The controller fills
+  it from Git and keeps it in sync.
+- **Break it through Git:** in `demo-mesh/.gitops/work`, edit e.g. `destinationrules/ledger-service.json`, then
+  `git commit -am "lower ledger pool" && git push`. Within one interval (30 s; `--gitops-interval 10` for faster demos)
+  the controller syncs it and the change is reported as `source: gitops` with the full commit SHA, the author, and the
+  commit / merge / sync times.
+- **Break it out of band ("kubectl edit"):** edit a file under `demo-mesh/.state/cluster/mesh/`. It is recorded as a
+  `k8s_audit` change. With `--self-heal` the controller re-applies Git after 5 s (then 10, 20, 40 … s if you keep
+  fighting it) and reports a self-heal revert; without it the edit stays and is reported as drift.
+- **The platform's fix is a pull request:** the remediator refuses to write a GitOps-owned mesh file ("change Git
+  instead"). The platform opens a PR on the mesh repo (branch `ops/…`), CI runs, a human approves the merge, and the
+  merge commit is what the controller syncs. Verification measures the snapshots after that sync. Code roll-backs
+  (`services/*.mjs`) are still applied as before.
+
+Flags (all need `--gitops`):
+
+| Flag | Meaning |
+|---|---|
+| `--gitops [<path or URL>]` | the repository to sync (default `demo-mesh/.gitops/mesh.git`) |
+| `--gitops-branch main` | the branch to sync |
+| `--gitops-repo-id local/demo-mesh-mesh` | the repository id the platform's GitOps connection uses |
+| `--gitops-style argocd` / `flux` | Argo CD (polls every 30 s, self-heal reacts within seconds) or Flux (reconciles every 10 min and re-applies Git each time, whatever the self-heal flag: a live patch silently regresses) |
+| `--gitops-interval <s>` | how often Git is fetched (argocd 30, flux 600) |
+| `--self-heal` / `--no-self-heal` | revert out-of-band edits (argocd); off by default |
+| `--sync-window-closed-for <s>` | start with the sync window closed (nothing is synced or healed until it opens) |
+| `--gitops-paused` | the controller does nothing (a stuck controller: merged fixes never arrive) |
+| `--gitops-allow-live-patch` | let the remediator write a GitOps-owned file live when self-heal is off (the silent-regression demo with `--gitops-style flux`) |
+
+The controller reports its status to the platform (`POST /api/gitops/controllers/status`, see `runtime/PROTOCOL.md`,
+"GitOps mode"). A platform without that route is fine: the mesh keeps the reports and retries quietly.
+`pnpm check:gitops` runs the end-to-end GitOps checks against a running platform, worker and mesh.
+
 ## Privacy note
 
 Commit authors (your Git email) are stored in the platform's local Postgres. If you run the AI agent with a Gemini or DeepSeek key, the evidence it reads, change authors included, is sent to that model.
@@ -95,5 +150,6 @@ Commit authors (your Git email) are stored in the platform's local Postgres. If 
 ## Files
 
 - `services/*.mjs`: the application code. Edit these.
-- `mesh/**.json`: DestinationRules, VirtualServices, the EnvoyFilter and ConfigMaps. Edit these.
-- `runtime/`: the plumbing (service host, sidecar, supervisor, change detection, collector, load generator, publisher). `runtime/PROTOCOL.md` explains how the pieces fit together.
+- `mesh/**.json`: DestinationRules, VirtualServices, the EnvoyFilter and ConfigMaps. Edit these (in GitOps mode, edit `.gitops/work/` and push instead).
+- `gitops-init.mjs`: creates the local mesh repo for GitOps mode.
+- `runtime/`: the plumbing (service host, sidecar, supervisor, change detection, collector, load generator, publisher, remediator, GitOps controller). `runtime/PROTOCOL.md` explains how the pieces fit together.

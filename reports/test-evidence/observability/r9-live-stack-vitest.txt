@@ -1,0 +1,22 @@
+
+ RUN  v5.1.2 D:/CODING/MU-hackathon
+
+ ✓ tests/observability/live-stack.test.ts > R9 live adapters against the running stack (real Collector, Prometheus, Loki, Tempo) [OBS_LIVE=1] > MetricsQuery (PromQL): every series of the run, values/names/labels as in the fixture, transport labels stripped; name+label filter 29ms
+ ✓ tests/observability/live-stack.test.ts > R9 live adapters against the running stack (real Collector, Prometheus, Loki, Tempo) [OBS_LIVE=1] > edge request counters (PromQL) sum to the fixture's request and error counts 7ms
+ ✓ tests/observability/live-stack.test.ts > R9 live adapters against the running stack (real Collector, Prometheus, Loki, Tempo) [OBS_LIVE=1] > LogQuery (LogQL): every line with ids, levels and trace ids; filters by trace id, service and substring 72ms
+ ✓ tests/observability/live-stack.test.ts > R9 live adapters against the running stack (real Collector, Prometheus, Loki, Tempo) [OBS_LIVE=1] > TraceQuery (TraceQL + trace by id): every error trace complete (tail sampling keeps errors); span search by status 91ms
+ ✓ tests/observability/live-stack.test.ts > R9 live adapters against the running stack (real Collector, Prometheus, Loki, Tempo) [OBS_LIVE=1] > evidence links open the real query: each recorded API URL re-runs and returns the same count; the Grafana link names a provisioned datasource 213ms
+ ✓ tests/observability/live-stack.test.ts > R9 live adapters against the running stack (real Collector, Prometheus, Loki, Tempo) [OBS_LIVE=1] > joins by trace_id, x-request-id and exemplar resolve; orphan CLIENT spans are surfaced as evidence 122ms
+ ✓ tests/observability/live-stack.test.ts > R9 live adapters against the running stack (real Collector, Prometheus, Loki, Tempo) [OBS_LIVE=1] > join failures and empty answers are reported as gaps (unknown, not zero) 29ms
+ ✓ tests/observability/live-stack.test.ts > R9 live adapters against the running stack (real Collector, Prometheus, Loki, Tempo) [OBS_LIVE=1] > bounded query load: the per-minute budget refuses extra queries (query_budget_exhausted), and span fan-out is capped (truncated) 84ms
+ ✓ tests/observability/live-stack.test.ts > R9 live adapters against the running stack (real Collector, Prometheus, Loki, Tempo) [OBS_LIVE=1] > failover (Section 14C) through the web app's reader, live adapters on the preferred path > all three backends healthy: every signal served live, not degraded, the backup path is not touched 54ms
+ ✓ tests/observability/live-stack.test.ts > R9 live adapters against the running stack (real Collector, Prometheus, Loki, Tempo) [OBS_LIVE=1] > failover (Section 14C) through the web app's reader, live adapters on the preferred path > Prometheus unreachable: metrics fail over to the backup path automatically and the read is labelled degraded; logs and traces stay live 69ms
+ ✓ tests/observability/live-stack.test.ts > R9 live adapters against the running stack (real Collector, Prometheus, Loki, Tempo) [OBS_LIVE=1] > failover (Section 14C) through the web app's reader, live adapters on the preferred path > both paths down: analysis stops with TelemetryUnavailableError (read-only), never an empty result 5ms
+ ✓ tests/observability/live-stack.test.ts > R9 live adapters against the running stack (real Collector, Prometheus, Loki, Tempo) [OBS_LIVE=1] > failover (Section 14C) through the web app's reader, live adapters on the preferred path > a run the live backends hold nothing for (no_data) is served from the backup path, labelled 45ms
+ ✓ tests/observability/live-stack.test.ts > R9 live adapters against the running stack (real Collector, Prometheus, Loki, Tempo) [OBS_LIVE=1] > failover (Section 14C) through the web app's reader, live adapters on the preferred path > preferred path dies and comes back (breaker opens, then closes after its cooldown) > falls back while down, fails fast once the breaker is open, and reads live again after recovery 16140ms
+
+ Test Files  1 passed (1)
+      Tests  13 passed (13)
+   Start at  05:49:35
+   Duration  32.64s (tests 98%, import 1%, transform 1%)
+

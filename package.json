@@ -6,6 +6,7 @@
     "dev": "pnpm --filter web dev",
     "worker": "pnpm --filter worker dev",
     "mesh": "node demo-mesh/start.mjs",
+    "mesh:gitops-init": "node demo-mesh/gitops-init.mjs",
     "db:up": "docker compose up -d postgres",
     "db:down": "docker compose down",
     "typecheck": "pnpm -r typecheck",
@@ -18,6 +19,7 @@
     "check:api": "tsx scripts/check-api.ts",
     "check:api-security": "tsx scripts/check-api-security.ts",
     "check:live": "tsx scripts/check-live-loop.ts",
+    "check:gitops": "tsx scripts/check-gitops-loop.ts",
     "check:replay": "tsx scripts/check-replay-ir.ts",
     "infra:up": "docker compose -f infra/docker-compose.observability.yml up -d",
     "test": "vitest run"

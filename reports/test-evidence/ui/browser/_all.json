@@ -1,0 +1,569 @@
+[
+  {
+    "page": "home",
+    "url": "http://localhost:3000/",
+    "httpStatus": 200,
+    "navError": null,
+    "loadMs": 5344,
+    "consoleMessages": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "nonGetRequests": [],
+    "detailsExpanded": 0,
+    "dom": {
+      "title": "Cha-Bagan Ops — incident commander for Kolapata Pay",
+      "h1": [
+        "14.2% of payments are failing. The error budget is burning 142× too fast."
+      ],
+      "mainTextLength": 3595,
+      "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 21 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K A Replay Connection pool collapsed SR Paging Edge health · 3 Dec 2026, 02:05:00 +06:00 14.2% of payments are failing. The error budget is burning 142× too fast. 4,260 failing attemp",
+      "alerts": [],
+      "errorPhrases": [],
+      "brokenImgs": [],
+      "loadingIndicatorsRemaining": 0,
+      "detailsCount": 0,
+      "docHeight": 2457
+    },
+    "screenshot": "home.png"
+  },
+  {
+    "page": "home-s-A",
+    "url": "http://localhost:3000/?s=A",
+    "httpStatus": 200,
+    "navError": null,
+    "loadMs": 4490,
+    "consoleMessages": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "nonGetRequests": [],
+    "detailsExpanded": 0,
+    "dom": {
+      "title": "Cha-Bagan Ops — incident commander for Kolapata Pay",
+      "h1": [
+        "14.2% of payments are failing. The error budget is burning 142× too fast."
+      ],
+      "mainTextLength": 3595,
+      "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 21 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K A Replay Connection pool collapsed SR Paging Edge health · 3 Dec 2026, 02:05:00 +06:00 14.2% of payments are failing. The error budget is burning 142× too fast. 4,260 failing attemp",
+      "alerts": [],
+      "errorPhrases": [],
+      "brokenImgs": [],
+      "loadingIndicatorsRemaining": 0,
+      "detailsCount": 0,
+      "docHeight": 2457
+    },
+    "screenshot": "home-s-A.png"
+  },
+  {
+    "page": "home-s-LIVE",
+    "url": "http://localhost:3000/?s=LIVE",
+    "httpStatus": 200,
+    "navError": null,
+    "loadMs": 4996,
+    "consoleMessages": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "nonGetRequests": [],
+    "detailsExpanded": 0,
+    "dom": {
+      "title": "Cha-Bagan Ops — incident commander for Kolapata Pay",
+      "h1": [
+        "20.8% of payments are failing. The error budget is burning 208× too fast."
+      ],
+      "mainTextLength": 3698,
+      "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 21 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K LIVE Replay Live demo mesh (real traffic) SR Paging Edge health · 5 Dec 2026, 06:43:44 +06:00 20.8% of payments are failing. The error budget is burning 208× too fast. 2,036 failing",
+      "alerts": [],
+      "errorPhrases": [],
+      "brokenImgs": [],
+      "loadingIndicatorsRemaining": 0,
+      "detailsCount": 0,
+      "docHeight": 2496
+    },
+    "screenshot": "home-s-LIVE.png"
+  },
+  {
+    "page": "incidents",
+    "url": "http://localhost:3000/incidents",
+    "httpStatus": 200,
+    "navError": null,
+    "loadMs": 23583,
+    "consoleMessages": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "nonGetRequests": [],
+    "detailsExpanded": 0,
+    "dom": {
+      "title": "Incidents · Cha-Bagan Ops",
+      "h1": [
+        "Every failure we replayed. Ranked by what users felt."
+      ],
+      "mainTextLength": 10103,
+      "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 21 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K A Replay Connection pool collapsed SR Incidents Every failure we replayed. Ranked by what users felt. One incident per recorded window that went wrong, with its live lifecycle statu",
+      "alerts": [],
+      "errorPhrases": [],
+      "brokenImgs": [],
+      "loadingIndicatorsRemaining": 0,
+      "detailsCount": 0,
+      "docHeight": 2018
+    },
+    "screenshot": "incidents.png"
+  },
+  {
+    "page": "incidents-A",
+    "url": "http://localhost:3000/incidents/A",
+    "httpStatus": 200,
+    "navError": null,
+    "loadMs": 6830,
+    "consoleMessages": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "nonGetRequests": [],
+    "detailsExpanded": 0,
+    "dom": {
+      "title": "Cha-Bagan Ops — incident commander for Kolapata Pay",
+      "h1": [
+        "payments-api is failing because DestinationRule/ledger-service changed. maxConnections went from 200 to 20 in a41f9c2."
+      ],
+      "mainTextLength": 6527,
+      "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 21 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K A Replay Connection pool collapsed SR Incidents INC-A INC-571 SEV-1 escalated to a human Detected 02:05:00 +06:00 · replay of “Connection pool collapsed” payments-api is failing bec",
+      "alerts": [],
+      "errorPhrases": [],
+      "brokenImgs": [],
+      "loadingIndicatorsRemaining": 0,
+      "detailsCount": 0,
+      "docHeight": 3160
+    },
+    "screenshot": "incidents-A.png"
+  },
+  {
+    "page": "incidents-LIVE",
+    "url": "http://localhost:3000/incidents/LIVE",
+    "httpStatus": 200,
+    "navError": null,
+    "loadMs": 7666,
+    "consoleMessages": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "nonGetRequests": [],
+    "detailsExpanded": 1,
+    "dom": {
+      "title": "Cha-Bagan Ops — incident commander for Kolapata Pay",
+      "h1": [
+        "payments-api is failing because DestinationRule/ledger-service changed. maxConnections went from 200 to 1 in 925f4169ae936d04e2aac3bda4d0acd84563eb9c."
+      ],
+      "mainTextLength": 9539,
+      "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 21 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K LIVE Replay Live demo mesh (real traffic) SR Incidents INC-LIVE INC-580 SEV-1 verifying recovery Detected 06:44:16 +06:00 · replay of “Live demo mesh” payments-api is failing becaus",
+      "alerts": [],
+      "errorPhrases": [],
+      "brokenImgs": [],
+      "loadingIndicatorsRemaining": 0,
+      "detailsCount": 1,
+      "docHeight": 4157
+    },
+    "screenshot": "incidents-LIVE.png"
+  },
+  {
+    "page": "incident-INC-580",
+    "url": "http://localhost:3000/incidents/INC-580",
+    "httpStatus": 200,
+    "navError": null,
+    "loadMs": 6864,
+    "consoleMessages": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "nonGetRequests": [],
+    "detailsExpanded": 1,
+    "dom": {
+      "title": "Cha-Bagan Ops — incident commander for Kolapata Pay",
+      "h1": [
+        "payments-api is failing because DestinationRule/ledger-service changed. maxConnections went from 200 to 1 in 925f4169ae936d04e2aac3bda4d0acd84563eb9c."
+      ],
+      "mainTextLength": 8795,
+      "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 21 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K A Replay Connection pool collapsed SR Incidents INC-LIVE INC-580 SEV-1 verifying recovery Detected 06:42:42 +06:00 · replay of “Live demo mesh” payments-api is failing because Desti",
+      "alerts": [],
+      "errorPhrases": [],
+      "brokenImgs": [],
+      "loadingIndicatorsRemaining": 0,
+      "detailsCount": 1,
+      "docHeight": 3883
+    },
+    "screenshot": "incident-INC-580.png"
+  },
+  {
+    "page": "slo-s-A",
+    "url": "http://localhost:3000/slo?s=A",
+    "httpStatus": 200,
+    "navError": null,
+    "loadMs": 4961,
+    "consoleMessages": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "nonGetRequests": [],
+    "detailsExpanded": 0,
+    "dom": {
+      "title": "SLO policy · Cha-Bagan Ops",
+      "h1": [
+        "One promise to every customer. Counted the way they feel it."
+      ],
+      "mainTextLength": 3262,
+      "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 21 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K A Replay Connection pool collapsed SR SLO policy One promise to every customer. Counted the way they feel it. The objective says how many payments may fail before we have broken our",
+      "alerts": [],
+      "errorPhrases": [],
+      "brokenImgs": [],
+      "loadingIndicatorsRemaining": 0,
+      "detailsCount": 0,
+      "docHeight": 2330
+    },
+    "screenshot": "slo-s-A.png"
+  },
+  {
+    "page": "reliability-slo",
+    "url": "http://localhost:3000/reliability",
+    "httpStatus": 200,
+    "navError": null,
+    "loadMs": 5465,
+    "consoleMessages": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "nonGetRequests": [],
+    "detailsExpanded": 2,
+    "dom": {
+      "title": "Reliability · Cha-Bagan Ops",
+      "h1": [
+        "Beyond one bad deploy. The failures that fool dashboards."
+      ],
+      "mainTextLength": 12567,
+      "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 21 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K A Replay Connection pool collapsed SR Reliability Beyond one bad deploy. The failures that fool dashboards. Three days of counters with resets and gaps, a fix that removes the cause",
+      "alerts": [],
+      "errorPhrases": [],
+      "brokenImgs": [],
+      "loadingIndicatorsRemaining": 0,
+      "detailsCount": 2,
+      "docHeight": 3474
+    },
+    "screenshot": "reliability-slo.png"
+  },
+  {
+    "page": "reliability-storm",
+    "url": "http://localhost:3000/reliability?tab=storm",
+    "httpStatus": 200,
+    "navError": null,
+    "loadMs": 4692,
+    "consoleMessages": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "nonGetRequests": [],
+    "detailsExpanded": 0,
+    "dom": {
+      "title": "Reliability · Cha-Bagan Ops",
+      "h1": [
+        "Beyond one bad deploy. The failures that fool dashboards."
+      ],
+      "mainTextLength": 4206,
+      "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 21 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K A Replay Connection pool collapsed SR Reliability Beyond one bad deploy. The failures that fool dashboards. Three days of counters with resets and gaps, a fix that removes the cause",
+      "alerts": [],
+      "errorPhrases": [],
+      "brokenImgs": [],
+      "loadingIndicatorsRemaining": 0,
+      "detailsCount": 0,
+      "docHeight": 2075
+    },
+    "screenshot": "reliability-storm.png"
+  },
+  {
+    "page": "reliability-gray",
+    "url": "http://localhost:3000/reliability?tab=gray",
+    "httpStatus": 200,
+    "navError": null,
+    "loadMs": 6303,
+    "consoleMessages": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "nonGetRequests": [],
+    "detailsExpanded": 0,
+    "dom": {
+      "title": "Reliability · Cha-Bagan Ops",
+      "h1": [
+        "Beyond one bad deploy. The failures that fool dashboards."
+      ],
+      "mainTextLength": 2744,
+      "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 21 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K A Replay Connection pool collapsed SR Reliability Beyond one bad deploy. The failures that fool dashboards. Three days of counters with resets and gaps, a fix that removes the cause",
+      "alerts": [],
+      "errorPhrases": [],
+      "brokenImgs": [],
+      "loadingIndicatorsRemaining": 0,
+      "detailsCount": 0,
+      "docHeight": 1742
+    },
+    "screenshot": "reliability-gray.png"
+  },
+  {
+    "page": "reliability-alerts",
+    "url": "http://localhost:3000/reliability?tab=alerts",
+    "httpStatus": 200,
+    "navError": null,
+    "loadMs": 5482,
+    "consoleMessages": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "nonGetRequests": [],
+    "detailsExpanded": 0,
+    "dom": {
+      "title": "Reliability · Cha-Bagan Ops",
+      "h1": [
+        "Beyond one bad deploy. The failures that fool dashboards."
+      ],
+      "mainTextLength": 4367,
+      "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 21 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K A Replay Connection pool collapsed SR Reliability Beyond one bad deploy. The failures that fool dashboards. Three days of counters with resets and gaps, a fix that removes the cause",
+      "alerts": [],
+      "errorPhrases": [],
+      "brokenImgs": [],
+      "loadingIndicatorsRemaining": 0,
+      "detailsCount": 0,
+      "docHeight": 2091
+    },
+    "screenshot": "reliability-alerts.png"
+  },
+  {
+    "page": "reliability-review",
+    "url": "http://localhost:3000/reliability?tab=review",
+    "httpStatus": 200,
+    "navError": null,
+    "loadMs": 7845,
+    "consoleMessages": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "nonGetRequests": [],
+    "detailsExpanded": 2,
+    "dom": {
+      "title": "Reliability · Cha-Bagan Ops",
+      "h1": [
+        "Beyond one bad deploy. The failures that fool dashboards."
+      ],
+      "mainTextLength": 7839,
+      "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 21 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K A Replay Connection pool collapsed SR Reliability Beyond one bad deploy. The failures that fool dashboards. Three days of counters with resets and gaps, a fix that removes the cause",
+      "alerts": [],
+      "errorPhrases": [],
+      "brokenImgs": [],
+      "loadingIndicatorsRemaining": 0,
+      "detailsCount": 2,
+      "docHeight": 3010
+    },
+    "screenshot": "reliability-review.png"
+  },
+  {
+    "page": "changes-s-A",
+    "url": "http://localhost:3000/changes?s=A",
+    "httpStatus": 200,
+    "navError": null,
+    "loadMs": 4695,
+    "consoleMessages": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "nonGetRequests": [],
+    "detailsExpanded": 0,
+    "dom": {
+      "title": "Changes · Cha-Bagan Ops",
+      "h1": [
+        "Every change to the mesh. And the one that broke it."
+      ],
+      "mainTextLength": 2844,
+      "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 21 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K A Replay Connection pool collapsed SR Changes Every change to the mesh. And the one that broke it. Commits, GitOps syncs, cluster edits and flag flips from the replayed window, newe",
+      "alerts": [],
+      "errorPhrases": [],
+      "brokenImgs": [],
+      "loadingIndicatorsRemaining": 0,
+      "detailsCount": 0,
+      "docHeight": 1667
+    },
+    "screenshot": "changes-s-A.png"
+  },
+  {
+    "page": "topology-s-A",
+    "url": "http://localhost:3000/topology?s=A",
+    "httpStatus": 200,
+    "navError": null,
+    "loadMs": 4031,
+    "consoleMessages": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "nonGetRequests": [],
+    "detailsExpanded": 0,
+    "dom": {
+      "title": "Topology · Cha-Bagan Ops",
+      "h1": [
+        "Who calls whom. And who is actually hurt."
+      ],
+      "mainTextLength": 2444,
+      "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 21 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K A Replay Connection pool collapsed SR Topology Who calls whom. And who is actually hurt. Eight services, one path that customers touch. The service returning errors is often the vic",
+      "alerts": [],
+      "errorPhrases": [],
+      "brokenImgs": [],
+      "loadingIndicatorsRemaining": 4,
+      "detailsCount": 0,
+      "docHeight": 1408
+    },
+    "screenshot": "topology-s-A.png"
+  },
+  {
+    "page": "agent-s-A",
+    "url": "http://localhost:3000/agent?s=A",
+    "httpStatus": 200,
+    "navError": null,
+    "loadMs": 4791,
+    "consoleMessages": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "nonGetRequests": [],
+    "detailsExpanded": 4,
+    "dom": {
+      "title": "Agent · Cha-Bagan Ops",
+      "h1": [
+        "A careful pair of hands. On a short, visible leash."
+      ],
+      "mainTextLength": 7052,
+      "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 21 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K A Replay Connection pool collapsed SR Agent A careful pair of hands. On a short, visible leash. The agent reads the evidence, proposes a cause and a fix, and drafts the revert. Ever",
+      "alerts": [],
+      "errorPhrases": [],
+      "brokenImgs": [],
+      "loadingIndicatorsRemaining": 0,
+      "detailsCount": 4,
+      "docHeight": 2182
+    },
+    "screenshot": "agent-s-A.png"
+  },
+  {
+    "page": "agent-s-LIVE",
+    "url": "http://localhost:3000/agent?s=LIVE",
+    "httpStatus": 200,
+    "navError": null,
+    "loadMs": 4371,
+    "consoleMessages": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "nonGetRequests": [],
+    "detailsExpanded": 1,
+    "dom": {
+      "title": "Agent · Cha-Bagan Ops",
+      "h1": [
+        "A careful pair of hands. On a short, visible leash."
+      ],
+      "mainTextLength": 2464,
+      "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 20 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K LIVE Replay Live demo mesh (real traffic) SR Agent A careful pair of hands. On a short, visible leash. The agent reads the evidence, proposes a cause and a fix, and drafts the rever",
+      "alerts": [],
+      "errorPhrases": [],
+      "brokenImgs": [],
+      "loadingIndicatorsRemaining": 0,
+      "detailsCount": 1,
+      "docHeight": 1483
+    },
+    "screenshot": "agent-s-LIVE.png"
+  },
+  {
+    "page": "audit",
+    "url": "http://localhost:3000/audit",
+    "httpStatus": 200,
+    "navError": null,
+    "loadMs": 4453,
+    "consoleMessages": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "nonGetRequests": [],
+    "detailsExpanded": 0,
+    "dom": {
+      "title": "Audit log · Cha-Bagan Ops",
+      "h1": [
+        "Everything that happened. Written once, never edited."
+      ],
+      "mainTextLength": 12421,
+      "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 20 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K A Replay Connection pool collapsed SR Audit log Everything that happened. Written once, never edited. Every computation, decision, approval and refusal is appended here with who did",
+      "alerts": [],
+      "errorPhrases": [],
+      "brokenImgs": [],
+      "loadingIndicatorsRemaining": 0,
+      "detailsCount": 0,
+      "docHeight": 2923
+    },
+    "screenshot": "audit.png"
+  },
+  {
+    "page": "settings-gitops",
+    "url": "http://localhost:3000/settings/gitops",
+    "httpStatus": 200,
+    "navError": null,
+    "loadMs": 4410,
+    "consoleMessages": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "nonGetRequests": [],
+    "detailsExpanded": 0,
+    "dom": {
+      "title": "GitOps · Cha-Bagan Ops",
+      "h1": [
+        "Fix config through Git. Never against the controller."
+      ],
+      "mainTextLength": 4097,
+      "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 20 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K A Replay Connection pool collapsed SR Settings · GitOps Fix config through Git. Never against the controller. Connect the repository a GitOps controller syncs. A fix to an object it",
+      "alerts": [],
+      "errorPhrases": [],
+      "brokenImgs": [],
+      "loadingIndicatorsRemaining": 0,
+      "detailsCount": 0,
+      "docHeight": 1973
+    },
+    "screenshot": "settings-gitops.png"
+  },
+  {
+    "page": "home-s-ZZZ",
+    "url": "http://localhost:3000/?s=ZZZ",
+    "httpStatus": 200,
+    "navError": null,
+    "loadMs": 3969,
+    "consoleMessages": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "nonGetRequests": [],
+    "detailsExpanded": 0,
+    "dom": {
+      "title": "Cha-Bagan Ops — incident commander for Kolapata Pay",
+      "h1": [
+        "We couldn't load this replay. Nothing was changed."
+      ],
+      "mainTextLength": 209,
+      "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 20 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K ZZZ Replay scenario SR Scenario ZZZ We couldn't load this replay. Nothing was changed. Scenario \"ZZZ\" is not in the fixture index. Start Postgres with pnpm db:up, generate fixtures ",
+      "alerts": [],
+      "errorPhrases": [],
+      "brokenImgs": [],
+      "loadingIndicatorsRemaining": 0,
+      "detailsCount": 0,
+      "docHeight": 900
+    },
+    "screenshot": "home-s-ZZZ.png"
+  },
+  {
+    "page": "incidents-s-ZZZ",
+    "url": "http://localhost:3000/incidents?s=ZZZ",
+    "httpStatus": 200,
+    "navError": null,
+    "loadMs": 9923,
+    "consoleMessages": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "nonGetRequests": [],
+    "detailsExpanded": 0,
+    "dom": {
+      "title": "Incidents · Cha-Bagan Ops",
+      "h1": [
+        "Every failure we replayed. Ranked by what users felt."
+      ],
+      "mainTextLength": 9709,
+      "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 20 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K ZZZ Replay scenario SR Incidents Every failure we replayed. Ranked by what users felt. One incident per recorded window that went wrong, with its live lifecycle status from the inci",
+      "alerts": [],
+      "errorPhrases": [],
+      "brokenImgs": [],
+      "loadingIndicatorsRemaining": 0,
+      "detailsCount": 0,
+      "docHeight": 1979
+    },
+    "screenshot": "incidents-s-ZZZ.png"
+  }
+]

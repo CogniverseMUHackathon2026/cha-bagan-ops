@@ -1,0 +1,1411 @@
+{
+  "scenario": "R",
+  "startedAt": "2026-12-04T23:42:37.078Z",
+  "calls": {
+    "play": {
+      "method": "POST",
+      "path": "/api/scenarios/R/play",
+      "status": 201,
+      "ms": 4347,
+      "json": {
+        "run": {
+          "id": "RUN-R-20261204234237-5728",
+          "scenarioId": "R",
+          "title": "Faulty model",
+          "description": "The scenario A pool collapse, analysed with the Reasoning port switched to the fault adapter, which replays fixtures/agentic/llm-faults.json.",
+          "seed": 42,
+          "windowStartMs": 1796241600000,
+          "windowEndMs": 1796241900000,
+          "evaluationMs": 1796241900000,
+          "startedAtMs": 1796427757224
+        },
+        "counts": {
+          "requestObservations": 30000,
+          "metricSeries": 3,
+          "logLines": 0,
+          "traceSpans": 5,
+          "configRevisions": 1
+        },
+        "summary": {
+          "configVersion": 7,
+          "objective": 0.999,
+          "historyAssumption": "sustained",
+          "rawErrorRate": 0.142,
+          "userVisibleErrorRate": 0.142,
+          "removedByRule": {
+            "off_edge_path": 0,
+            "canary": 0,
+            "rate_limited": 0,
+            "retry_attempt": 0
+          },
+          "decision": "page",
+          "firingTier": 1,
+          "singleWindowBurn": 141.99999999999986,
+          "budgetConsumedFraction": 0.01643518518518517,
+          "metricPathAgrees": true
+        },
+        "incident": {
+          "id": "INC-500",
+          "status": "NEEDS_REVIEW"
+        }
+      }
+    },
+    "incidentsByRun": {
+      "method": "GET",
+      "path": "/api/incidents?run=RUN-R-20261204234237-5728",
+      "status": 200,
+      "ms": 36,
+      "json": {
+        "count": 1,
+        "newlyCreated": [],
+        "incidents": [
+          {
+            "id": "INC-500",
+            "number": 500,
+            "runId": "RUN-R-20261204234237-5728",
+            "scenarioId": "R",
+            "service": "payments-api",
+            "summary": "payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page",
+            "status": "NEEDS_REVIEW",
+            "severity": "SEV-1",
+            "severityReason": "User-visible failures burn the 30-day budget at 142.0× over 60 min and 142.0× over 5 min, both above the tier 1 page threshold of 14.4×. Cause not yet attributed (UNATTRIBUTED): the evidence does not support a specific cause — no log line supports the mechanism.",
+            "version": 6,
+            "attributedCause": null,
+            "attributionConfirmedBy": null,
+            "pendingApproval": null,
+            "createdAt": "2026-12-04T23:42:41.324Z",
+            "updatedAt": "2026-12-04T23:42:41.324Z"
+          }
+        ]
+      }
+    },
+    "agentRun": {
+      "method": "POST",
+      "path": "/api/incidents/INC-500/agent/run",
+      "status": 200,
+      "ms": 331,
+      "json": {
+        "agentRunId": "AGR-3f506670",
+        "status": "declined",
+        "reason": "insufficient evidence: no failing trace span names the upstream behind the UO errors",
+        "adapter": "rules (degraded: GEMINI_API_KEY is not set)",
+        "degraded": true,
+        "autonomy": "L2",
+        "usage": {
+          "steps": 5,
+          "toolCalls": 4,
+          "reasoningCalls": 1,
+          "tokens": 0,
+          "wallMs": 4
+        },
+        "attribution": {
+          "declined": true,
+          "missing_evidence": [
+            "no failing trace span names the upstream behind the UO errors"
+          ]
+        },
+        "plan": null,
+        "prPreview": null,
+        "injectionFlags": [],
+        "steps": 5,
+        "incidentStatus": "NEEDS_REVIEW",
+        "incidentStatusUnchanged": true
+      }
+    },
+    "trajectory": {
+      "method": "GET",
+      "path": "/api/incidents/INC-500/trajectory",
+      "status": 200,
+      "ms": 55,
+      "json": {
+        "incidentId": "INC-500",
+        "runs": [
+          {
+            "agentRunId": "AGR-3f506670",
+            "startedAt": "2026-12-04T23:42:48.021Z",
+            "startedBy": "baseline-audit",
+            "adapter": "rules (degraded: GEMINI_API_KEY is not set)",
+            "autonomy": "L2",
+            "finished": {
+              "note": "Proposals only: a human confirms the attribution and approves actions; incident state was not changed by the agent",
+              "steps": 5,
+              "usage": {
+                "steps": 5,
+                "tokens": 0,
+                "wallMs": 4,
+                "toolCalls": 4,
+                "reasoningCalls": 1
+              },
+              "reason": "insufficient evidence: no failing trace span names the upstream behind the UO errors",
+              "status": "declined",
+              "adapter": "rules (degraded: GEMINI_API_KEY is not set)",
+              "autonomy": "L2",
+              "degraded": true,
+              "toolCalls": [
+                "query_metrics",
+                "query_logs",
+                "list_changes",
+                "propose_attribution"
+              ],
+              "incidentId": "INC-500",
+              "attribution": {
+                "declined": true,
+                "missing_evidence": [
+                  "no failing trace span names the upstream behind the UO errors"
+                ]
+              },
+              "injectionFlags": []
+            },
+            "steps": [
+              {
+                "n": 1,
+                "args": {},
+                "atMs": 1796427768017,
+                "tool": "query_metrics",
+                "stage": "observe",
+                "tokens": 0,
+                "durationMs": 1,
+                "guardrails": [
+                  {
+                    "guard": "tool.allowlist",
+                    "detail": "query_metrics allowed at L2",
+                    "verdict": "pass"
+                  }
+                ],
+                "inputDigest": "228a160a68c15a56",
+                "resultSummary": "query_metrics: 3 record(s)",
+                "reasoningSummary": "Read the metric series for the window.",
+                "eventVersion": 8
+              },
+              {
+                "n": 2,
+                "args": {},
+                "atMs": 1796427768018,
+                "tool": "query_logs",
+                "stage": "observe",
+                "tokens": 0,
+                "durationMs": 0,
+                "guardrails": [
+                  {
+                    "guard": "tool.allowlist",
+                    "detail": "query_logs allowed at L2",
+                    "verdict": "pass"
+                  }
+                ],
+                "inputDigest": "13f475ca058e09ae",
+                "resultSummary": "query_logs: 0 record(s)",
+                "reasoningSummary": "Read the proxy and application logs.",
+                "eventVersion": 9
+              },
+              {
+                "n": 3,
+                "args": {},
+                "atMs": 1796427768018,
+                "tool": "list_changes",
+                "stage": "observe",
+                "tokens": 0,
+                "durationMs": 0,
+                "guardrails": [
+                  {
+                    "guard": "tool.allowlist",
+                    "detail": "list_changes allowed at L2",
+                    "verdict": "pass"
+                  }
+                ],
+                "inputDigest": "99ca714a80faf190",
+                "resultSummary": "list_changes: 1 record(s)",
+                "reasoningSummary": "List change events from every change source.",
+                "eventVersion": 10
+              },
+              {
+                "n": 4,
+                "atMs": 1796427768019,
+                "stage": "plan",
+                "tokens": 0,
+                "adapter": "rules (degraded: GEMINI_API_KEY is not set)",
+                "durationMs": 0,
+                "guardrails": [
+                  {
+                    "guard": "output.schema",
+                    "detail": "valid decline with missing evidence named",
+                    "verdict": "pass"
+                  }
+                ],
+                "inputDigest": "e2c304886bf91578",
+                "resultSummary": "model returned 102 chars",
+                "reasoningSummary": "Propose a cause from the evidence.",
+                "eventVersion": 11
+              },
+              {
+                "n": 5,
+                "args": {
+                  "proposal": {
+                    "declined": true,
+                    "missing_evidence": [
+                      "no failing trace span names the upstream behind the UO errors"
+                    ]
+                  },
+                  "incident_id": "INC-500",
+                  "idempotency_key": "attr-INC-500-d16d8fef31"
+                },
+                "atMs": 1796427768020,
+                "tool": "propose_attribution",
+                "stage": "act",
+                "tokens": 0,
+                "durationMs": 1,
+                "guardrails": [
+                  {
+                    "guard": "tool.allowlist",
+                    "detail": "propose_attribution allowed at L2",
+                    "verdict": "pass"
+                  }
+                ],
+                "inputDigest": "c66737a4db2b6314",
+                "resultSummary": "propose_attribution: idempotency_key, incident_id, proposal, status, duplicate",
+                "reasoningSummary": "Record the decline and ask a human for review.",
+                "eventVersion": 12
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "detail": {
+      "method": "GET",
+      "path": "/api/incidents/INC-500",
+      "status": 200,
+      "ms": 115,
+      "json": {
+        "incident": {
+          "id": "INC-500",
+          "number": 500,
+          "runId": "RUN-R-20261204234237-5728",
+          "scenarioId": "R",
+          "service": "payments-api",
+          "summary": "payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page",
+          "status": "NEEDS_REVIEW",
+          "severity": "SEV-1",
+          "severityReason": "User-visible failures burn the 30-day budget at 142.0× over 60 min and 142.0× over 5 min, both above the tier 1 page threshold of 14.4×. Cause not yet attributed (UNATTRIBUTED): the evidence does not support a specific cause — no log line supports the mechanism.",
+          "version": 13,
+          "attributedCause": null,
+          "attributionConfirmedBy": null,
+          "pendingApproval": null,
+          "createdAt": "2026-12-04T23:42:41.324Z",
+          "updatedAt": "2026-12-04T23:42:48.277Z",
+          "allowedCommands": [
+            "reviewer_input"
+          ],
+          "clock": {
+            "nowMs": 1796241911220,
+            "now": "2026-12-02T20:05:11.220Z",
+            "note": "incident time = scenario evaluation time + wall time since the replay"
+          }
+        },
+        "indicator": {
+          "configVersion": 7,
+          "objective": 0.999,
+          "historyAssumption": "sustained",
+          "rawErrorRate": 0.142,
+          "userVisibleErrorRate": 0.142,
+          "removedByRule": {
+            "off_edge_path": 0,
+            "canary": 0,
+            "rate_limited": 0,
+            "retry_attempt": 0
+          },
+          "decision": "page",
+          "firingTier": 1,
+          "singleWindowBurn": 141.99999999999986,
+          "budgetConsumedFraction": 0.01643518518518517,
+          "metricPathAgrees": true,
+          "measured": {
+            "total": 30000,
+            "good": 25740,
+            "bad": 4260,
+            "errorRate": 0.142,
+            "sli": 0.858,
+            "noData": false
+          },
+          "raw": {
+            "total": 30000,
+            "good": 25740,
+            "bad": 4260,
+            "errorRate": 0.142,
+            "sli": 0.858,
+            "noData": false
+          },
+          "exclusions": [
+            {
+              "ruleId": "off_edge_path",
+              "label": "Off the edge request path",
+              "reason": "service is not on the edge request path (edgePath: false in the platform config)",
+              "removed": 0,
+              "samples": [],
+              "sliWithout": 0.858,
+              "errorRateWithout": 0.142,
+              "burnWithout": 141.99999999999986,
+              "operatorNotes": []
+            },
+            {
+              "ruleId": "canary",
+              "label": "Active canary route",
+              "reason": "rollout = canary",
+              "removed": 0,
+              "samples": [],
+              "sliWithout": 0.858,
+              "errorRateWithout": 0.142,
+              "burnWithout": 141.99999999999986,
+              "operatorNotes": []
+            },
+            {
+              "ruleId": "rate_limited",
+              "label": "Shed by mesh local rate limiter",
+              "reason": "mesh_rejected = true (429, response flag RL)",
+              "removed": 0,
+              "samples": [],
+              "sliWithout": 0.858,
+              "errorRateWithout": 0.142,
+              "burnWithout": 141.99999999999986,
+              "operatorNotes": []
+            },
+            {
+              "ruleId": "retry_attempt",
+              "label": "Retried attempts of one user request",
+              "reason": "attempt_number > 1 of the same request; the user sees one outcome",
+              "removed": 0,
+              "samples": [],
+              "sliWithout": 0.858,
+              "errorRateWithout": 0.142,
+              "burnWithout": 141.99999999999986,
+              "operatorNotes": []
+            }
+          ],
+          "exclusionNotesApplied": [],
+          "tiers": [
+            {
+              "tier": 1,
+              "threshold": 14.4,
+              "action": "page",
+              "long": {
+                "minutes": 60,
+                "coverage": 0.08333333333333333,
+                "counts": {
+                  "total": 30000,
+                  "good": 25740,
+                  "bad": 4260,
+                  "errorRate": 0.142,
+                  "sli": 0.858,
+                  "noData": false
+                },
+                "errorRateSustained": 0.142,
+                "errorRateCleanPrior": 0.011833333333333333,
+                "errorRate": 0.142,
+                "burn": 141.99999999999986
+              },
+              "short": {
+                "minutes": 5,
+                "coverage": 1,
+                "counts": {
+                  "total": 30000,
+                  "good": 25740,
+                  "bad": 4260,
+                  "errorRate": 0.142,
+                  "sli": 0.858,
+                  "noData": false
+                },
+                "errorRateSustained": 0.142,
+                "errorRateCleanPrior": 0.142,
+                "errorRate": 0.142,
+                "burn": 141.99999999999986
+              },
+              "fires": true,
+              "explanation": "Tier 1: 1h burn 142.0× and 5m burn 142.0× vs 14.4× → both over threshold, PAGE"
+            },
+            {
+              "tier": 2,
+              "threshold": 6,
+              "action": "page",
+              "long": {
+                "minutes": 360,
+                "coverage": 0.013888888888888888,
+                "counts": {
+                  "total": 30000,
+                  "good": 25740,
+                  "bad": 4260,
+                  "errorRate": 0.142,
+                  "sli": 0.858,
+                  "noData": false
+                },
+                "errorRateSustained": 0.142,
+                "errorRateCleanPrior": 0.0019722222222222224,
+                "errorRate": 0.142,
+                "burn": 141.99999999999986
+              },
+              "short": {
+                "minutes": 30,
+                "coverage": 0.16666666666666666,
+                "counts": {
+                  "total": 30000,
+                  "good": 25740,
+                  "bad": 4260,
+                  "errorRate": 0.142,
+                  "sli": 0.858,
+                  "noData": false
+                },
+                "errorRateSustained": 0.142,
+                "errorRateCleanPrior": 0.023666666666666666,
+                "errorRate": 0.142,
+                "burn": 141.99999999999986
+              },
+              "fires": true,
+              "explanation": "Tier 2: 6h burn 142.0× and 30m burn 142.0× vs 6× → both over threshold, PAGE"
+            },
+            {
+              "tier": 3,
+              "threshold": 3,
+              "action": "ticket",
+              "long": {
+                "minutes": 1440,
+                "coverage": 0.003472222222222222,
+                "counts": {
+                  "total": 30000,
+                  "good": 25740,
+                  "bad": 4260,
+                  "errorRate": 0.142,
+                  "sli": 0.858,
+                  "noData": false
+                },
+                "errorRateSustained": 0.142,
+                "errorRateCleanPrior": 0.0004930555555555556,
+                "errorRate": 0.142,
+                "burn": 141.99999999999986
+              },
+              "short": {
+                "minutes": 120,
+                "coverage": 0.041666666666666664,
+                "counts": {
+                  "total": 30000,
+                  "good": 25740,
+                  "bad": 4260,
+                  "errorRate": 0.142,
+                  "sli": 0.858,
+                  "noData": false
+                },
+                "errorRateSustained": 0.142,
+                "errorRateCleanPrior": 0.005916666666666666,
+                "errorRate": 0.142,
+                "burn": 141.99999999999986
+              },
+              "fires": true,
+              "explanation": "Tier 3: 1d burn 142.0× and 2h burn 142.0× vs 3× → both over threshold, TICKET"
+            },
+            {
+              "tier": 4,
+              "threshold": 1,
+              "action": "ticket",
+              "long": {
+                "minutes": 4320,
+                "coverage": 0.0011574074074074073,
+                "counts": {
+                  "total": 30000,
+                  "good": 25740,
+                  "bad": 4260,
+                  "errorRate": 0.142,
+                  "sli": 0.858,
+                  "noData": false
+                },
+                "errorRateSustained": 0.142,
+                "errorRateCleanPrior": 0.00016435185185185186,
+                "errorRate": 0.142,
+                "burn": 141.99999999999986
+              },
+              "short": {
+                "minutes": 360,
+                "coverage": 0.013888888888888888,
+                "counts": {
+                  "total": 30000,
+                  "good": 25740,
+                  "bad": 4260,
+                  "errorRate": 0.142,
+                  "sli": 0.858,
+                  "noData": false
+                },
+                "errorRateSustained": 0.142,
+                "errorRateCleanPrior": 0.0019722222222222224,
+                "errorRate": 0.142,
+                "burn": 141.99999999999986
+              },
+              "fires": true,
+              "explanation": "Tier 4: 3d burn 142.0× and 6h burn 142.0× vs 1× → both over threshold, TICKET"
+            }
+          ],
+          "budget": {
+            "requestRatePerSec": 100,
+            "allowedFailures": 259200.00000000023,
+            "consumedFailures": 4260,
+            "consumedFraction": 0.01643518518518517,
+            "remainingFraction": 0.9835648148148148
+          }
+        },
+        "attribution": {
+          "processing": null,
+          "declined": {
+            "reason": "Cannot attribute 4,260 failing attempts (upstream connection-pool / pending-request overflow): no log line supports the mechanism. Requesting human review.",
+            "missing": [
+              "no log line supports the mechanism"
+            ],
+            "atMs": 1796241900000
+          },
+          "confirmedBy": null,
+          "correctionsApplied": [],
+          "reviewRequests": [],
+          "corrections": [],
+          "analysis": {
+            "kind": "declined",
+            "summary": "Cannot attribute 4,260 failing attempts (upstream connection-pool / pending-request overflow): no log line supports the mechanism. Requesting human review.",
+            "mechanism": {
+              "mode": "pool_overflow",
+              "label": "Upstream connection-pool / pending-request overflow",
+              "signal": "response flag UO; upstream_rq_pending_overflow counts the 503s (upstream_cx_overflow fires first and only queues)",
+              "configuredLimit": true,
+              "restartHelps": false,
+              "attempts": 4260,
+              "userVisible": 4260,
+              "canaryAttempts": 0,
+              "statusCodes": [
+                503
+              ],
+              "flags": [
+                "UO"
+              ],
+              "services": [
+                "payments-api"
+              ],
+              "sampleIds": [
+                "REQ-00009",
+                "REQ-00012",
+                "REQ-00022",
+                "REQ-00026",
+                "REQ-00038"
+              ],
+              "caller": "payments-api",
+              "upstream": "ledger-service",
+              "segment": "all",
+              "pod": null
+            },
+            "candidates": [
+              {
+                "rank": 1,
+                "revision": {
+                  "id": "CFG-R784",
+                  "source": "git",
+                  "repository": "infra/mesh",
+                  "path": "destinationrules/ledger-service.yaml",
+                  "objectKind": "DestinationRule",
+                  "objectName": "ledger-service",
+                  "field": "trafficPolicy.connectionPool.tcp.maxConnections",
+                  "previousValue": "200",
+                  "currentValue": "20",
+                  "commitSha": "684eded",
+                  "author": "farhana.akter@kolapata.example",
+                  "authorKind": "human",
+                  "mergedBy": "rakib.hasan@kolapata.example",
+                  "committedAtMs": 1796241420000,
+                  "mergedAtMs": 1796241490000,
+                  "syncedAtMs": 1796241570000,
+                  "message": "hotfix: cap ledger upstream connections during freeze",
+                  "isEmergency": false
+                },
+                "fit": "direct",
+                "fitReason": "trafficPolicy.connectionPool.tcp.maxConnections caps connections/pending requests to ledger-service; overflow (UO) is exactly this limit being hit",
+                "target": "ledger-service",
+                "timing": {
+                  "committedAtMs": 1796241420000,
+                  "mergedAtMs": 1796241490000,
+                  "syncedAtMs": 1796241570000,
+                  "effectiveAtMs": 1796241570000,
+                  "minutesBeforeOnset": 0.5,
+                  "beforeOnset": true
+                },
+                "principals": {
+                  "author": "farhana.akter@kolapata.example",
+                  "authorKind": "human",
+                  "mergedBy": "rakib.hasan@kolapata.example",
+                  "mergedByKind": "human"
+                }
+              }
+            ],
+            "relatedChanges": [],
+            "intent": {
+              "reading": "not_applicable",
+              "declaredEmergency": false,
+              "recentHuman": false,
+              "hints": []
+            },
+            "ruledOut": [
+              {
+                "alternative": "ledger-service is down",
+                "reason": "8/8 replicas ready, 0 restarts, no ejections recorded"
+              },
+              {
+                "alternative": "payments-api itself is broken",
+                "reason": "6/6 pods ready, 0 restarts; restarting or scaling it would not change a limit set elsewhere"
+              },
+              {
+                "alternative": "Requests timing out",
+                "reason": "no 504 / UT among 4,260 failing attempts"
+              },
+              {
+                "alternative": "Mesh rate limiting",
+                "reason": "no 429 / RL responses in the window"
+              },
+              {
+                "alternative": "ledger-service returning genuine errors",
+                "reason": "no ledger-service SERVER span or counter reports a 5xx"
+              },
+              {
+                "alternative": "A failing canary",
+                "reason": "no failing requests on a canary route"
+              }
+            ],
+            "unknowns": [
+              "Evidence incomplete (no log line supports the mechanism); declining instead of claiming a cause."
+            ],
+            "missingEvidence": [
+              "no log line supports the mechanism"
+            ]
+          }
+        },
+        "evidence": {
+          "refs": {
+            "metrics": [
+              {
+                "kind": "metric",
+                "id": "MET-R202",
+                "why": "gateway-edge reports 4,260 × 503 UO"
+              },
+              {
+                "kind": "metric",
+                "id": "MET-R203",
+                "why": "upstream_rq_pending_overflow = 4,260 (pool/pending limit reached)"
+              }
+            ],
+            "logs": [],
+            "spans": [
+              {
+                "kind": "span",
+                "id": "SPN-R484",
+                "why": "gateway-edge SERVER span 503"
+              },
+              {
+                "kind": "span",
+                "id": "SPN-R485",
+                "why": "payments-api SERVER span 503"
+              },
+              {
+                "kind": "span",
+                "id": "SPN-R486",
+                "why": "payments-api CLIENT → ledger-service returned 503 UO, and no ledger-service SERVER span exists: the call never reached it"
+              }
+            ],
+            "orphanClientSpans": [
+              "SPN-R486"
+            ]
+          },
+          "metrics": [
+            {
+              "id": "MET-R202",
+              "name": "http_requests_errors_total",
+              "labels": {
+                "status": "503",
+                "rollout": "stable",
+                "service": "payments-api",
+                "reporter": "gateway-edge",
+                "response_flags": "UO"
+              },
+              "windowStartMs": 1796241600000,
+              "windowEndMs": 1796241900000,
+              "value": 4260
+            },
+            {
+              "id": "MET-R203",
+              "name": "upstream_rq_pending_overflow",
+              "labels": {
+                "cluster": "outbound|8080||ledger-service.payments.svc.cluster.local",
+                "reporter": "payments-api"
+              },
+              "windowStartMs": 1796241600000,
+              "windowEndMs": 1796241900000,
+              "value": 4260
+            }
+          ],
+          "logs": [],
+          "spans": [
+            {
+              "id": "SPN-R484",
+              "traceId": "cc52e65efeff8bff60880a19759f7d59",
+              "spanId": "38b42a36beabc4ee",
+              "parentSpanId": null,
+              "service": "gateway-edge",
+              "spanKind": "SERVER",
+              "statusCode": 503,
+              "attributes": {
+                "http.route": "/v1/payments/charge",
+                "http.response.status_code": 503
+              }
+            },
+            {
+              "id": "SPN-R485",
+              "traceId": "cc52e65efeff8bff60880a19759f7d59",
+              "spanId": "87bffee41c62348a",
+              "parentSpanId": "38b42a36beabc4ee",
+              "service": "payments-api",
+              "spanKind": "SERVER",
+              "statusCode": 503,
+              "attributes": {
+                "http.route": "/v1/payments/charge",
+                "http.response.status_code": 503
+              }
+            },
+            {
+              "id": "SPN-R486",
+              "traceId": "cc52e65efeff8bff60880a19759f7d59",
+              "spanId": "2fc817f1c6403e00",
+              "parentSpanId": "87bffee41c62348a",
+              "service": "payments-api",
+              "spanKind": "CLIENT",
+              "statusCode": 503,
+              "attributes": {
+                "peer.service": "ledger-service",
+                "upstream_cluster": "outbound|8080||ledger-service.payments.svc.cluster.local",
+                "envoy.response_flags": "UO",
+                "http.response.status_code": 503
+              }
+            }
+          ],
+          "revisions": [
+            {
+              "id": "CFG-R784",
+              "source": "git",
+              "repository": "infra/mesh",
+              "path": "destinationrules/ledger-service.yaml",
+              "objectKind": "DestinationRule",
+              "objectName": "ledger-service",
+              "field": "trafficPolicy.connectionPool.tcp.maxConnections",
+              "previousValue": "200",
+              "currentValue": "20",
+              "commitSha": "684eded",
+              "author": "farhana.akter@kolapata.example",
+              "authorKind": "human",
+              "mergedBy": "rakib.hasan@kolapata.example",
+              "committedAtMs": 1796241420000,
+              "mergedAtMs": 1796241490000,
+              "syncedAtMs": 1796241570000,
+              "message": "hotfix: cap ledger upstream connections during freeze",
+              "isEmergency": false
+            }
+          ]
+        },
+        "blastRadius": {
+          "userVisible": {
+            "total": 30000,
+            "good": 25740,
+            "bad": 4260,
+            "errorRate": 0.142,
+            "sli": 0.858,
+            "noData": false
+          },
+          "internal": {
+            "total": 30000,
+            "good": 25740,
+            "bad": 4260,
+            "errorRate": 0.142,
+            "sli": 0.858,
+            "noData": false
+          },
+          "amplification": {
+            "userRequests": 30000,
+            "attempts": 30000,
+            "retryAttempts": 0,
+            "failedUserRequests": 4260,
+            "failedAttempts": 4260,
+            "attemptsPerFailedRequest": 1,
+            "loadAmplification": 1,
+            "fromMetrics": null
+          },
+          "affectedServices": [
+            {
+              "service": "payments-api",
+              "owner": "TEAM-PAYMENTS",
+              "role": "symptom",
+              "reason": "returns the errors users see; it is the victim, not the cause"
+            },
+            {
+              "service": "ledger-service",
+              "owner": "TEAM-LEDGER",
+              "role": "constrained",
+              "reason": "healthy, but payments-api is allowed fewer connections to it than it needs (pool overflow)"
+            }
+          ],
+          "excludedServices": [],
+          "routes": [
+            {
+              "route": "/v1/payments/charge",
+              "requests": 18154,
+              "failed": 2566,
+              "errorRate": 0.14134625977745952
+            },
+            {
+              "route": "/v1/payments/refund",
+              "requests": 5997,
+              "failed": 859,
+              "errorRate": 0.14323828580957146
+            },
+            {
+              "route": "/v1/payments/status",
+              "requests": 5849,
+              "failed": 835,
+              "errorRate": 0.14275944605915541
+            }
+          ],
+          "pods": [
+            {
+              "pod": "payments-api-7b221-5ccbc",
+              "attempts": 5083,
+              "failed": 755,
+              "errorRate": 0.14853433012000786
+            },
+            {
+              "pod": "payments-api-7b221-abea5",
+              "attempts": 5092,
+              "failed": 748,
+              "errorRate": 0.14689709347996857
+            },
+            {
+              "pod": "payments-api-7b221-9e54c",
+              "attempts": 5028,
+              "failed": 704,
+              "errorRate": 0.14001591089896578
+            },
+            {
+              "pod": "payments-api-7b221-74c33",
+              "attempts": 4948,
+              "failed": 687,
+              "errorRate": 0.13884397736459175
+            },
+            {
+              "pod": "payments-api-7b221-0fdae",
+              "attempts": 4963,
+              "failed": 685,
+              "errorRate": 0.1380213580495668
+            },
+            {
+              "pod": "payments-api-7b221-d6cbf",
+              "attempts": 4886,
+              "failed": 681,
+              "errorRate": 0.13937781416291445
+            }
+          ],
+          "canary": null,
+          "shed": null,
+          "subset": null
+        },
+        "severity": {
+          "current": "SEV-1",
+          "reason": "User-visible failures burn the 30-day budget at 142.0× over 60 min and 142.0× over 5 min, both above the tier 1 page threshold of 14.4×. Cause not yet attributed (UNATTRIBUTED): the evidence does not support a specific cause — no log line supports the mechanism.",
+          "assessed": {
+            "severity": "SEV-1",
+            "reason": "User-visible failures burn the 30-day budget at 142.0× over 60 min and 142.0× over 5 min, both above the tier 1 page threshold of 14.4×. Cause not yet attributed (UNATTRIBUTED): the evidence does not support a specific cause — no log line supports the mechanism.",
+            "threshold": 14.4,
+            "basis": [
+              "user-visible error rate 14.200% (4,260 of 30,000)",
+              "internal attempt error rate 14.20%",
+              "burn 142.0× (60m) / 142.0× (5m)"
+            ],
+            "unattributed": true
+          }
+        },
+        "plan": null,
+        "planHistory": [],
+        "pendingApproval": null,
+        "decisions": {
+          "approvals": [],
+          "corrections": [],
+          "reviewRequests": []
+        },
+        "verification": null,
+        "processing": {
+          "failedVerifications": 0,
+          "declined": {
+            "reason": "Cannot attribute 4,260 failing attempts (upstream connection-pool / pending-request overflow): no log line supports the mechanism. Requesting human review.",
+            "missing": [
+              "no log line supports the mechanism"
+            ],
+            "atMs": 1796241900000
+          }
+        },
+        "closures": [],
+        "reopenings": [],
+        "escalations": [],
+        "remediation": {
+          "executions": [],
+          "cluster": [
+            {
+              "objectRef": "DestinationRule/ledger-service",
+              "field": "trafficPolicy.connectionPool.tcp.maxConnections",
+              "value": "20",
+              "version": 1,
+              "updatedBy": "seed:CFG-R784",
+              "updatedAtMs": 1796427761533
+            }
+          ],
+          "clusterChanges": [],
+          "pullRequests": []
+        },
+        "liveRemediations": [],
+        "settings": {
+          "autonomy": "L2",
+          "killSwitch": false,
+          "effectiveAutonomy": "L2",
+          "gitCiDelayMs": 0,
+          "updatedBy": "manager-demo",
+          "updatedAtMs": 1796427525644
+        },
+        "notifications": [
+          {
+            "id": "2775",
+            "outbox_id": "2776",
+            "channel": "oncall",
+            "subject": "INC-500: cause declined",
+            "body": "Cannot attribute 4,260 failing attempts (upstream connection-pool / pending-request overflow): no log line supports the mechanism. Requesting human review.",
+            "entity_id": "INC-500",
+            "created_at": "2026-12-04T23:42:41.769Z"
+          },
+          {
+            "id": "2774",
+            "outbox_id": "2775",
+            "channel": "incident",
+            "subject": "INC-500: severity changed",
+            "body": "User-visible failures burn the 30-day budget at 142.0× over 60 min and 142.0× over 5 min, both above the tier 1 page threshold of 14.4×. Cause not yet attributed (UNATTRIBUTED): the evidence does not support a specific cause — no log line supports the mechanism.",
+            "entity_id": "INC-500",
+            "created_at": "2026-12-04T23:42:41.769Z"
+          },
+          {
+            "id": "2773",
+            "outbox_id": "2774",
+            "channel": "oncall",
+            "subject": "INC-500: incident detected",
+            "body": "payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page",
+            "entity_id": "INC-500",
+            "created_at": "2026-12-04T23:42:41.769Z"
+          }
+        ],
+        "history": [
+          {
+            "version": 1,
+            "id": "EVT-5543b64c-9d95-47db-baff-5e4ca334d8a7",
+            "type": "incident_detected",
+            "actor": {
+              "id": "platform",
+              "kind": "system",
+              "role": "platform"
+            },
+            "ts": "2026-12-02T20:05:00.000Z",
+            "tsMs": 1796241900000,
+            "recordedAt": "2026-12-04T23:42:41.324Z",
+            "lifecycle": true,
+            "payload": {
+              "summary": "payments-api: 14.20% user-visible errors (4,260 of 30,000), SLO decision page",
+              "severity": "SEV-1",
+              "severityReason": "User-visible failures burn the 30-day budget at 142.0× over 60 min and 142.0× over 5 min, both above the tier 1 page threshold of 14.4×. Cause not yet attributed (UNATTRIBUTED): the evidence does not support a specific cause — no log line supports the mechanism."
+            }
+          },
+          {
+            "version": 2,
+            "id": "EVT-a8081392-b3ff-4008-86d2-773d732a7636",
+            "type": "severity_changed",
+            "actor": {
+              "id": "platform",
+              "kind": "system",
+              "role": "platform"
+            },
+            "ts": "2026-12-02T20:05:00.000Z",
+            "tsMs": 1796241900000,
+            "recordedAt": "2026-12-04T23:42:41.324Z",
+            "lifecycle": true,
+            "payload": {
+              "to": "SEV-1",
+              "reason": "User-visible failures burn the 30-day budget at 142.0× over 60 min and 142.0× over 5 min, both above the tier 1 page threshold of 14.4×. Cause not yet attributed (UNATTRIBUTED): the evidence does not support a specific cause — no log line supports the mechanism."
+            }
+          },
+          {
+            "version": 3,
+            "id": "EVT-6055e80f-5bda-46b6-90cb-c286a0e9cbe6",
+            "type": "indicator_computed",
+            "actor": {
+              "id": "platform",
+              "kind": "system",
+              "role": "platform"
+            },
+            "ts": "2026-12-02T20:05:00.000Z",
+            "tsMs": 1796241900000,
+            "recordedAt": "2026-12-04T23:42:41.324Z",
+            "lifecycle": true,
+            "payload": {
+              "runId": "RUN-R-20261204234237-5728",
+              "decision": "page",
+              "objective": 0.999,
+              "firingTier": 1,
+              "scenarioId": "R",
+              "rawErrorRate": 0.142,
+              "configVersion": 7,
+              "removedByRule": {
+                "canary": 0,
+                "rate_limited": 0,
+                "off_edge_path": 0,
+                "retry_attempt": 0
+              },
+              "metricPathAgrees": true,
+              "singleWindowBurn": 141.99999999999986,
+              "historyAssumption": "sustained",
+              "userVisibleErrorRate": 0.142,
+              "budgetConsumedFraction": 0.01643518518518517
+            }
+          },
+          {
+            "version": 4,
+            "id": "EVT-4a02e834-cc43-4f40-a0f6-6c3cbe141002",
+            "type": "status_changed",
+            "actor": {
+              "id": "attribution-engine",
+              "kind": "system",
+              "role": "platform"
+            },
+            "ts": "2026-12-02T20:05:00.000Z",
+            "tsMs": 1796241900000,
+            "recordedAt": "2026-12-04T23:42:41.324Z",
+            "lifecycle": true,
+            "payload": {
+              "to": "ATTRIBUTING",
+              "from": "DETECTED",
+              "command": "start_attribution"
+            }
+          },
+          {
+            "version": 5,
+            "id": "EVT-97a435a1-dffb-4efa-9f75-888c25e66098",
+            "type": "cause_declined",
+            "actor": {
+              "id": "attribution-engine",
+              "kind": "system",
+              "role": "platform"
+            },
+            "ts": "2026-12-02T20:05:00.000Z",
+            "tsMs": 1796241900000,
+            "recordedAt": "2026-12-04T23:42:41.324Z",
+            "lifecycle": true,
+            "payload": {
+              "reason": "Cannot attribute 4,260 failing attempts (upstream connection-pool / pending-request overflow): no log line supports the mechanism. Requesting human review.",
+              "missing": [
+                "no log line supports the mechanism"
+              ]
+            }
+          },
+          {
+            "version": 6,
+            "id": "EVT-6a111cce-f840-4487-bd36-17de24a8609a",
+            "type": "status_changed",
+            "actor": {
+              "id": "attribution-engine",
+              "kind": "system",
+              "role": "platform"
+            },
+            "ts": "2026-12-02T20:05:00.000Z",
+            "tsMs": 1796241900000,
+            "recordedAt": "2026-12-04T23:42:41.324Z",
+            "lifecycle": true,
+            "payload": {
+              "to": "NEEDS_REVIEW",
+              "from": "ATTRIBUTING",
+              "reason": "Cannot attribute 4,260 failing attempts (upstream connection-pool / pending-request overflow): no log line supports the mechanism. Requesting human review.",
+              "command": "decline"
+            }
+          },
+          {
+            "version": 7,
+            "id": "EVT-89f0e467-ed18-41d3-97ad-8163ad47edca",
+            "type": "agent_run_started",
+            "actor": {
+              "id": "auto-agent",
+              "kind": "agent",
+              "role": "agent"
+            },
+            "ts": "2026-12-02T20:05:10.791Z",
+            "tsMs": 1796241910791,
+            "recordedAt": "2026-12-04T23:42:48.021Z",
+            "lifecycle": false,
+            "payload": {
+              "adapter": "rules (degraded: GEMINI_API_KEY is not set)",
+              "autonomy": "L2",
+              "startedBy": "baseline-audit",
+              "agentRunId": "AGR-3f506670"
+            }
+          },
+          {
+            "version": 8,
+            "id": "EVT-bdf24c80-461d-4178-98a3-9322c4e931a6",
+            "type": "agent_step",
+            "actor": {
+              "id": "auto-agent",
+              "kind": "agent",
+              "role": "agent"
+            },
+            "ts": "2026-12-02T20:05:10.791Z",
+            "tsMs": 1796241910791,
+            "recordedAt": "2026-12-04T23:42:48.037Z",
+            "lifecycle": false,
+            "payload": {
+              "n": 1,
+              "args": {},
+              "atMs": 1796427768017,
+              "tool": "query_metrics",
+              "stage": "observe",
+              "tokens": 0,
+              "agentRunId": "AGR-3f506670",
+              "durationMs": 1,
+              "guardrails": [
+                {
+                  "guard": "tool.allowlist",
+                  "detail": "query_metrics allowed at L2",
+                  "verdict": "pass"
+                }
+              ],
+              "inputDigest": "228a160a68c15a56",
+              "resultSummary": "query_metrics: 3 record(s)",
+              "reasoningSummary": "Read the metric series for the window."
+            }
+          },
+          {
+            "version": 9,
+            "id": "EVT-12f160e2-52e2-4ced-b219-dc8dc523ae13",
+            "type": "agent_step",
+            "actor": {
+              "id": "auto-agent",
+              "kind": "agent",
+              "role": "agent"
+            },
+            "ts": "2026-12-02T20:05:10.791Z",
+            "tsMs": 1796241910791,
+            "recordedAt": "2026-12-04T23:42:48.053Z",
+            "lifecycle": false,
+            "payload": {
+              "n": 2,
+              "args": {},
+              "atMs": 1796427768018,
+              "tool": "query_logs",
+              "stage": "observe",
+              "tokens": 0,
+              "agentRunId": "AGR-3f506670",
+              "durationMs": 0,
+              "guardrails": [
+                {
+                  "guard": "tool.allowlist",
+                  "detail": "query_logs allowed at L2",
+                  "verdict": "pass"
+                }
+              ],
+              "inputDigest": "13f475ca058e09ae",
+              "resultSummary": "query_logs: 0 record(s)",
+              "reasoningSummary": "Read the proxy and application logs."
+            }
+          },
+          {
+            "version": 10,
+            "id": "EVT-ef1c987f-a025-4f01-ade2-02626fe78014",
+            "type": "agent_step",
+            "actor": {
+              "id": "auto-agent",
+              "kind": "agent",
+              "role": "agent"
+            },
+            "ts": "2026-12-02T20:05:10.791Z",
+            "tsMs": 1796241910791,
+            "recordedAt": "2026-12-04T23:42:48.069Z",
+            "lifecycle": false,
+            "payload": {
+              "n": 3,
+              "args": {},
+              "atMs": 1796427768018,
+              "tool": "list_changes",
+              "stage": "observe",
+              "tokens": 0,
+              "agentRunId": "AGR-3f506670",
+              "durationMs": 0,
+              "guardrails": [
+                {
+                  "guard": "tool.allowlist",
+                  "detail": "list_changes allowed at L2",
+                  "verdict": "pass"
+                }
+              ],
+              "inputDigest": "99ca714a80faf190",
+              "resultSummary": "list_changes: 1 record(s)",
+              "reasoningSummary": "List change events from every change source."
+            }
+          },
+          {
+            "version": 11,
+            "id": "EVT-02f31e1a-c33c-4b32-85cf-a3ca2d3e41b4",
+            "type": "agent_step",
+            "actor": {
+              "id": "auto-agent",
+              "kind": "agent",
+              "role": "agent"
+            },
+            "ts": "2026-12-02T20:05:10.791Z",
+            "tsMs": 1796241910791,
+            "recordedAt": "2026-12-04T23:42:48.085Z",
+            "lifecycle": false,
+            "payload": {
+              "n": 4,
+              "atMs": 1796427768019,
+              "stage": "plan",
+              "tokens": 0,
+              "adapter": "rules (degraded: GEMINI_API_KEY is not set)",
+              "agentRunId": "AGR-3f506670",
+              "durationMs": 0,
+              "guardrails": [
+                {
+                  "guard": "output.schema",
+                  "detail": "valid decline with missing evidence named",
+                  "verdict": "pass"
+                }
+              ],
+              "inputDigest": "e2c304886bf91578",
+              "resultSummary": "model returned 102 chars",
+              "reasoningSummary": "Propose a cause from the evidence."
+            }
+          },
+          {
+            "version": 12,
+            "id": "EVT-52595bf8-9e13-4c20-b29f-84b58d0a4c89",
+            "type": "agent_step",
+            "actor": {
+              "id": "auto-agent",
+              "kind": "agent",
+              "role": "agent"
+            },
+            "ts": "2026-12-02T20:05:10.791Z",
+            "tsMs": 1796241910791,
+            "recordedAt": "2026-12-04T23:42:48.099Z",
+            "lifecycle": false,
+            "payload": {
+              "n": 5,
+              "args": {
+                "proposal": {
+                  "declined": true,
+                  "missing_evidence": [
+                    "no failing trace span names the upstream behind the UO errors"
+                  ]
+                },
+                "incident_id": "INC-500",
+                "idempotency_key": "attr-INC-500-d16d8fef31"
+              },
+              "atMs": 1796427768020,
+              "tool": "propose_attribution",
+              "stage": "act",
+              "tokens": 0,
+              "agentRunId": "AGR-3f506670",
+              "durationMs": 1,
+              "guardrails": [
+                {
+                  "guard": "tool.allowlist",
+                  "detail": "propose_attribution allowed at L2",
+                  "verdict": "pass"
+                }
+              ],
+              "inputDigest": "c66737a4db2b6314",
+              "resultSummary": "propose_attribution: idempotency_key, incident_id, proposal, status, duplicate",
+              "reasoningSummary": "Record the decline and ask a human for review."
+            }
+          },
+          {
+            "version": 13,
+            "id": "EVT-a15bf1c2-6a38-4ad1-a076-0357c863ef86",
+            "type": "agent_run_finished",
+            "actor": {
+              "id": "auto-agent",
+              "kind": "agent",
+              "role": "agent"
+            },
+            "ts": "2026-12-02T20:05:10.791Z",
+            "tsMs": 1796241910791,
+            "recordedAt": "2026-12-04T23:42:48.277Z",
+            "lifecycle": false,
+            "payload": {
+              "note": "Proposals only: a human confirms the attribution and approves actions; incident state was not changed by the agent",
+              "steps": 5,
+              "usage": {
+                "steps": 5,
+                "tokens": 0,
+                "wallMs": 4,
+                "toolCalls": 4,
+                "reasoningCalls": 1
+              },
+              "reason": "insufficient evidence: no failing trace span names the upstream behind the UO errors",
+              "status": "declined",
+              "adapter": "rules (degraded: GEMINI_API_KEY is not set)",
+              "autonomy": "L2",
+              "degraded": true,
+              "toolCalls": [
+                "query_metrics",
+                "query_logs",
+                "list_changes",
+                "propose_attribution"
+              ],
+              "agentRunId": "AGR-3f506670",
+              "incidentId": "INC-500",
+              "attribution": {
+                "declined": true,
+                "missing_evidence": [
+                  "no failing trace span names the upstream behind the UO errors"
+                ]
+              },
+              "injectionFlags": []
+            }
+          }
+        ]
+      }
+    },
+    "plans": {
+      "method": "GET",
+      "path": "/api/incidents/INC-500/plans",
+      "status": 200,
+      "ms": 91,
+      "json": {
+        "incidentId": "INC-500",
+        "currentPlanId": null,
+        "autonomy": "L2",
+        "effectiveAutonomy": "L2",
+        "plans": []
+      }
+    }
+  },
+  "runId": "RUN-R-20261204234237-5728",
+  "incidentId": "INC-500",
+  "statusPolls": [
+    {
+      "at": "2026-12-04T23:42:41.567Z",
+      "key": "NEEDS_REVIEW@6"
+    },
+    {
+      "at": "2026-12-04T23:42:43.645Z",
+      "key": "NEEDS_REVIEW@6"
+    },
+    {
+      "at": "2026-12-04T23:42:45.973Z",
+      "key": "NEEDS_REVIEW@6"
+    }
+  ],
+  "finishedAt": "2026-12-04T23:42:48.566Z"
+}

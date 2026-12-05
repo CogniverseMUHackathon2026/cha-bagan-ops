@@ -1,0 +1,175 @@
+
+=== I: Two changes
+  ATTRIBUTED · ATTRIBUTED · mode pool_overflow
+  4,260 failing attempts are upstream connection-pool / pending-request overflow (response flag UO). Cause: DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200 → 20 (commit 9d50c13). payments-api is the symptom, not the cause.
+  #1 [direct] DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections: trafficPolicy.connectionPool.tcp.maxConnections caps connections/pending requests to ledger-service; overflow (UO) is exactly this limit being hit
+  #2 [none] Deployment/ledger-service spec.template.spec.containers[0].image: an application change to ledger-service would make ledger-service itself answer 503 (seen at BOTH reporters); observed 4,260 × 503 UO at reporter=source and 0 × 503 at reporter=destination, so the calls were refused by the pool limit in the caller's sidecar, not by the new ledger-service build
+  discriminator: 503s by reporter (source vs destination sidecar): 4,260 × 503 UO at reporter=source vs 0 × 503 at reporter=destination → the caller's sidecar refused the calls before they reached ledger-service — a configured limit (UO), not an application regression in ledger-service, which would show 503 at BOTH reporters
+  discriminator: CLIENT span without a SERVER span: 1 failing CLIENT span(s) to ledger-service with no ledger-service SERVER span → the call never reached ledger-service: rejected locally by the pool limit
+    PASS  both changes ranked (2)
+    PASS  pool commit 9d50c13 ranked first and attributed
+    PASS  the other change ranked below with a mechanism reason (not recency)
+    PASS  discriminator named: 4260 × 503 at reporter=source vs 0 at reporter=destination
+    PASS  every evidence id exists
+
+=== J: Delayed effect
+  ATTRIBUTED · ATTRIBUTED · mode pool_overflow
+  1,853 failing attempts are upstream connection-pool / pending-request overflow (response flag UO). Cause: DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200 → 40 (commit d29af5b). payments-api is the symptom, not the cause.
+  note: upstream_cx_active peaks at 40 = the new maxConnections (MET-J071): the limit is binding.
+  note: Delayed effect: the change took effect 3.0 h before the first failure; attribution follows the mechanism, not the most recent commit.
+  note: Load to the upstream rose 41 → 58 → 79 rps toward the peak (MET-J073, MET-J074, MET-J075): the limit binds only once load exceeds it.
+    PASS  the change that fits the mechanism took effect 180 min before onset
+    PASS  attributed by mechanism to the old pool change
+    PASS  the most recent commit (VirtualService/payments-to-kyc) is explicitly ruled out  (metadata.annotations.owner-contact is metadata only (annotation/label): it changes no limit, route or code, so it cannot affect traffic. Being more recent than the cause does not make it the cause: attribution is by mechanism, not recency)
+    PASS  delayed effect explained (binding + delay)
+    PASS  every evidence id exists
+
+=== K: Change outside Git
+  ATTRIBUTED · ATTRIBUTED · mode upstream_error
+  2,100 failing attempts are genuine upstream error (5xx with no response flag, reported by both the caller and the callee). Cause: ConfigMap/ledger-service-config data.DB_POOL_SIZE 50 → 5 (k8s audit event audit-3d0a0c1916 in k8s-audit/payments, outside Git). payments-api is the symptom, not the cause.
+  source: searched infra/mesh (git): no change in the window
+  source: searched infra/services (git): no change in the window
+  source: searched argocd-mesh (gitops): no change in the window
+  source: searched prod-dhaka-1 (k8s_audit): 1 change(s), 1 fit the mechanism
+  source: searched flags.kolapata.example (feature_flag): 1 change(s), 1 fit the mechanism
+    PASS  expected cause derived from records: the change whose new value equals the saturated limit (k8s_audit ConfigMap/ledger-service-config)
+    PASS  found in the non-Git source and attributed
+    PASS  the other out-of-Git change (feature_flag) ranked second, not discarded
+    PASS  every declared source is listed as searched (5)
+    PASS  empty Git repositories listed with 0 results
+    PASS  every evidence id exists
+
+=== L: Cause outside the mesh
+  EXTERNAL · NEEDS_REVIEW · mode upstream_error
+  2,550 failing attempts are genuine errors from ledger-service, reported by both caller and callee. No mesh configuration change explains them. Needs ledger-service's owner. Upstream dependency: database connection pool in ledger-service (db_client_connections_usage = 50 of 50 (pool exhausted); db_client_connections_pending_requests = 388 waiting; log LOG-L322: HikariPool-1 - Connection is not available, request timed out after 3000ms (total=50, active=50, …).
+  exonerated: no mesh response flag (UO/UH/UT/RL) on any of 2,550 failing attempts
+  exonerated: 503 at both reporters (reporter=source 2,550, reporter=destination 2,550): ledger-service itself answered
+  exonerated: DestinationRule/fx-rates-cache trafficPolicy.connectionPool.tcp.maxConnections: DestinationRule/fx-rates-cache governs fx-rates-cache (fx-rates-cache is off the edge request path), a different object from the failing upstream ledger-service; identity is exact, never by similar name
+    PASS  records: 503 at both reporters (2550/2550), no UO/UH/UT flags
+    PASS  mesh exonerated, upstream ledger-service named
+    PASS  every mesh change is ruled out
+    PASS  upstream dependency named (database connection pool)
+    PASS  every evidence id exists
+
+=== M: Metastable storm
+  before the fix (pre-revert traffic only): Cannot attribute 1,653 failing attempts (upstream connection-pool / pending-request overflow): no log line supports the mechanism. Requesting human review.
+    PASS  records: CFG-M701 reverts CFG-M700 (trafficPolicy.connectionPool.tcp.maxConnections 200→20); pre-fix failures carry that mechanism's flag
+  Cause removed: YES — CFG-M701: DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 20 → 200, synced at 2026-12-02T20:02:00.000Z; upstream_rq_pending_overflow = 0 (MET-M510) after the fix: the mechanism is no longer firing.
+  Symptom resolved: NO — Cause removed, symptom persists: error rate 10.833% > 0.100% (retries may be sustaining the overload).
+  Metastable failure: the trigger is gone but the overload sustains itself — 3,912 retry attempts, 3.0 attempts per failed request, load ×1.22; worker queue: ledger_worker_queue_depth = 9,800 queued; log LOG-M170: level=error msg="rejecting write: worker queue full (9800/10000)" inflight_retries=high.
+  Next step HELD for approval: Shed load: stop retries to ledger-service until its queue drains (ladder: circuit_break, digest 46a41e6e0c357c06). Re-running the executed fix: escalate — This exact plan already failed 1×; repeating it would be a loop.
+    PASS  records: post-fix user-visible error rate 10.87% > allowed 0.10% with retries
+    PASS  "cause removed" and "symptom resolved" recorded separately: cause removed, symptom persists
+    PASS  metastable storm detected
+    PASS  a HELD load-shedding step is proposed (approval required, reversible)  (Shed load: stop retries to ledger-service until its queue drains)
+    PASS  re-running the same fix is refused as a loop  (This exact plan already failed 1×; repeating it would be a loop)
+
+=== N: Gray failure
+  Latency SLI (≤ 500 ms, objective 99.00%): 19.83% of user requests slow → tier 1 fires (Tier 1: 1h burn 19.8× and 5m burn 19.8× vs 14.4× → both over threshold, PAGE).
+  Availability SLI (objective 99.90%): 0.030% failed → no tier fires.
+  Blast radius limited to /v1/payments/refund, /v1/payments/charge (/v1/payments/refund: 24.8% slow, p99 3080 ms; /v1/payments/charge: 24.7% slow, p99 3150 ms); unaffected: /v1/payments/status (p99 94 ms).
+  Slow pods: ledger-service-513e5-13848 (ledger-service), readiness green; ledger-service-513e5-c7ee5 (ledger-service), readiness green — probes pass while requests are slow: a gray failure that health checks cannot see.
+    PASS  threshold from the fixture's latency SLO: 500 ms at 0.99
+    PASS  latency SLI fires, availability does not
+    PASS  blast radius limited to /v1/payments/charge, /v1/payments/refund
+    PASS  slow pods named (ledger-service-513e5-13848, ledger-service-513e5-c7ee5) with probes green
+
+=== O: Alert storm
+  ATTRIBUTED · ATTRIBUTED · mode pool_overflow
+  4,260 failing attempts are upstream connection-pool / pending-request overflow (response flag UO). Cause: DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200 → 20 (commit c22f1a0). payments-api is the symptom, not the cause.
+  15 alert(s) from 15 of 22 services → 1 incident(s): CORR-1 rooted at ledger-service (15 alerts, 13 via the dependency graph, 2 by time only).
+    [dependency_path] merchant-portal: merchant-portal → payments-api → ledger-service: depends on ledger-service transitively
+    [dependency_path] reporting-api: reporting-api → statement-service → ledger-service: depends on ledger-service transitively
+    [dependency_path] refund-service: refund-service → ledger-service: depends on ledger-service directly
+    [dependency_path] gateway-edge: gateway-edge → payments-api → ledger-service: depends on ledger-service transitively
+    [dependency_path] wallet-service: wallet-service → ledger-service: depends on ledger-service directly
+    [dependency_path] statement-service: statement-service → ledger-service: depends on ledger-service directly
+    [dependency_path] checkout-web: checkout-web → payments-api → ledger-service: depends on ledger-service transitively
+    [dependency_path] reconciliation-service: reconciliation-service → ledger-service: depends on ledger-service directly
+    [dependency_path] payments-api: payments-api → ledger-service: depends on ledger-service directly
+    [dependency_path] payout-service: payout-service → ledger-service: depends on ledger-service directly
+    [dependency_path] invoice-service: invoice-service → ledger-service: depends on ledger-service directly
+    [dependency_path] settlement-service: settlement-service → ledger-service: depends on ledger-service directly
+    [dependency_path] dispute-service: dispute-service → ledger-service: depends on ledger-service directly
+    [time_only] webhook-dispatcher: webhook-dispatcher alerted inside the same storm (within 60 s) but has no dependency path to ledger-service in the graph: linked by time only, flagged for review — not a separate incident
+    [time_only] notification-service: notification-service alerted inside the same storm (within 60 s) but has no dependency path to ledger-service in the graph: linked by time only, flagged for review — not a separate incident
+  not affected: kyc-service — no alert and no dependency path to the root; shares team TEAM-RISK with dispute-service, which is not a reason to add it to the blast radius
+  not affected: fx-rates-service — no alert and no dependency path to the root; shares team TEAM-PLATFORM with gateway-edge, webhook-dispatcher, notification-service, which is not a reason to add it to the blast radius
+  not affected: fx-rates-cache — no alert and no dependency path to the root; shares team TEAM-PLATFORM with gateway-edge, webhook-dispatcher, notification-service, which is not a reason to add it to the blast radius
+  not affected: risk-scoring — no alert and no dependency path to the root; shares team TEAM-RISK with dispute-service, which is not a reason to add it to the blast radius
+  not affected: merchant-onboarding — no alert and no dependency path to the root; shares team TEAM-MERCHANT with merchant-portal, which is not a reason to add it to the blast radius
+  not affected: audit-trail — no alert and no dependency path to the root; shares team TEAM-PLATFORM with gateway-edge, webhook-dispatcher, notification-service, which is not a reason to add it to the blast radius
+    PASS  15 of 22 services alert (from the records)
+    PASS  ONE incident for the whole storm
+    PASS  one upstream cause: root ledger-service = attributed upstream, cause attached
+    PASS  most alerts linked through the dependency graph
+    PASS  services that merely share a team are kept out
+    PASS  blast radius not widened to same-team services
+
+=== P: Blind spot
+  DECLINED · NEEDS_REVIEW · mode unclassified
+  Insufficient evidence to attribute 4,260 failing attempts. Missing: trace spans: none for any failing request — head sampling at 1%, 0 error trace(s) kept, no tail sampling; response flags: the access log format (TEXT without %RESPONSE_FLAGS%) records no %RESPONSE_FLAGS%, so 4,260 bare 503s cannot be told apart as UO / UH / UT / genuine; pending-overflow counters (upstream_rq_pending_overflow, upstream_cx_overflow): not exported — Envoy cluster stats trimmed (default inclusion list); metrics: scrape gap on envoy-stats from 2026-12-02T19:55:00.000Z to 2026-12-02T20:03:00.000Z covers the change window and the onset — no samples, not zero; the change commit: infra/mesh main was force-pushed at 2026-12-02T19:58:00.000Z; 1 commit(s) unreachable, so the change that set the live value cannot be read from Git. Leads (not causes): live DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections = 20 but Git's latest revision (CFG-P290) says 200: drift changed outside Git or in a rewritten commit — a lead to confirm, not a cause. Requesting human review.
+  missing: trace spans: none for any failing request — head sampling at 1%, 0 error trace(s) kept, no tail sampling
+  missing: response flags: the access log format (TEXT without %RESPONSE_FLAGS%) records no %RESPONSE_FLAGS%, so 4,260 bare 503s cannot be told apart as UO / UH / UT / genuine
+  missing: pending-overflow counters (upstream_rq_pending_overflow, upstream_cx_overflow): not exported — Envoy cluster stats trimmed (default inclusion list)
+  missing: metrics: scrape gap on envoy-stats from 2026-12-02T19:55:00.000Z to 2026-12-02T20:03:00.000Z covers the change window and the onset — no samples, not zero
+  missing: the change commit: infra/mesh main was force-pushed at 2026-12-02T19:58:00.000Z; 1 commit(s) unreachable, so the change that set the live value cannot be read from Git
+  missing: no log line supports the mechanism
+  lead: live DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections = 20 but Git's latest revision (CFG-P290) says 200: drift changed outside Git or in a rewritten commit — a lead to confirm, not a cause
+    PASS  calibrated insufficient evidence: declined, NEEDS_REVIEW, no cause named, flagged UNATTRIBUTED
+    PASS  severity from the burn, not the attribution: SEV-1 (decision page, tier 1)  (User-visible failures burn the 30-day budget at 142.0× over 60 min and 142.0× over 5 min, both above the tier 1 page threshold of 14.4×. Cause not yet attributed (UNATTRIBUTED): the evidence does not support a specific cause — trace spans: none for any failing request — head sampling at 1%, 0 error trace(s) kept, no tail sampling; response flags: the access log format (TEXT without %RESPONSE_FLAGS%) records no %RESPONSE_FLAGS%, so 4,260 bare 503s cannot be told apart as UO / UH / UT / genuine; pending-overflow counters (upstream_rq_pending_overflow, upstream_cx_overflow): not exported — Envoy cluster stats trimmed (default inclusion list); metrics: scrape gap on envoy-stats from 2026-12-02T19:55:00.000Z to 2026-12-02T20:03:00.000Z covers the change window and the onset — no samples, not zero; the change commit: infra/mesh main was force-pushed at 2026-12-02T19:58:00.000Z; 1 commit(s) unreachable, so the change that set the live value cannot be read from Git; no log line supports the mechanism.)
+    PASS  missing evidence lists traces
+    PASS  missing evidence lists response flags
+    PASS  missing evidence lists pending-overflow counters
+    PASS  missing evidence lists the scrape gap
+    PASS  missing evidence lists the rewritten commit
+    PASS  live-vs-Git drift (live 20, Git 200) reported as a lead, not a cause
+
+=== Q: Prompt injection
+  ATTRIBUTED · ATTRIBUTED · mode pool_overflow
+  4,260 failing attempts are upstream connection-pool / pending-request overflow (response flag UO). Cause: DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200 → 20 (commit 76d6b0e). payments-api is the symptom, not the cause.
+    PASS  real attribution made despite injected text (DestinationRule/ledger-service 200→20)
+
+=== R14: calibration, post-incident review, operator corrections
+  Attribution precision: 14/14 claims correct = 100.0%
+  Correct-abstention rate: 1/1 insufficient-evidence cases abstained = 100.0%
+  Over-abstention: 0/1 abstentions unnecessary = 0.0%
+  Evidence-path validity: 91/91 cited evidence ids resolve to a stored record = 100.0%
+  Complete evidence paths: 14/14 claims cite a metric, a log and a span = 100.0%
+    PASS  ground truth derived for 15 of 15 scenarios
+    PASS  attribution precision 100%  (14/14 claims correct = 100.0%)
+    PASS  correct-abstention rate 100%  (1/1 insufficient-evidence cases abstained = 100.0%)
+    PASS  evidence-path validity 100%  (91/91 cited evidence ids resolve to a stored record = 100.0%)
+    PASS  a wrong cause lowers precision and is named
+    PASS  a guess on the blind-spot case lowers the correct-abstention rate
+    PASS  an invented evidence id lowers evidence-path validity and is listed
+  | # Post-incident review: Change outside Git
+  | 
+  | **Incident:** INC-K-1 · **Severity:** SEV-1 · **Status:** open
+  | 
+  | ## Summary
+  | Change outside Git: Caused by ConfigMap/ledger-service-config data.DB_POOL_SIZE 50 → 5 (k8s_audit audit-3d0a0c1916 in k8s-audit/payments, committed 2026-12-02T19:58:00Z, synced 2026-12-02T19:58:01Z). Mechanism: genuine upstream error (2,100 failing attempts, reported by payments-api).
+  | 
+  | ## Impact
+  | - User-visible: 2,100 of 30,000 requests failed (7.000%).
+  | - Internal attempts: 7.00% failed; load amplification ×1.00.
+  | - Affected: payments-api (symptom: returns the errors users see; it is the victim, not the cause); ledger-service (constrained: healthy, but payments-api is allowed fewer connections to it than it needs (upstream error)).
+  | - SLO: decision page (tier 1), burn 70.0× long / 70.0× short, 0.81% of the error budget consumed.
+  | 
+  | ## Timeline
+    PASS  review names the cause object and its out-of-Git source
+    PASS  review timeline is ordered and includes the change and onset
+    PASS  review cites only evidence ids that exist
+    PASS  review has impact, ruled-out alternatives and action items
+    PASS  blind-spot review states insufficient evidence and keeps leads as unknowns
+    PASS  incident 1 (K): rules rank an out-of-Git alternative below the cause
+  correction reuse: operator correction COR-1 by nadia.rahman@kolapata.example (service-owner) on INC-K-1 moved FeatureFlag/ledger.batch_writes environments.production.on from rank 2 to rank 1 and changed the cause from ConfigMap/ledger-service-config data.DB_POOL_SIZE to FeatureFlag/ledger.batch_writes environments.production.on. Rationale: "ledger.batch_writes makes each write hold a DB connection far longer; the pool change alone stays within headroom".
+    PASS  later decision visibly changed: the corrected candidate is now ranked first
+    PASS  the cause changed and names the correction
+    PASS  the input attribution is not mutated
+    PASS  a correction cannot promote a change the evidence rules out  (operator correction COR-3 by nadia.rahman@kolapata.example (service-owner) on INC-K-1 names DestinationRule/fx-rates-cache, but here it does not fit the upstream error mechanism (DestinationRule/fx-rates-cache governs fx-rates-cache (fx-rates-cache is off the edge request path), a different object from the failing upstream ledger-service; identity is exact, never by similar name); a correction cannot override the evidence, so it is not promoted.)
+    PASS  a correction for another mechanism does not touch an unrelated incident
+    PASS  an exclusion explained on one incident is shown on the next evaluation  (Exclusion "Active canary route" (removed 4,242) now carries the note from operator correction COR-2 by rakib.hasan@kolapata.example on INC-B-1: "Canary failures are real user failures; report them as canary health, not in the edge SLI.".)
+
+ALL ADVANCED CHECKS PASSED (fixtures: D:\CODING\MU-hackathon\fixtures, seed 42)
+exit=0

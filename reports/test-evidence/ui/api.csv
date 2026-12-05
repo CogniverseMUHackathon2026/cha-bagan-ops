@@ -1,0 +1,23 @@
+route,status,ms,error_markers
+/api/health,200,1028,
+/api/readyz,200,51,
+/api/livez,200,37,
+/api/metrics,200,40,
+/api/scenarios,200,46,
+/api/incidents,200,105,
+/api/incidents?scenario=A,200,89,
+/api/incidents?scenario=LIVE,200,35,
+/api/incidents?status=BOGUS,422,35,"expected 422 INVALID_FILTER/INVALID_KIND: Unknown status ""BOGUS"""
+/api/history,200,53,ok ('digest' here is the audit hash-chain JSON field, not a Next.js error)
+/api/history?entity=INC-441,200,35,ok ('digest' here is the audit hash-chain JSON field, not a Next.js error)
+/api/revisions,200,47,
+/api/services,200,57,
+/api/settings,200,30,
+/api/slo,200,32,
+/api/observations,200,67,
+/api/observations?kind=logs,200,32,
+/api/observations?kind=spans,200,33,
+/api/observations?kind=metrics,200,29,
+/api/observations?kind=revisions,200,38,
+/api/observations?kind=bogus,422,19,"expected 422 INVALID_FILTER/INVALID_KIND: Unknown observation kind ""bogus"""
+/api/health?bogus=1,200,637,

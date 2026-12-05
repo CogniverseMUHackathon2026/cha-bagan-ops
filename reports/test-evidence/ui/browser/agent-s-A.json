@@ -1,0 +1,27 @@
+{
+  "page": "agent-s-A",
+  "url": "http://localhost:3000/agent?s=A",
+  "httpStatus": 200,
+  "navError": null,
+  "loadMs": 4791,
+  "consoleMessages": [],
+  "pageErrors": [],
+  "failedRequests": [],
+  "nonGetRequests": [],
+  "detailsExpanded": 4,
+  "dom": {
+    "title": "Agent · Cha-Bagan Ops",
+    "h1": [
+      "A careful pair of hands. On a short, visible leash."
+    ],
+    "mainTextLength": 7052,
+    "bodyTextHead": "Cha-Bagan Ops Incident commander Kolapata Pay live mesh · prod (simulated) Overview Incidents 21 WORKSPACE SLO policy R1 Changes R2 Topology R3 Agent R15 Reliability R8 Audit log R6 GitOps R11 Agent autonomy L2 Acts only with a named human's approval. Kill switch armed · off Jump to a page, incident or replay… Ctrl K A Replay Connection pool collapsed SR Agent A careful pair of hands. On a short, visible leash. The agent reads the evidence, proposes a cause and a fix, and drafts the revert. Ever",
+    "alerts": [],
+    "errorPhrases": [],
+    "brokenImgs": [],
+    "loadingIndicatorsRemaining": 0,
+    "detailsCount": 4,
+    "docHeight": 2182
+  },
+  "screenshot": "agent-s-A.png"
+}

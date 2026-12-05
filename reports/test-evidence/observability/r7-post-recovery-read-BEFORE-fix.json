@@ -1,0 +1,56 @@
+{
+  "at": "2026-12-05T00:03:09.186Z",
+  "run": {
+    "id": "A-chaos-r7-mx9nb3v1",
+    "windowStartMs": 1796428775173,
+    "windowEndMs": 1796428925173
+  },
+  "window": [
+    "2026-12-04T23:59:35.173Z",
+    "2026-12-05T00:02:05.173Z"
+  ],
+  "liveEdgeRequestTotal": 7000,
+  "fixtureRequestTotal": 30000,
+  "degraded": true,
+  "label": "telemetry degraded: reading metrics from the Postgres copy (last-known source) (Prometheus holds no metrics for this run (no_data: not replayed, or lost in the pipeline)); logs from Loki, traces from Tempo",
+  "signals": [
+    {
+      "signal": "metrics",
+      "servedBy": "fallback",
+      "backend": "postgres",
+      "rows": 8,
+      "degraded": true,
+      "reason": "Prometheus holds no metrics for this run (no_data: not replayed, or lost in the pipeline)"
+    },
+    {
+      "signal": "logs",
+      "servedBy": "live",
+      "backend": "loki",
+      "rows": 3,
+      "degraded": false
+    },
+    {
+      "signal": "traces",
+      "servedBy": "live",
+      "backend": "tempo",
+      "rows": 5,
+      "degraded": false,
+      "note": "Tempo holds the Collector's tail-sampled traces (every error, 429-599 or slow trace, 10% of the rest): healthy traces may be absent by design, which is not a gap"
+    }
+  ],
+  "gaps": [
+    "no_data [metrics/prometheus] Prometheus holds no samples for run A-chaos-r7-mx9nb3v1 with this filter; unknown, not zero"
+  ],
+  "pipeline": {
+    "collector": "up",
+    "degraded": false,
+    "label": "telemetry pipeline healthy"
+  },
+  "collectorOutagesInWindow": [
+    {
+      "startMs": 1796428830000,
+      "endMs": 1796428940000,
+      "evidence": "down"
+    }
+  ]
+}

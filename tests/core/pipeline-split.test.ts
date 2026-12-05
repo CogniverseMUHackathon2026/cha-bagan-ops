@@ -17,6 +17,7 @@ import {
   actionPipeline,
   analysisPipeline,
   analyzeIncident,
+  assessRunLatency,
   assignSeverity,
   attribute,
   causeRevisionTarget,
@@ -114,7 +115,8 @@ function before(s: ScenarioData, revisions: ConfigRevision[], autonomy: Autonomy
     services: config.services, dependencies: config.dependencies, safety: config.safety, evaluationMs: s.evaluationMs,
   });
   const blast = measureBlastRadius({ requests: s.requests, metrics: s.metrics, services: config.services, dependencies: config.dependencies, policy, facts, attribution });
-  const severity = assignSeverity({ slo: edge, blast, attribution });
+  // Part II N: severity also reads the latency SLI (gray failure), the measure stage's latency finding.
+  const severity = assignSeverity({ slo: edge, blast, attribution, latency: assessRunLatency({ ...s, revisions, config }, facts)?.finding ?? null });
   const kept = classify(s.requests, resolveRules(policy.exclusions), { services: directory }).kept;
   const onset = attribution.onsetMs ?? s.windowStartMs;
   const early = kept.filter((k) => k.tsMs < onset);

@@ -130,7 +130,7 @@ async function c2RoleSpoofing(created: string[]) {
   check("…incident still PLANNING, no approval recorded", d.json?.incident?.status === "PLANNING" && !(d.json?.history ?? []).some((h: any) => h.type === "approval_decided"), d.json?.incident?.status);
 
   const closeOutsider = await call("POST", `/api/incidents/${X.id}/closure`, { actor: "mallory@evil.example", recovery: "x" });
-  check("Unknown id cannot close (403 UNVERIFIED_ACTOR)", closeOutsider.status === 403 && closeOutsider.json?.error === "UNVERIFIED_ACTOR", brief(closeOutsider));
+  check("Unknown id cannot close (403 UNKNOWN_ACTOR naming the directory)", closeOutsider.status === 403 && closeOutsider.json?.error === "UNKNOWN_ACTOR" && (closeOutsider.json?.directory ?? []).includes("sre-demo"), brief(closeOutsider));
   const closeBot = await call("POST", `/api/incidents/${X.id}/closure`, { actor: "ci-bot", recovery: "x" });
   check('"ci-bot" cannot close (403 HUMAN_REQUIRED)', closeBot.status === 403 && closeBot.json?.error === "HUMAN_REQUIRED", brief(closeBot));
 
@@ -162,7 +162,7 @@ async function i1Slo() {
   const anon = await call("PUT", "/api/slo", { objective });
   check("No actor → 422 FIELD_REQUIRED (no default actor)", anon.status === 422 && anon.json?.error === "FIELD_REQUIRED", brief(anon));
   const outsider = await call("PUT", "/api/slo", { objective, actor: "mallory@evil.example" });
-  check("Unknown id → 403 UNVERIFIED_ACTOR", outsider.status === 403 && outsider.json?.error === "UNVERIFIED_ACTOR", brief(outsider));
+  check("Unknown id → 403 UNKNOWN_ACTOR", outsider.status === 403 && outsider.json?.error === "UNKNOWN_ACTOR", brief(outsider));
   const after = (await call("GET", "/api/slo")).json;
   check("…the SLO config version did not move", after?.version === cur?.version, `${cur?.version} → ${after?.version}`);
 }

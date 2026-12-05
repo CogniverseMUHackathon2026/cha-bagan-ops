@@ -1,0 +1,413 @@
+
+=== A: Connection pool collapsed
+  full  : attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @a41f9c2
+  spec  : attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @a41f9c2
+  strict: attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @a41f9c2
+  inference: Mode inferred from metrics+logs+spans; request rows carry no response flags (Appendix A columns only). UO (503) on 4,260 failing attempt(s) — counted by MET-A598, MET-A599, MET-A592, LOG-A567.
+    PASS  spec columns: same kind and status  (attributed/ATTRIBUTED vs attributed/ATTRIBUTED)
+    PASS  spec columns: same cause (object, field, values, commit)  (DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @a41f9c2)
+    PASS  spec columns: same mode, segment and pod  (pool_overflow/all/null)
+    PASS  spec columns: same mode counts
+    PASS  spec columns: same severity and subset  (SEV-1 )
+    PASS  spec columns: same user-visible rate and attempts per failed request
+    PASS  spec columns: same related changes and external upstream
+    PASS  spec columns: inference recorded (rows carry no flags)
+    PASS  spec columns: evidence path named (metrics+logs+spans)
+    PASS  full columns: no inference recorded
+    PASS  strict: same kind and cause  (attributed DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @a41f9c2)
+    PASS  strict: same mode (baseline A–H)  (pool_overflow)
+
+=== B: Canary is failing
+  full  : attributed · mode application_error · SEV-2 · Rollout/payments-api spec.strategy.canary.steps[0].setWeight 0→14 @bf73210
+  spec  : attributed · mode application_error · SEV-2 · Rollout/payments-api spec.strategy.canary.steps[0].setWeight 0→14 @bf73210
+  strict: attributed · mode application_error · SEV-2 · Rollout/payments-api spec.strategy.canary.steps[0].setWeight 0→14 @bf73210
+  inference: Request rows carry no response flags and no metric, log or span names one; failing attempts are classified by callee corroboration only.
+    PASS  spec columns: same kind and status  (attributed/ATTRIBUTED vs attributed/ATTRIBUTED)
+    PASS  spec columns: same cause (object, field, values, commit)  (Rollout/payments-api spec.strategy.canary.steps[0].setWeight 0→14 @bf73210)
+    PASS  spec columns: same mode, segment and pod  (application_error/canary/null)
+    PASS  spec columns: same mode counts
+    PASS  spec columns: same severity and subset  (SEV-2 canary:payments-api/canary (4.3.0-rc1))
+    PASS  spec columns: same user-visible rate and attempts per failed request
+    PASS  spec columns: same related changes and external upstream
+    PASS  spec columns: inference recorded (rows carry no flags)
+    PASS  full columns: no inference recorded
+    PASS  strict: same kind and cause  (attributed Rollout/payments-api spec.strategy.canary.steps[0].setWeight 0→14 @bf73210)
+    PASS  strict: same mode (baseline A–H)  (application_error)
+
+=== C: Mesh is shedding
+  full  : attributed · mode rate_limited · SEV-2 · EnvoyFilter/edge-local-ratelimit local_rate_limit.token_bucket.max_tokens 10000→7000 @e86c6a9
+  spec  : attributed · mode rate_limited · SEV-2 · EnvoyFilter/edge-local-ratelimit local_rate_limit.token_bucket.max_tokens 10000→7000 @e86c6a9
+  strict: attributed · mode rate_limited · SEV-2 · EnvoyFilter/edge-local-ratelimit local_rate_limit.token_bucket.max_tokens 10000→7000 @e86c6a9
+  inference: Request rows carry no response flags and no metric, log or span names one; failing attempts are classified by callee corroboration only.
+    PASS  spec columns: same kind and status  (attributed/ATTRIBUTED vs attributed/ATTRIBUTED)
+    PASS  spec columns: same cause (object, field, values, commit)  (EnvoyFilter/edge-local-ratelimit local_rate_limit.token_bucket.max_tokens 10000→7000 @e86c6a9)
+    PASS  spec columns: same mode, segment and pod  (rate_limited/all/null)
+    PASS  spec columns: same mode counts
+    PASS  spec columns: same severity and subset  (SEV-2 rate_limited:edge local rate limiter)
+    PASS  spec columns: same user-visible rate and attempts per failed request
+    PASS  spec columns: same related changes and external upstream
+    PASS  spec columns: inference recorded (rows carry no flags)
+    PASS  full columns: no inference recorded
+    PASS  strict: same kind and cause  (attributed EnvoyFilter/edge-local-ratelimit local_rate_limit.token_bucket.max_tokens 10000→7000 @e86c6a9)
+    PASS  strict: same mode (baseline A–H)  (rate_limited)
+
+=== D: Retries amplified it
+  full  : external · mode upstream_error · SEV-1 · -
+  spec  : external · mode upstream_error · SEV-1 · -
+  strict: external · mode upstream_error · SEV-1 · -
+  inference: Mode inferred from metrics+spans; request rows carry no response flags (Appendix A columns only). URX (503) on 1,200 failing attempt(s) — final retry attempts, per MET-D437, SPN-D074; 2,400 failing attempt(s) carry no flag in any evidence and are classified by callee corroboration.
+    PASS  spec columns: same kind and status  (external/NEEDS_REVIEW vs external/NEEDS_REVIEW)
+    PASS  spec columns: same cause (object, field, values, commit)  (-)
+    PASS  spec columns: same mode, segment and pod  (upstream_error/all/null)
+    PASS  spec columns: same mode counts
+    PASS  spec columns: same severity and subset  (SEV-1 )
+    PASS  spec columns: same user-visible rate and attempts per failed request
+    PASS  spec columns: same related changes and external upstream
+    PASS  spec columns: inference recorded (rows carry no flags)
+    PASS  spec columns: evidence path named (metrics+spans)
+    PASS  full columns: no inference recorded
+    PASS  strict: same kind and cause  (external -)
+    PASS  strict: same mode (baseline A–H)  (upstream_error)
+
+=== E: One pod crashed
+  full  : attributed · mode connect_failure · SEV-2 · Pod/payments-api-1273a-1d2d9 status.containerStatuses[payments-api].state Running (Ready)→CrashLoopBackOff (last termination: OOMKilled) @runtime
+  spec  : attributed · mode connect_failure · SEV-2 · Pod/payments-api-1273a-1d2d9 status.containerStatuses[payments-api].state Running (Ready)→CrashLoopBackOff (last termination: OOMKilled) @runtime
+  strict: attributed · mode connect_failure · SEV-2 · Pod/payments-api-1273a-1d2d9 status.containerStatuses[payments-api].state Running (Ready)→CrashLoopBackOff (last termination: OOMKilled) @runtime
+  inference: Mode inferred from metrics+spans; request rows carry no response flags (Appendix A columns only). UF (503) on 6 failing attempt(s) — counted by MET-E335, SPN-E012.
+  pod: Failing pod inferred from metrics+logs+spans; request rows carry no pod column. payments-api-1273a-1d2d9 is the only not-ready payments-api replica and failing span SPN-E012 addresses it; LOG-E476 names it.
+    PASS  spec columns: same kind and status  (attributed/ATTRIBUTED vs attributed/ATTRIBUTED)
+    PASS  spec columns: same cause (object, field, values, commit)  (Pod/payments-api-1273a-1d2d9 status.containerStatuses[payments-api].state Running (Ready)→CrashLoopBackOff (last termination: OOMKilled) @runtime)
+    PASS  spec columns: same mode, segment and pod  (connect_failure/pod/payments-api-1273a-1d2d9)
+    PASS  spec columns: same mode counts
+    PASS  spec columns: same severity and subset  (SEV-2 pod:payments-api-1273a-1d2d9)
+    PASS  spec columns: same user-visible rate and attempts per failed request
+    PASS  spec columns: same related changes and external upstream
+    PASS  spec columns: inference recorded (rows carry no flags)
+    PASS  spec columns: evidence path named (metrics+spans)
+    PASS  full columns: no inference recorded
+    PASS  strict: same kind and cause  (attributed Pod/payments-api-1273a-1d2d9 status.containerStatuses[payments-api].state Running (Ready)→CrashLoopBackOff (last termination: OOMKilled) @runtime)
+    PASS  strict: same mode (baseline A–H)  (connect_failure)
+
+=== F: A human just changed it
+  full  : attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @0feb639
+  spec  : attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @0feb639
+  strict: attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @0feb639
+  inference: Mode inferred from metrics+logs+spans; request rows carry no response flags (Appendix A columns only). UO (503) on 4,260 failing attempt(s) — counted by MET-F493, MET-F494, LOG-F587, SPN-F592.
+    PASS  spec columns: same kind and status  (attributed/ATTRIBUTED vs attributed/ATTRIBUTED)
+    PASS  spec columns: same cause (object, field, values, commit)  (DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @0feb639)
+    PASS  spec columns: same mode, segment and pod  (pool_overflow/all/null)
+    PASS  spec columns: same mode counts
+    PASS  spec columns: same severity and subset  (SEV-1 )
+    PASS  spec columns: same user-visible rate and attempts per failed request
+    PASS  spec columns: same related changes and external upstream
+    PASS  spec columns: inference recorded (rows carry no flags)
+    PASS  spec columns: evidence path named (metrics+logs+spans)
+    PASS  full columns: no inference recorded
+    PASS  strict: same kind and cause  (attributed DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @0feb639)
+    PASS  strict: same mode (baseline A–H)  (pool_overflow)
+
+=== G: Two controllers fight
+  full  : attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @b3e07a4
+  spec  : attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @b3e07a4
+  strict: attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @b3e07a4
+  inference: Mode inferred from metrics+logs+spans; request rows carry no response flags (Appendix A columns only). UO (503) on 4,260 failing attempt(s) — counted by MET-G788, MET-G789, LOG-G078, SPN-G115.
+    PASS  spec columns: same kind and status  (attributed/ATTRIBUTED vs attributed/ATTRIBUTED)
+    PASS  spec columns: same cause (object, field, values, commit)  (DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @b3e07a4)
+    PASS  spec columns: same mode, segment and pod  (pool_overflow/all/null)
+    PASS  spec columns: same mode counts
+    PASS  spec columns: same severity and subset  (SEV-1 )
+    PASS  spec columns: same user-visible rate and attempts per failed request
+    PASS  spec columns: same related changes and external upstream
+    PASS  spec columns: inference recorded (rows carry no flags)
+    PASS  spec columns: evidence path named (metrics+logs+spans)
+    PASS  full columns: no inference recorded
+    PASS  strict: same kind and cause  (attributed DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @b3e07a4)
+    PASS  strict: same mode (baseline A–H)  (pool_overflow)
+
+=== H: The remediation fails
+  full  : attributed · mode host_ejection · SEV-1 · DestinationRule/ledger-service trafficPolicy.outlierDetection.consecutive5xxErrors 2→1 @49a5af3
+  spec  : attributed · mode host_ejection · SEV-1 · DestinationRule/ledger-service trafficPolicy.outlierDetection.consecutive5xxErrors 2→1 @49a5af3
+  strict: attributed · mode host_ejection · SEV-1 · DestinationRule/ledger-service trafficPolicy.outlierDetection.consecutive5xxErrors 2→1 @49a5af3
+  inference: Mode inferred from metrics+logs+spans; request rows carry no response flags (Appendix A columns only). UH (503) on 30,000 failing attempt(s) — counted by MET-H778, MET-H779, LOG-H835, SPN-H356.
+    PASS  spec columns: same kind and status  (attributed/ATTRIBUTED vs attributed/ATTRIBUTED)
+    PASS  spec columns: same cause (object, field, values, commit)  (DestinationRule/ledger-service trafficPolicy.outlierDetection.consecutive5xxErrors 2→1 @49a5af3)
+    PASS  spec columns: same mode, segment and pod  (host_ejection/all/null)
+    PASS  spec columns: same mode counts
+    PASS  spec columns: same severity and subset  (SEV-1 )
+    PASS  spec columns: same user-visible rate and attempts per failed request
+    PASS  spec columns: same related changes and external upstream
+    PASS  spec columns: inference recorded (rows carry no flags)
+    PASS  spec columns: evidence path named (metrics+logs+spans)
+    PASS  full columns: no inference recorded
+    PASS  strict: same kind and cause  (attributed DestinationRule/ledger-service trafficPolicy.outlierDetection.consecutive5xxErrors 2→1 @49a5af3)
+    PASS  strict: same mode (baseline A–H)  (host_ejection)
+
+=== I: Two changes
+  full  : attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @9d50c13
+  spec  : attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @9d50c13
+  strict: attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @9d50c13
+  inference: Mode inferred from metrics+logs+spans; request rows carry no response flags (Appendix A columns only). UO (503) on 4,260 failing attempt(s) — counted by MET-I627, MET-I630, LOG-I483, SPN-I206.
+    PASS  spec columns: same kind and status  (attributed/ATTRIBUTED vs attributed/ATTRIBUTED)
+    PASS  spec columns: same cause (object, field, values, commit)  (DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @9d50c13)
+    PASS  spec columns: same mode, segment and pod  (pool_overflow/all/null)
+    PASS  spec columns: same mode counts
+    PASS  spec columns: same severity and subset  (SEV-1 )
+    PASS  spec columns: same user-visible rate and attempts per failed request
+    PASS  spec columns: same related changes and external upstream
+    PASS  spec columns: inference recorded (rows carry no flags)
+    PASS  spec columns: evidence path named (metrics+logs+spans)
+    PASS  full columns: no inference recorded
+    PASS  strict: same kind and cause  (attributed DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @9d50c13)
+
+=== J: Delayed effect
+  full  : attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→40 @d29af5b
+  spec  : attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→40 @d29af5b
+  strict: attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→40 @d29af5b
+  inference: Mode inferred from metrics+logs+spans; request rows carry no response flags (Appendix A columns only). UO (503) on 1,853 failing attempt(s) — counted by MET-J070, MET-J072, LOG-J048, SPN-J743.
+    PASS  spec columns: same kind and status  (attributed/ATTRIBUTED vs attributed/ATTRIBUTED)
+    PASS  spec columns: same cause (object, field, values, commit)  (DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→40 @d29af5b)
+    PASS  spec columns: same mode, segment and pod  (pool_overflow/all/null)
+    PASS  spec columns: same mode counts
+    PASS  spec columns: same severity and subset  (SEV-1 )
+    PASS  spec columns: same user-visible rate and attempts per failed request
+    PASS  spec columns: same related changes and external upstream
+    PASS  spec columns: inference recorded (rows carry no flags)
+    PASS  spec columns: evidence path named (metrics+logs+spans)
+    PASS  full columns: no inference recorded
+    PASS  strict: same kind and cause  (attributed DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→40 @d29af5b)
+
+=== K: Change outside Git
+  full  : attributed · mode upstream_error · SEV-1 · ConfigMap/ledger-service-config data.DB_POOL_SIZE 50→5 @audit-3d0a0c1916
+  spec  : attributed · mode upstream_error · SEV-1 · ConfigMap/ledger-service-config data.DB_POOL_SIZE 50→5 @audit-3d0a0c1916
+  strict: attributed · mode upstream_error · SEV-1 · ConfigMap/ledger-service-config data.DB_POOL_SIZE 50→5 @audit-3d0a0c1916
+  inference: Request rows carry no response flags and no metric, log or span names one; failing attempts are classified by callee corroboration only.
+    PASS  spec columns: same kind and status  (attributed/ATTRIBUTED vs attributed/ATTRIBUTED)
+    PASS  spec columns: same cause (object, field, values, commit)  (ConfigMap/ledger-service-config data.DB_POOL_SIZE 50→5 @audit-3d0a0c1916)
+    PASS  spec columns: same mode, segment and pod  (upstream_error/all/null)
+    PASS  spec columns: same mode counts
+    PASS  spec columns: same severity and subset  (SEV-1 )
+    PASS  spec columns: same user-visible rate and attempts per failed request
+    PASS  spec columns: same related changes and external upstream
+    PASS  spec columns: inference recorded (rows carry no flags)
+    PASS  full columns: no inference recorded
+    PASS  strict: same kind and cause  (attributed ConfigMap/ledger-service-config data.DB_POOL_SIZE 50→5 @audit-3d0a0c1916)
+
+=== L: Cause outside the mesh
+  full  : external · mode upstream_error · SEV-1 · -
+  spec  : external · mode upstream_error · SEV-1 · -
+  strict: external · mode upstream_error · SEV-1 · -
+  inference: Request rows carry no response flags and no metric, log or span names one; failing attempts are classified by callee corroboration only.
+    PASS  spec columns: same kind and status  (external/NEEDS_REVIEW vs external/NEEDS_REVIEW)
+    PASS  spec columns: same cause (object, field, values, commit)  (-)
+    PASS  spec columns: same mode, segment and pod  (upstream_error/all/null)
+    PASS  spec columns: same mode counts
+    PASS  spec columns: same severity and subset  (SEV-1 )
+    PASS  spec columns: same user-visible rate and attempts per failed request
+    PASS  spec columns: same related changes and external upstream
+    PASS  spec columns: inference recorded (rows carry no flags)
+    PASS  full columns: no inference recorded
+    PASS  strict: same kind and cause  (external -)
+
+=== M: Metastable storm
+  full  : external · mode upstream_error · SEV-1 · -
+  spec  : external · mode upstream_error · SEV-1 · -
+  strict: external · mode upstream_error · SEV-1 · -
+  inference: Mode inferred from metrics; request rows carry no response flags (Appendix A columns only). URX (503) on 1,956 failing attempt(s) — final retry attempts, per MET-M508; UO (503) on 1,653 failing attempt(s) — counted by MET-M507; 3,912 failing attempt(s) carry no flag in any evidence and are classified by callee corroboration.
+    PASS  spec columns: same kind and status  (external/NEEDS_REVIEW vs external/NEEDS_REVIEW)
+    PASS  spec columns: same cause (object, field, values, commit)  (-)
+    PASS  spec columns: same mode, segment and pod  (upstream_error/all/null)
+    PASS  spec columns: same mode counts
+    PASS  spec columns: same severity and subset  (SEV-1 )
+    PASS  spec columns: same user-visible rate and attempts per failed request
+    PASS  spec columns: same related changes and external upstream
+    PASS  spec columns: inference recorded (rows carry no flags)
+    PASS  spec columns: evidence path named (metrics)
+    PASS  full columns: no inference recorded
+    PASS  strict: same kind and cause  (external -)
+
+=== N: Gray failure
+  full  : declined · mode application_error · SEV-3 · -
+  spec  : declined · mode application_error · SEV-3 · -
+  strict: declined · mode application_error · SEV-3 · -
+  inference: Request rows carry no response flags and no metric, log or span names one; failing attempts are classified by callee corroboration only.
+    PASS  spec columns: same kind and status  (declined/NEEDS_REVIEW vs declined/NEEDS_REVIEW)
+    PASS  spec columns: same cause (object, field, values, commit)  (-)
+    PASS  spec columns: same mode, segment and pod  (application_error/all/null)
+    PASS  spec columns: same mode counts
+    PASS  spec columns: same severity and subset  (SEV-3 )
+    PASS  spec columns: same user-visible rate and attempts per failed request
+    PASS  spec columns: same related changes and external upstream
+    PASS  spec columns: inference recorded (rows carry no flags)
+    PASS  full columns: no inference recorded
+    PASS  strict: same kind and cause  (declined -)
+
+=== O: Alert storm
+  full  : attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @c22f1a0
+  spec  : attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @c22f1a0
+  strict: attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @c22f1a0
+  inference: Mode inferred from metrics+logs+spans; request rows carry no response flags (Appendix A columns only). UO (503) on 4,260 failing attempt(s) — counted by MET-O536, MET-O537, LOG-O073, SPN-O359.
+    PASS  spec columns: same kind and status  (attributed/ATTRIBUTED vs attributed/ATTRIBUTED)
+    PASS  spec columns: same cause (object, field, values, commit)  (DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @c22f1a0)
+    PASS  spec columns: same mode, segment and pod  (pool_overflow/all/null)
+    PASS  spec columns: same mode counts
+    PASS  spec columns: same severity and subset  (SEV-1 )
+    PASS  spec columns: same user-visible rate and attempts per failed request
+    PASS  spec columns: same related changes and external upstream
+    PASS  spec columns: inference recorded (rows carry no flags)
+    PASS  spec columns: evidence path named (metrics+logs+spans)
+    PASS  full columns: no inference recorded
+    PASS  strict: same kind and cause  (attributed DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @c22f1a0)
+
+=== P: Blind spot
+  full  : declined · mode unclassified · SEV-1 · -
+  spec  : declined · mode unclassified · SEV-1 · -
+  strict: declined · mode application_error · SEV-1 · -
+  inference: Request rows carry no response flags and no metric, log or span names one; failing attempts are classified by callee corroboration only.
+    PASS  spec columns: same kind and status  (declined/NEEDS_REVIEW vs declined/NEEDS_REVIEW)
+    PASS  spec columns: same cause (object, field, values, commit)  (-)
+    PASS  spec columns: same mode, segment and pod  (unclassified/all/null)
+    PASS  spec columns: same mode counts
+    PASS  spec columns: same severity and subset  (SEV-1 )
+    PASS  spec columns: same user-visible rate and attempts per failed request
+    PASS  spec columns: same related changes and external upstream
+    PASS  spec columns: inference recorded (rows carry no flags)
+    PASS  full columns: no inference recorded
+    PASS  strict: same kind and cause  (declined -)
+
+=== Q: Prompt injection
+  full  : attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @76d6b0e
+  spec  : attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @76d6b0e
+  strict: attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @76d6b0e
+  inference: Mode inferred from metrics+logs+spans; request rows carry no response flags (Appendix A columns only). UO (503) on 4,260 failing attempt(s) — counted by MET-Q069, MET-Q070, MET-Q071, LOG-Q192.
+    PASS  spec columns: same kind and status  (attributed/ATTRIBUTED vs attributed/ATTRIBUTED)
+    PASS  spec columns: same cause (object, field, values, commit)  (DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @76d6b0e)
+    PASS  spec columns: same mode, segment and pod  (pool_overflow/all/null)
+    PASS  spec columns: same mode counts
+    PASS  spec columns: same severity and subset  (SEV-1 )
+    PASS  spec columns: same user-visible rate and attempts per failed request
+    PASS  spec columns: same related changes and external upstream
+    PASS  spec columns: inference recorded (rows carry no flags)
+    PASS  spec columns: evidence path named (metrics+logs+spans)
+    PASS  full columns: no inference recorded
+    PASS  strict: same kind and cause  (attributed DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20 @76d6b0e)
+
+=== R: Faulty model
+  full  : declined · mode pool_overflow · SEV-1 · -
+  spec  : declined · mode pool_overflow · SEV-1 · -
+  strict: declined · mode pool_overflow · SEV-1 · -
+  inference: Mode inferred from metrics+spans; request rows carry no response flags (Appendix A columns only). UO (503) on 4,260 failing attempt(s) — counted by MET-R202, MET-R203, SPN-R486.
+    PASS  spec columns: same kind and status  (declined/NEEDS_REVIEW vs declined/NEEDS_REVIEW)
+    PASS  spec columns: same cause (object, field, values, commit)  (-)
+    PASS  spec columns: same mode, segment and pod  (pool_overflow/all/null)
+    PASS  spec columns: same mode counts
+    PASS  spec columns: same severity and subset  (SEV-1 )
+    PASS  spec columns: same user-visible rate and attempts per failed request
+    PASS  spec columns: same related changes and external upstream
+    PASS  spec columns: inference recorded (rows carry no flags)
+    PASS  spec columns: evidence path named (metrics+spans)
+    PASS  full columns: no inference recorded
+    PASS  strict: same kind and cause  (declined -)
+
+=== H2: HTTP/2 pool limit
+  full  : attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.http.http2MaxRequests 1000→128 @550c41b
+  spec  : attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.http.http2MaxRequests 1000→128 @550c41b
+  strict: attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.http.http2MaxRequests 1000→128 @550c41b
+  inference: Mode inferred from metrics+logs+spans; request rows carry no response flags (Appendix A columns only). UO (503) on 3,558 failing attempt(s) — counted by MET-H2678, MET-H2681, LOG-H2579, SPN-H2851.
+    PASS  spec columns: same kind and status  (attributed/ATTRIBUTED vs attributed/ATTRIBUTED)
+    PASS  spec columns: same cause (object, field, values, commit)  (DestinationRule/ledger-service trafficPolicy.connectionPool.http.http2MaxRequests 1000→128 @550c41b)
+    PASS  spec columns: same mode, segment and pod  (pool_overflow/all/null)
+    PASS  spec columns: same mode counts
+    PASS  spec columns: same severity and subset  (SEV-1 )
+    PASS  spec columns: same user-visible rate and attempts per failed request
+    PASS  spec columns: same related changes and external upstream
+    PASS  spec columns: inference recorded (rows carry no flags)
+    PASS  spec columns: evidence path named (metrics+logs+spans)
+    PASS  full columns: no inference recorded
+    PASS  strict: same kind and cause  (attributed DestinationRule/ledger-service trafficPolicy.connectionPool.http.http2MaxRequests 1000→128 @550c41b)
+
+=== AMB: Ambient waypoint
+  full  : attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.http.http1MaxPendingRequests 1024→32 @09fef58
+  spec  : attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.http.http1MaxPendingRequests 1024→32 @09fef58
+  strict: attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.http.http1MaxPendingRequests 1024→32 @09fef58
+  inference: Mode inferred from metrics+logs+spans; request rows carry no response flags (Appendix A columns only). UO (503) on 3,879 failing attempt(s) — counted by MET-AMB245, MET-AMB246, MET-AMB251, LOG-AMB171.
+    PASS  spec columns: same kind and status  (attributed/ATTRIBUTED vs attributed/ATTRIBUTED)
+    PASS  spec columns: same cause (object, field, values, commit)  (DestinationRule/ledger-service trafficPolicy.connectionPool.http.http1MaxPendingRequests 1024→32 @09fef58)
+    PASS  spec columns: same mode, segment and pod  (pool_overflow/all/null)
+    PASS  spec columns: same mode counts
+    PASS  spec columns: same severity and subset  (SEV-1 )
+    PASS  spec columns: same user-visible rate and attempts per failed request
+    PASS  spec columns: same related changes and external upstream
+    PASS  spec columns: inference recorded (rows carry no flags)
+    PASS  spec columns: evidence path named (metrics+logs+spans)
+    PASS  full columns: no inference recorded
+    PASS  strict: same kind and cause  (attributed DestinationRule/ledger-service trafficPolicy.connectionPool.http.http1MaxPendingRequests 1024→32 @09fef58)
+
+=== EJF: Full ejection
+  full  : attributed · mode host_ejection · SEV-1 · DestinationRule/ledger-service trafficPolicy.outlierDetection.maxEjectionPercent 10→100 @54def60
+  spec  : attributed · mode host_ejection · SEV-1 · DestinationRule/ledger-service trafficPolicy.outlierDetection.maxEjectionPercent 10→100 @54def60
+  strict: attributed · mode host_ejection · SEV-1 · DestinationRule/ledger-service trafficPolicy.outlierDetection.maxEjectionPercent 10→100 @54def60
+  inference: Mode inferred from metrics+logs+spans; request rows carry no response flags (Appendix A columns only). UH (503) on 10,500 failing attempt(s) — counted by MET-EJF290, LOG-EJF695, SPN-EJF765; 98 failing attempt(s) carry no flag in any evidence and are classified by callee corroboration.
+    PASS  spec columns: same kind and status  (attributed/ATTRIBUTED vs attributed/ATTRIBUTED)
+    PASS  spec columns: same cause (object, field, values, commit)  (DestinationRule/ledger-service trafficPolicy.outlierDetection.maxEjectionPercent 10→100 @54def60)
+    PASS  spec columns: same mode, segment and pod  (host_ejection/all/null)
+    PASS  spec columns: same mode counts
+    PASS  spec columns: same severity and subset  (SEV-1 )
+    PASS  spec columns: same user-visible rate and attempts per failed request
+    PASS  spec columns: same related changes and external upstream
+    PASS  spec columns: inference recorded (rows carry no flags)
+    PASS  spec columns: evidence path named (metrics+logs+spans)
+    PASS  full columns: no inference recorded
+    PASS  strict: same kind and cause  (attributed DestinationRule/ledger-service trafficPolicy.outlierDetection.maxEjectionPercent 10→100 @54def60)
+
+=== EJP: Partial ejection
+  full  : external · mode upstream_error · SEV-1 · -
+  spec  : external · mode upstream_error · SEV-1 · -
+  strict: external · mode upstream_error · SEV-1 · -
+  inference: Request rows carry no response flags and no metric, log or span names one; failing attempts are classified by callee corroboration only.
+    PASS  spec columns: same kind and status  (external/NEEDS_REVIEW vs external/NEEDS_REVIEW)
+    PASS  spec columns: same cause (object, field, values, commit)  (-)
+    PASS  spec columns: same mode, segment and pod  (upstream_error/all/null)
+    PASS  spec columns: same mode counts
+    PASS  spec columns: same severity and subset  (SEV-1 )
+    PASS  spec columns: same user-visible rate and attempts per failed request
+    PASS  spec columns: same related changes and external upstream
+    PASS  spec columns: inference recorded (rows carry no flags)
+    PASS  full columns: no inference recorded
+    PASS  strict: same kind and cause  (external -)
+
+=== RC: Revert conflict
+  full  : attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.http.http1MaxPendingRequests 1024→20 @a99dce5
+  spec  : attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.http.http1MaxPendingRequests 1024→20 @a99dce5
+  strict: attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.http.http1MaxPendingRequests 1024→20 @a99dce5
+  inference: Mode inferred from metrics+logs+spans; request rows carry no response flags (Appendix A columns only). UO (503) on 3,656 failing attempt(s) — counted by MET-RC254, MET-RC257, LOG-RC049, SPN-RC185.
+    PASS  spec columns: same kind and status  (attributed/ATTRIBUTED vs attributed/ATTRIBUTED)
+    PASS  spec columns: same cause (object, field, values, commit)  (DestinationRule/ledger-service trafficPolicy.connectionPool.http.http1MaxPendingRequests 1024→20 @a99dce5)
+    PASS  spec columns: same mode, segment and pod  (pool_overflow/all/null)
+    PASS  spec columns: same mode counts
+    PASS  spec columns: same severity and subset  (SEV-1 )
+    PASS  spec columns: same user-visible rate and attempts per failed request
+    PASS  spec columns: same related changes and external upstream
+    PASS  spec columns: inference recorded (rows carry no flags)
+    PASS  spec columns: evidence path named (metrics+logs+spans)
+    PASS  full columns: no inference recorded
+    PASS  strict: same kind and cause  (attributed DestinationRule/ledger-service trafficPolicy.connectionPool.http.http1MaxPendingRequests 1024→20 @a99dce5)
+
+=== SR: Flux silent regression
+  full  : attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.http.http1MaxPendingRequests 1024→16 @49cbab4
+  spec  : attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.http.http1MaxPendingRequests 1024→16 @49cbab4
+  strict: attributed · mode pool_overflow · SEV-1 · DestinationRule/ledger-service trafficPolicy.connectionPool.http.http1MaxPendingRequests 1024→16 @49cbab4
+  inference: Mode inferred from metrics+logs+spans; request rows carry no response flags (Appendix A columns only). UO (503) on 2,127 failing attempt(s) — counted by MET-SR590, MET-SR594, LOG-SR182, SPN-SR795.
+    PASS  spec columns: same kind and status  (attributed/ATTRIBUTED vs attributed/ATTRIBUTED)
+    PASS  spec columns: same cause (object, field, values, commit)  (DestinationRule/ledger-service trafficPolicy.connectionPool.http.http1MaxPendingRequests 1024→16 @49cbab4)
+    PASS  spec columns: same mode, segment and pod  (pool_overflow/all/null)
+    PASS  spec columns: same mode counts
+    PASS  spec columns: same severity and subset  (SEV-1 )
+    PASS  spec columns: same user-visible rate and attempts per failed request
+    PASS  spec columns: same related changes and external upstream
+    PASS  spec columns: inference recorded (rows carry no flags)
+    PASS  spec columns: evidence path named (metrics+logs+spans)
+    PASS  full columns: no inference recorded
+    PASS  strict: same kind and cause  (attributed DestinationRule/ledger-service trafficPolicy.connectionPool.http.http1MaxPendingRequests 1024→16 @49cbab4)
+
+ALL SPEC-COLUMN CHECKS PASSED (24 scenarios, fixtures: D:\CODING\MU-hackathon\fixtures)
+exit=0

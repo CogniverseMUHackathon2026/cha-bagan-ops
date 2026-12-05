@@ -28,6 +28,7 @@ Run each step and tick it off. Use Git Bash on Windows. If your shell sets `NODE
 | 9 | Open the browser tabs in order (section 3) | 1280-wide window, light theme, zoom 100% |
 | 10 | `curl -s localhost:3000/api/readyz` once more | `"status":"ok"` with a real key; `"degraded"` with `reasoning: GEMINI_API_KEY is not set` without one. Either is fine; know which one you have. |
 | 11 | Only for the live segment: Terminal 4, `pnpm mesh` (Node 24, ports 7100–7104 free). Start it at least 2 minutes before the demo. `git status demo-mesh/` must be clean. | One status line every 30 s with `errors 0.00%` and `no incident`. http://localhost:3000/?s=LIVE shows the feed. |
+| 12 | Only for the GitOps segment: `pnpm mesh:gitops-init` once, Terminal 2's worker running, the repo connected at `/settings/gitops` ([LOCAL-SETUP section 8](LOCAL-SETUP.md#8-optional-gitops-mode-real-pull-requests), step 4). The mesh runs as `pnpm mesh --gitops --self-heal --gitops-interval 10`, which uses the same ports as step 11 (see the segment for the switch). | The mesh prints `gitops argocd controller demo-mesh-sync syncs …`. `/settings/gitops` lists the connection as enabled and the controller as reporting. `curl -s localhost:3000/api/readyz` shows `"gitops":{"ok":true,…}`. |
 
 Optional checks, the night before or at T-30: `pnpm check` and `pnpm test` read only fixtures and the test database. `pnpm check:api`, `pnpm check:api-security` and `pnpm check:replay` drive the running server: they open many incidents, replay scenarios and change settings. Run them **before** the reset, never after it and never during the demo. They should leave the settings at L2 with the kill switch off; confirm with step 7 anyway. `check:api` also refuses a live patch on scenario G, so `SelfHealReverted` can be firing in Prometheus for up to 10 minutes afterwards.
 
@@ -76,6 +77,7 @@ The dev server compiles each page on its first visit. Open these once before the
 14. http://localhost:3300/d/cha-bagan-ops (Grafana, anonymous viewer, "Last 30 minutes")
 15. http://localhost:9090/alerts (Prometheus)
 16. Live segment only: http://localhost:3000/?s=LIVE and http://localhost:3000/incidents/LIVE, plus `demo-mesh/mesh/destinationrules/ledger-service.json` open in the editor
+17. GitOps segment only: http://localhost:3000/settings/gitops, a terminal in `demo-mesh/.gitops/work`, and `demo-mesh/.gitops/work/destinationrules/ledger-service.json` plus `demo-mesh/.state/cluster/mesh/destinationrules/ledger-service.json` open in the editor
 
 Terminal 3 (Presenter D) has the idempotency replay command and the live telemetry replay command ready to paste (both in the 3:15 segment of section 4).
 
@@ -264,6 +266,28 @@ Use it if the judges ask "does it work on a real system?", or in place of the 7:
 
 Afterwards, if `git status demo-mesh/` still lists the file, run `git checkout -- demo-mesh/` before the next run-through. This needs demo-mesh to be committed; commit it once before rehearsing.
 
+### GitOps segment (optional, 2–3 min) · Presenter D (terminal and editor), Presenter B (console) · tab 17
+
+Use it after the live segment when the judges ask "what if a GitOps controller owns that config?" (R11). It needs pre-flight step 12. To switch from the live segment, Presenter D stops the mesh (Ctrl+C) and starts `pnpm mesh --gitops --self-heal --gitops-interval 10`; wait for its first status line (about 30 s). In GitOps mode `demo-mesh/mesh/` is not used: mesh config is changed only through Git.
+
+1. **Break it through Git (20 s).** In the `demo-mesh/.gitops/work` terminal, set `maxConnections` to `1` and `http1MaxPendingRequests` to `0` in `destinationrules/ledger-service.json`, then `git commit -am "lower ledger pool" && git push`. Within one interval (10 s) the mesh status line shows `last change: … (gitops <sha7>, …)`.
+   > "This time Git is the source of truth. A controller syncs it to the mesh, like Argo CD with self-heal on."
+2. **The incident (30–45 s).** Tab `/incidents/LIVE`: the cause names `DestinationRule/ledger-service`, the field, old → new, the commit SHA and its author. The plan proposes a Git roll-back.
+3. **Approve the plan (20 s).** **Approve as platform-engineer**, **Acting as** `platform-demo`, keep the reason, **Approve and run**. The incident stays EXECUTING, and a **GitOps remediation** card appears.
+   > "The platform did not touch the running mesh. It opened a pull request."
+4. **The PR card (30 s).** It shows `PR #N on ops/…`, the diff (`- …maxConnections: 1`, `+ …maxConnections: 200`), the head SHA, and **CI · passed** with the `validate-mesh` check.
+5. **Merge approval (20 s).** In the card, **Approve merge** as `platform-demo`, with a reason.
+   > "A second human decision, bound to this exact head SHA. A new push would clear it. An agent cannot do this."
+6. **Sync (10–30 s).** The card's steps fill in: **Merged** `<sha>`, then **Synced** `demo-mesh-sync applied <rev>`. Commit, merge and sync times are kept apart. Only now does the incident move to VERIFYING.
+7. **Verify, close (30–60 s).** **Verify** measures recovery from snapshots published after the sync; if it is not measured yet, wait 30 s and verify again. Then **Close incident**.
+   > "A green CI or a merge is not recovery. Users recovering is."
+
+**Self-heal ownership moment (30 s, optional).** In the editor, set `maxConnections` to `1` in `demo-mesh/.state/cluster/mesh/destinationrules/ledger-service.json` (the live "cluster": this is a `kubectl edit`) and save. About 5 s later the file shows `200` again: the controller re-applied Git.
+
+> "Anything written live is undone the same way. That is why the platform refuses to fix a GitOps-owned object live, and goes through Git."
+
+If a GitOps incident's plan lists a direct live patch, running it is refused with `409 GITOPS_OWNED` ("… is managed by demo-mesh-sync from local/demo-mesh-mesh …: the platform does not change GitOps-owned live state directly"). `pnpm check:gitops` (its step 4) shows the same refusal. Do not run it on stage.
+
 ---
 
 ## 5. Section 13 coverage
@@ -307,6 +331,12 @@ Afterwards, if `git status demo-mesh/` still lists the file, run `git checkout -
 | Live segment: no incident 60 s after the break | Check the mesh terminal: is it publishing (a `RUN-LIVE-…` per line)? If not, or if `/incidents/LIVE` is not updating, undo the edit (`git checkout -- demo-mesh/`) and fall back to scenario A: `/?s=A`, `/incidents/A`. Say "same failure, recorded". |
 | Live segment: the remediator reports `failed` ("the world changed") or no cyan line after 10 s | Someone edited the file again after the plan, or the mesh runs with `--no-remediate`. Undo the edit yourself (`git checkout -- demo-mesh/`), show errors dropping in the next status lines, and move on to scenario A for the approve/verify story. |
 | Live segment: `403 ROLE_REQUIRED` | Pick the role the hint names: `platform-demo` for mesh objects, `owner-demo` for a code change. |
+| GitOps segment: no incident 60 s after the push | Is the mesh running with `--gitops`, and did `git push` succeed? `/settings/gitops` must show the controller reporting (not stale). Otherwise fall back to scenario A: "same failure, recorded". |
+| GitOps segment: no PR card after **Approve and run** | The repo is not connected or not enabled, or the file's folder is not in Managed paths. Fix it at `/settings/gitops`, then break again with a new commit. Otherwise tell the story on scenario A. |
+| GitOps segment: the card stays on "Opening a PR", or CI never finishes | The worker is not running. Start `pnpm worker`; `curl -s localhost:3000/api/readyz` names the GitOps problem under `gitops`. |
+| GitOps segment: **Approve merge** gives `409 STALE_HEAD` | The PR head changed. Reload the page and approve the new head. |
+| GitOps segment: merged, but the card says "Sync delayed" | The controller has not reported the merge yet (paused, or the sync window is closed). Wait one interval and watch the mesh terminal. Say "merged is not synced: we wait for the controller". |
+| GitOps segment: Git `main` still broken after a rehearsal | In `demo-mesh/.gitops/work`: `git pull`, set the values back (200 and 1024), commit and push. Or stop the mesh, run `pnpm mesh:gitops-init --reset`, and connect the repo again. |
 | Wi-Fi or projector trouble | Everything runs on localhost; nothing needs the internet except a real Gemini call, which falls back to rules. |
 
 ## 7. Likely judge questions

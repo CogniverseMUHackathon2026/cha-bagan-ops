@@ -126,15 +126,20 @@ export interface ReviewSource {
   incidentId: string;
   scenarioId: string;
   status: string;
+  /** RESOLVED incident records in the store (every replay, not just each scenario's latest run), read up to a cap. */
   resolvedCount: number;
+  /** True when the store holds at least the cap, so the count is a floor ("50+"). */
+  resolvedCapped?: boolean;
   note: string | null;
 }
+
+const RESOLVED_CAP = 50;
 
 /** The newest RESOLVED incident from the event-sourced store, reviewed from its own records (read only). */
 async function reviewOfResolvedIncident(): Promise<{ review: PostIncidentReview; source: ReviewSource } | { review: null; note: string }> {
   try {
     const ctx = await getIncidentCtx();
-    const resolved = await ctx.incidents.list({ status: "RESOLVED", limit: 50 });
+    const resolved = await ctx.incidents.list({ status: "RESOLVED", limit: RESOLVED_CAP });
     const row = resolved[0];
     if (!row) return { review: null, note: "No incident has been resolved yet, so the review below is generated from the replay of scenario A." };
     const l = await loadIncident(ctx, row.id);
@@ -162,7 +167,7 @@ async function reviewOfResolvedIncident(): Promise<{ review: PostIncidentReview;
     });
     return {
       review,
-      source: { kind: "incident", incidentId: row.id, scenarioId: row.scenarioId, status: row.status, resolvedCount: resolved.length, note: null },
+      source: { kind: "incident", incidentId: row.id, scenarioId: row.scenarioId, status: row.status, resolvedCount: resolved.length, resolvedCapped: resolved.length >= RESOLVED_CAP, note: null },
     };
   } catch (err) {
     console.error("[reliability] incident store unavailable for the review", err);

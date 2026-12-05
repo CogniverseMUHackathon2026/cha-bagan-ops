@@ -1,0 +1,71 @@
+PASS  Plan ordered least → most invasive
+      Not proposed: restarting or scaling payments-api; it shows the symptom but is not the cause. | Not proposed: more retries; they add load to a saturated connection pool. | 1. Roll back: Revert a41f9c2 through Git | 2. Roll back: Patch live DestinationRule/ledger-service back to 200 | 3. Escalate to a human: Escalate to a human with the evidence bundle
+PASS  First step is not a restart of payments-api
+PASS  Every action carries idempotency class + reversibility + blast radius
+PASS  A: rollback of a human change 8 min ago → requires approval
+      requires_approval (platform-engineer) · Held for approval by a platform-engineer. farhana.akter@kolapata.example, merged by rakib.hasan@kolapata.example changed DestinationRule/ledger-service (trafficPolicy.connectionPool.tcp.maxConnections: 200 → 20) 8 min ago, synced 6 min ago (< 30 min). A human owns this change: propose and wait. Autonomy L2: a named human must approve this exact action and its arguments
+      [1] human_recency: HOLD — farhana.akter@kolapata.example, merged by rakib.hasan@kolapata.example changed DestinationRule/ledger-service (trafficPolicy.connectionPool.tcp.maxConnections: 200 → 20) 8 min ago, synced 6 min ago (< 30 min). A human owns this change: propose and wait.
+      [2] emergency: PASS — Message "hotfix: cap ledger upstream connections during freeze" hints at intent but does not match the declared pattern ^EMERGENCY-; read as evidence, not as a declaration
+      [3] self_heal: PASS — No GitOps controller owns the target
+      [4] sync_window: PASS — No closed sync window applies
+      [5] idempotency: PASS — Idempotent and reversible: revert the revert; Git keeps the full history
+      [6] blast_radius: PASS — Limited to one field of DestinationRule/ledger-service
+      [7] autonomy: HOLD — Autonomy L2: a named human must approve this exact action and its arguments
+      [8] approval: HOLD — Needs approval from a platform-engineer: Recent human change, Autonomy level
+PASS  A: 'hotfix' read as ambiguous evidence, not an emergency
+PASS  F: EMERGENCY- change 22 min ago is not auto-reverted even at L3 → requires approval
+      requires_approval · Held for approval by a platform-engineer. tanvir.hossain@kolapata.example, merged by tanvir.hossain@kolapata.example changed DestinationRule/ledger-service (trafficPolicy.connectionPool.tcp.maxConnections: 200 → 20) 22 min ago, synced 20 min ago (< 30 min). A human owns this change: propose and wait. commit 7c3e1d9 message "EMERGENCY-4471: cap ledger upstream connections, ledger DB saturated by settlement batch" matches ^EMERGENCY-; emergency change record CHG-4471 is open. Deliberate mitigation by tanvir.hossain@kolapata.example: never auto-reverted.
+PASS  F: reason names the author and the age
+PASS  G: live patch on a self-healed path → refused + escalate, naming argocd-mesh
+      Refused by Self-healing controller ownership: argocd-mesh has self-heal on infra/mesh/destinationrules/ledger-service.yaml and re-applies Git every ~30 s. Applying Patch live DestinationRule/ledger-service back to 200 to the live cluster would be reverted and flap. Refusing: two controllers would contend for DestinationRule/ledger-service. Remediate through Git instead.
+PASS  G: the same fix through Git is not refused (it waits for approval + CI)
+      Held for approval by a platform-engineer. Git remediation (R11) always needs human approval and CI, even at L3
+PASS  Bot change 3h ago, self-heal off, L3 → executes autonomously
+      Cleared every guard at L3: runs within guardrails, then reports
+PASS  Same action at L2 → held for approval
+      Held for approval by a platform-engineer. Autonomy L2: a named human must approve this exact action and its arguments
+PASS  Same action at L2 with a matching human approval → executes (approved)
+      Approved by rakib.hasan@kolapata.example (platform-engineer). Held by autonomy; the approval covers this exact action and arguments.
+PASS  Approval for different arguments does not count
+PASS  Human approval from the wrong role (sre-on-call for a DestinationRule) is refused by the core approval guard
+      Approval by sre-demo (sre-on-call) does not count: DestinationRule changes need a platform-engineer
+PASS  Approval timeout → refused + escalate, never auto-approved
+      Refused by Human approval: No approval within 15 min of the request; escalating (approval is never automatic)
+PASS  Kill switch → refused (L0)
+      Refused by Autonomy level: Kill switch is on: every incident is at L0 (observe only)
+PASS  Closure before verification → refused, refusal recorded as an event, status stays VERIFYING
+      VERIFICATION_REQUIRED: Closure refused: record a verified recovery first
+PASS  Agent cannot close (human act)
+PASS  Verified closure records budget; reopen preserves the original closure
+      status=ATTRIBUTING closures=1 events=18
+PASS  Human declines the claimed cause while PLANNING → NEEDS_REVIEW, decision recorded
+      status=NEEDS_REVIEW 
+PASS  A human escalates a pending approval → ESCALATED; the agent cannot (only approval_timeout can)
+      human→ESCALATED, agent→AWAITING_APPROVAL
+PASS  Re-plan while PLANNING is the plan command: new version replaces the old, no status change
+      {"planId":"PLAN-010","summary":"raise the pool via Git","command":"plan","replan":true,"replaces":"PLAN-009"}
+PASS  Invalid transition (approve while DETECTED) → INVALID_TRANSITION naming the status
+      INVALID_TRANSITION: Cannot approve while the incident is DETECTED; allowed now: start_attribution
+PASS  State rebuilt from events matches (event sourcing)
+PASS  Processing vs decision state kept apart
+      attribution generated by agent is not a human-confirmed cause
+PASS  M: cause removed, symptom persists → not recovered, hold load shedding
+      Cause removed, symptom persists: error rate 8.000% > 0.100% (retries may be sustaining the overload)
+PASS  Recovered only after the hold period
+      Error rate 0.040% ≤ 0.100% for 300 s (hold 300 s)
+PASS  At target but hold not elapsed → keep watching
+      At target for 0 s, waiting for the 300 s hold
+PASS  Same key twice → one effect, two records (executed + replayed)
+      effects=1 events=action_executed,action_replayed
+PASS  Same key, different arguments → refused
+PASS  Two concurrent identical submissions → one effect
+      results: executed, IN_PROGRESS
+PASS  H: saga fails at verify → compensations run in reverse, escalate
+      run:safety_check:ok → run:open_revert_pr:ok → run:human_approval_and_ci:ok → run:sync_confirmed:ok → run:verify:fail → compensate:sync_confirmed:ok → compensate:open_revert_pr:ok
+PASS  H: the same plan is not retried (loop detected) → escalate
+      This exact plan already failed 1×; repeating it would be a loop
+PASS  H: attempt budget exhausted → escalate
+      3 remediation attempts failed (limit 3); a human owns this now
+
+All safety/lifecycle checks passed.
+exit=0

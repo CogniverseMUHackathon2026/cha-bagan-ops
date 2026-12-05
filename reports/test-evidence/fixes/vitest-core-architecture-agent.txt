@@ -1,0 +1,50 @@
+
+ RUN  v5.1.2 D:/CODING/MU-hackathon
+
+ ❯ tests/core/pipeline-split.test.ts (50 tests | 1 failed) 113091ms
+   ❯ the app's two pipeline halves equal the previous hand-written analysis and console view (50)
+     × scenario N: analysis (via the four change sources), plan and gates are identical 2251ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/core/pipeline-split.test.ts > the app's two pipeline halves equal the previous hand-written analysis and console view > scenario N: analysis (via the four change sources), plan and gates are identical
+AssertionError: expected { edge: { …(16) }, …(12) } to deeply equal { edge: { …(16) }, …(12) }
+
+- Expected
++ Received
+
+@@ -857,11 +857,11 @@
+      "basis": [
+        "user-visible error rate 0.030% (9 of 30,000)",
+        "internal attempt error rate 0.03%",
+        "burn 0.3× (60m) / 0.3× (5m)",
+      ],
+-     "reason": "Anomaly with no measured user-visible budget burn (0.3×, below every tier). Cause not yet attributed (UNATTRIBUTED): the evidence does not support a specific cause — no metric series supports the mechanism; no log line supports the mechanism; no trace span for a failing request (traces may be sampled out).",
+-     "severity": "SEV-3",
++     "reason": "Latency SLI (≤ 500 ms, objective 99.00%) fires at tier 1: 19.83% of user requests slow, burn 19.8× over 60 min and 19.8× over 5 min vs 14.4×; availability burn 0.3× pages nobody. Degradation confined to /v1/payments/refund, /v1/payments/charge (unaffected: /v1/payments/status); slow pods ledger-service-513e5-13848 (readiness green), ledger-service-513e5-c7ee5 (readiness green). Cause not yet attributed (UNATTRIBUTED): the evidence does not support a specific cause — no metric series supports the mechanism; no log line supports the mechanism; no trace span for a failing request (traces may be sampled out).",
++     "severity": "SEV-2",
+      "threshold": 14.4,
+      "unattributed": true,
+    },
+  }
+
+ ❯ tests/core/pipeline-split.test.ts:231:33
+    229|       const want = before(s, s.revisions, autonomy, killSwitch);
+    230|       const got = after(s, search.revisions, autonomy, killSwitch);
+    231|       expect(plain(got.result)).toEqual(plain(want));
+       |                                 ^
+    232|       // the whole six-stage chain agrees with its two halves
+    233|       const whole = analyzeIncident(
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 12 passed (13)
+      Tests  1 failed | 604 passed (605)
+   Start at  05:59:33
+   Duration  179.59s (tests 87%, import 12%)
+
+    Isolate  13 workers spawned · ~938ms startup each (spawn + environment, per file)
+             at least ~11.26s faster with isolate: false — reuses workers across files instead of one per file
+
+exit=1

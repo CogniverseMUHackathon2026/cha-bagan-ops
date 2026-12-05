@@ -30,7 +30,7 @@ import {
   type StepResult,
 } from "@ops/core";
 import type { Sql } from "../db/client";
-import { objectRefOf, type SimulatedCluster } from "./simulatedCluster";
+import { atomically, objectRefOf, type SimulatedCluster } from "./simulatedCluster";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -274,11 +274,17 @@ export class GitPullRequestRemediation implements Remediation {
     if (cur.status !== "merged" && cur.status !== "synced") return { ok: false, detail: `PR #${pr.number} is ${cur.status}; nothing to sync` };
     const controller = this.o.controller ?? "gitops-controller";
     const applied: string[] = [];
-    for (const d of cur.diff) {
-      const r = await this.o.cluster.set(cur.objectRef || pr.objectRef, d.field, d.to, pr.idempotencyKey, "gitops_sync", controller);
-      applied.push(`${d.field} ${r.before ?? "?"} → ${r.after}`);
-    }
-    await this.prs.setStatus(pr.number, "synced");
+    // One merge is one sync: every field of the diff and the PR's "synced" mark commit together. An executor killed
+    // half-way (R17 kill drill) leaves the PR merged and the cluster untouched, so the retry that takes its lease
+    // over passes the precondition and finishes the sync, instead of finding half a revert and escalating.
+    await atomically(this.o.sql, async (tx) => {
+      const cluster = this.o.cluster.withSql(tx);
+      for (const d of cur.diff) {
+        const r = await cluster.set(cur.objectRef || pr.objectRef, d.field, d.to, pr.idempotencyKey, "gitops_sync", controller);
+        applied.push(`${d.field} ${r.before ?? "?"} → ${r.after}`);
+      }
+      await new GitPullRequestStore(tx).setStatus(pr.number, "synced");
+    });
     return { ok: true, detail: `${controller} synced merge ${cur.mergeSha ?? ""} of PR #${pr.number}: ${applied.join("; ")}`, data: { applied } };
   }
 

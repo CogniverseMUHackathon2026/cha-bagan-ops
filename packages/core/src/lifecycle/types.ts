@@ -45,7 +45,11 @@ export type IncidentEventType =
   | "approval_decided"
   | "verification_failed"
   | "incident_reopened"
-  | "transition_refused";
+  | "transition_refused"
+  // GitOps remediation (R11 real Git path): an asynchronously started remediation and its sub-aggregate transitions.
+  // fold() ignores both; the incident lifecycle still moves only through its commands.
+  | "remediation_started"
+  | "gitops_remediation";
 
 export interface IncidentEvent<P = Record<string, unknown>> {
   id: string;

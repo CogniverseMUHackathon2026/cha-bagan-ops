@@ -144,6 +144,18 @@ function fitFor(rev: ConfigRevision, m: MechanismContext, target: string | null)
           ? { fit: "direct", reason: `${f} sets the per-route deadline to ${m.upstream}; UT/504 means it expired` }
           : wrongTarget("Timeout change");
       }
+      // A lowered concurrency cap with a pending queue left open does not overflow (UO): calls wait in the queue for a
+      // connection until the route deadline expires (UT/504). Only caps on concurrent work qualify, not the queue size.
+      if (kind === "DestinationRule" && /connectionPool\.(tcp\.maxConnections|http\.http2MaxRequests)$/.test(f)) {
+        if (!onUpstream) return wrongTarget("Connection-pool change");
+        if (lowered(rev) === false) return raisedLimit();
+        if (lowered(rev) === true) {
+          return {
+            fit: "direct",
+            reason: `${f} ${rev.previousValue} → ${rev.currentValue} caps concurrent calls to ${m.upstream}; with the pending queue still open, calls wait for a connection until the deadline expires (UT/504) instead of overflowing (UO)`,
+          };
+        }
+      }
       break;
     case "rate_limited":
       if (kind === "EnvoyFilter" || /rate_?limit|token_bucket/i.test(f)) {
@@ -235,9 +247,18 @@ export function rankCandidates(revisions: ConfigRevision[], m: MechanismContext)
       },
     } satisfies RankedCandidate;
   });
+  // A revision whose field a later revision overwrote is no longer the value in force: with equal fit, the revision
+  // still in force ranks first. (A live window can still hold failures from an earlier break of the same field, which
+  // would otherwise make the overwritten revision look closest "before onset".)
+  const fieldKey = (r: ConfigRevision) => `${r.objectKind}/${r.objectName}/${r.field}`;
+  const effective = (r: ConfigRevision) => r.syncedAtMs ?? r.mergedAtMs ?? r.committedAtMs;
+  const latestByField = new Map<string, number>();
+  for (const r of revisions) latestByField.set(fieldKey(r), Math.max(latestByField.get(fieldKey(r)) ?? -Infinity, effective(r)));
+  const superseded = (r: ConfigRevision) => effective(r) < (latestByField.get(fieldKey(r)) ?? -Infinity);
   scored.sort(
     (a, b) =>
       FIT_SCORE[b.fit] - FIT_SCORE[a.fit] ||
+      Number(superseded(a.revision)) - Number(superseded(b.revision)) ||
       Number(b.timing.beforeOnset) - Number(a.timing.beforeOnset) ||
       Math.abs(a.timing.minutesBeforeOnset) - Math.abs(b.timing.minutesBeforeOnset),
   );

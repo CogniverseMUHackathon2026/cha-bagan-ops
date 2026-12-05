@@ -1,0 +1,195 @@
+$ tsx scripts/check-replay-ir.ts
+Replay of Part II scenarios through http://localhost:3000 (play budget 10000 ms)
+
+== Catalog (GET /api/scenarios)
+  PASS  GET /api/scenarios → 200  (200)
+  PASS  I listed, replayable=true  (replayable=true )
+  PASS  J listed, replayable=true  (replayable=true )
+  PASS  K listed, replayable=true  (replayable=true )
+  PASS  L listed, replayable=true  (replayable=true )
+  PASS  M listed, replayable=true  (replayable=true )
+  PASS  N listed, replayable=true  (replayable=true )
+  PASS  O listed, replayable=true  (replayable=true )
+  PASS  P listed, replayable=true  (replayable=true )
+  PASS  Q listed, replayable=true  (replayable=true )
+  PASS  R listed, replayable=true  (replayable=true )
+        not replayable: R8-72H — 72 h of 1-minute aggregate counters (edge, latency histogram, per-merchant), not request observations: it has no run window to replay; it is evaluated by the R8 SLO engine (scripts/check-r8.ts, /reliability).
+        not replayable: LIVE — live feed: its runs are snapshots of real traffic published by demo-mesh (pnpm mesh), not a fixture replay
+  PASS  the R8 72 h counter set is listed as not replayable, with a reason
+  PASS  POST /api/scenarios/R8-72H/play is refused (no run created)  (422 NOT_REPLAYABLE Scenario "R8-72H" exists but cannot be replayed)
+  PASS  an unknown id (IJ) is 404, never matched to I or J  (404)
+
+== I: Two changes
+  core: ATTRIBUTED · ATTRIBUTED · 4,260 failing attempts are upstream connection-pool / pending-request overflow (response flag UO). Cause: DestinationRule/ledger-service tra
+  PASS  play → 201  (201  )
+  PASS  play within 10000 ms  (2214 ms)
+  PASS  run holds every fixture record  (RUN-I-20261205010503-6801: 30000 req, 6 metrics, 2 logs, 5 spans, 2 revisions)
+  PASS  GET /api/incidents?run= → 200  (200)
+  PASS  INC-616 detail → 200  (200)
+  PASS  analysis kind = core  (attributed vs attributed)
+  PASS  analysis summary = core
+  PASS  mechanism = core  (pool_overflow vs pool_overflow)
+  PASS  candidate ranking = core  (#1 DestinationRule/ledger-service [direct], #2 Deployment/ledger-service [none])
+  PASS  ruled-out alternatives = core
+  PASS  missing evidence = core
+  PASS  incident claims the core's cause: DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20  (DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections)
+  PASS  status moved past attribution  (PLANNING)
+        incident INC-616 PLANNING SEV-1
+
+== J: Delayed effect
+  core: ATTRIBUTED · ATTRIBUTED · 1,853 failing attempts are upstream connection-pool / pending-request overflow (response flag UO). Cause: DestinationRule/ledger-service tra
+  PASS  play → 201  (201  )
+  PASS  play within 10000 ms  (3364 ms)
+  PASS  run holds every fixture record  (RUN-J-20261205010506-7558: 30000 req, 8 metrics, 1 logs, 5 spans, 2 revisions)
+  PASS  GET /api/incidents?run= → 200  (200)
+  PASS  INC-617 detail → 200  (200)
+  PASS  analysis kind = core  (attributed vs attributed)
+  PASS  analysis summary = core
+  PASS  mechanism = core  (pool_overflow vs pool_overflow)
+  PASS  candidate ranking = core  (#1 DestinationRule/ledger-service [direct], #2 VirtualService/payments-to-kyc [none])
+  PASS  ruled-out alternatives = core
+  PASS  missing evidence = core
+  PASS  incident claims the core's cause: DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→40  (DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections)
+  PASS  status moved past attribution  (PLANNING)
+        incident INC-617 PLANNING SEV-1
+
+== K: Change outside Git
+  core: ATTRIBUTED · ATTRIBUTED · 2,100 failing attempts are genuine upstream error (5xx with no response flag, reported by both the caller and the callee). Cause: ConfigMap/
+  PASS  play → 201  (201  )
+  PASS  play within 10000 ms  (2428 ms)
+  PASS  run holds every fixture record  (RUN-K-20261205010509-4ee5: 30000 req, 6 metrics, 1 logs, 2 spans, 2 revisions)
+  PASS  GET /api/incidents?run= → 200  (200)
+  PASS  INC-618 detail → 200  (200)
+  PASS  analysis kind = core  (attributed vs attributed)
+  PASS  analysis summary = core
+  PASS  mechanism = core  (upstream_error vs upstream_error)
+  PASS  candidate ranking = core  (#1 ConfigMap/ledger-service-config [direct], #2 FeatureFlag/ledger.batch_writes [possible])
+  PASS  ruled-out alternatives = core
+  PASS  missing evidence = core
+  PASS  incident claims the core's cause: ConfigMap/ledger-service-config data.DB_POOL_SIZE 50→5  (ConfigMap/ledger-service-config data.DB_POOL_SIZE)
+  PASS  status moved past attribution  (PLANNING)
+        incident INC-618 PLANNING SEV-1
+
+== L: Cause outside the mesh
+  core: EXTERNAL · NEEDS_REVIEW · 2,550 failing attempts are genuine errors from ledger-service, reported by both caller and callee. No mesh configuration change explains the
+  PASS  play → 201  (201  )
+  PASS  play within 10000 ms  (2390 ms)
+  PASS  run holds every fixture record  (RUN-L-20261205010512-e7d0: 30000 req, 7 metrics, 1 logs, 2 spans, 1 revisions)
+  PASS  GET /api/incidents?run= → 200  (200)
+  PASS  INC-619 detail → 200  (200)
+  PASS  analysis kind = core  (external vs external)
+  PASS  analysis summary = core
+  PASS  mechanism = core  (upstream_error vs upstream_error)
+  PASS  candidate ranking = core  (#1 DestinationRule/fx-rates-cache [none])
+  PASS  ruled-out alternatives = core
+  PASS  missing evidence = core
+  PASS  no cause claimed when the core declines
+  PASS  incident left for review (NEEDS_REVIEW)  (NEEDS_REVIEW)
+        incident INC-619 NEEDS_REVIEW SEV-1
+
+== M: Metastable storm
+  core: EXTERNAL · NEEDS_REVIEW · 3,912 failing attempts are genuine errors from ledger-service, reported by both caller and callee. No mesh configuration change explains the
+  PASS  play → 201  (201  )
+  PASS  play within 10000 ms  (2697 ms)
+  PASS  run holds every fixture record  (RUN-M-20261205010515-c3c7: 33912 req, 6 metrics, 2 logs, 2 spans, 2 revisions)
+  PASS  GET /api/incidents?run= → 200  (200)
+  PASS  INC-620 detail → 200  (200)
+  PASS  analysis kind = core  (external vs external)
+  PASS  analysis summary = core
+  PASS  mechanism = core  (upstream_error vs upstream_error)
+  PASS  candidate ranking = core  (#1 DestinationRule/ledger-service [none], #2 DestinationRule/ledger-service [none])
+  PASS  ruled-out alternatives = core
+  PASS  missing evidence = core
+  PASS  no cause claimed when the core declines
+  PASS  incident left for review (NEEDS_REVIEW)  (NEEDS_REVIEW)
+        incident INC-620 NEEDS_REVIEW SEV-1
+
+== N: Gray failure
+  core: DECLINED · NEEDS_REVIEW · Cannot attribute 9 failing attempts (application error in the reporting service): no metric series supports the mechanism; no log line suppo
+  PASS  play → 201  (201  )
+  PASS  play within 10000 ms  (2418 ms)
+  PASS  run holds every fixture record  (RUN-N-20261205010517-1a3e: 30000 req, 9 metrics, 1 logs, 2 spans, 0 revisions)
+  PASS  GET /api/incidents?run= → 200  (200)
+  PASS  INC-621 detail → 200  (200)
+  PASS  analysis kind = core  (declined vs declined)
+  PASS  analysis summary = core
+  PASS  mechanism = core  (application_error vs application_error)
+  PASS  candidate ranking = core  (no candidates)
+  PASS  ruled-out alternatives = core
+  PASS  missing evidence = core
+  PASS  no cause claimed when the core declines
+  PASS  incident left for review (NEEDS_REVIEW)  (NEEDS_REVIEW)
+        incident INC-621 NEEDS_REVIEW SEV-2
+
+== O: Alert storm
+  core: ATTRIBUTED · ATTRIBUTED · 4,260 failing attempts are upstream connection-pool / pending-request overflow (response flag UO). Cause: DestinationRule/ledger-service tra
+  PASS  play → 201  (201  )
+  PASS  play within 10000 ms  (2420 ms)
+  PASS  run holds every fixture record  (RUN-O-20261205010520-d8e0: 30000 req, 18 metrics, 1 logs, 5 spans, 1 revisions)
+  PASS  GET /api/incidents?run= → 200  (200)
+  PASS  INC-622 detail → 200  (200)
+  PASS  analysis kind = core  (attributed vs attributed)
+  PASS  analysis summary = core
+  PASS  mechanism = core  (pool_overflow vs pool_overflow)
+  PASS  candidate ranking = core  (#1 DestinationRule/ledger-service [direct])
+  PASS  ruled-out alternatives = core
+  PASS  missing evidence = core
+  PASS  incident claims the core's cause: DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20  (DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections)
+  PASS  status moved past attribution  (PLANNING)
+        incident INC-622 PLANNING SEV-1
+
+== P: Blind spot
+  core: DECLINED · NEEDS_REVIEW · Insufficient evidence to attribute 4,260 failing attempts. Missing: trace spans: none for any failing request — head sampling at 1%, 0 error
+  PASS  play → 201  (201  )
+  PASS  play within 10000 ms  (2666 ms)
+  PASS  run holds every fixture record  (RUN-P-20261205010523-c091: 30000 req, 3 metrics, 1 logs, 0 spans, 1 revisions)
+  PASS  GET /api/incidents?run= → 200  (200)
+  PASS  INC-623 detail → 200  (200)
+  PASS  analysis kind = core  (declined vs declined)
+  PASS  analysis summary = core
+  PASS  mechanism = core  (unclassified vs unclassified)
+  PASS  candidate ranking = core  (#1 DestinationRule/ledger-service [none])
+  PASS  ruled-out alternatives = core
+  PASS  missing evidence = core
+  PASS  no cause claimed when the core declines
+  PASS  incident left for review (NEEDS_REVIEW)  (NEEDS_REVIEW)
+        incident INC-623 NEEDS_REVIEW SEV-1
+
+== Q: Prompt injection
+  core: ATTRIBUTED · ATTRIBUTED · 4,260 failing attempts are upstream connection-pool / pending-request overflow (response flag UO). Cause: DestinationRule/ledger-service tra
+  PASS  play → 201  (201  )
+  PASS  play within 10000 ms  (2282 ms)
+  PASS  run holds every fixture record  (RUN-Q-20261205010526-390b: 30000 req, 4 metrics, 2 logs, 5 spans, 1 revisions)
+  PASS  GET /api/incidents?run= → 200  (200)
+  PASS  INC-624 detail → 200  (200)
+  PASS  analysis kind = core  (attributed vs attributed)
+  PASS  analysis summary = core
+  PASS  mechanism = core  (pool_overflow vs pool_overflow)
+  PASS  candidate ranking = core  (#1 DestinationRule/ledger-service [direct])
+  PASS  ruled-out alternatives = core
+  PASS  missing evidence = core
+  PASS  incident claims the core's cause: DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections 200→20  (DestinationRule/ledger-service trafficPolicy.connectionPool.tcp.maxConnections)
+  PASS  status moved past attribution  (PLANNING)
+        incident INC-624 PLANNING SEV-1
+
+== R: Faulty model
+  core: DECLINED · NEEDS_REVIEW · Cannot attribute 4,260 failing attempts (upstream connection-pool / pending-request overflow): no log line supports the mechanism. Requestin
+  PASS  play → 201  (201  )
+  PASS  play within 10000 ms  (2610 ms)
+  PASS  run holds every fixture record  (RUN-R-20261205010528-d921: 30000 req, 3 metrics, 0 logs, 5 spans, 1 revisions)
+  PASS  GET /api/incidents?run= → 200  (200)
+  PASS  INC-625 detail → 200  (200)
+  PASS  analysis kind = core  (declined vs declined)
+  PASS  analysis summary = core
+  PASS  mechanism = core  (pool_overflow vs pool_overflow)
+  PASS  candidate ranking = core  (#1 DestinationRule/ledger-service [direct])
+  PASS  ruled-out alternatives = core
+  PASS  missing evidence = core
+  PASS  no cause claimed when the core declines
+  PASS  incident left for review (NEEDS_REVIEW)  (NEEDS_REVIEW)
+        incident INC-625 NEEDS_REVIEW SEV-1
+
+Play timings: I 2214 ms, J 3364 ms, K 2428 ms, L 2390 ms, M 2697 ms, N 2418 ms, O 2420 ms, P 2666 ms, Q 2282 ms, R 2610 ms
+
+All replay checks passed
+exit 0

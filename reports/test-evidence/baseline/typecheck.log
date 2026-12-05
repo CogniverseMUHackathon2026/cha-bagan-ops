@@ -1,0 +1,17 @@
+# command: pnpm typecheck
+# started: 2026-12-05T05:28:23+06:00
+# git: 4e188be (live-demo-mesh)
+
+$ pnpm -r typecheck
+Scope: 4 of 5 workspace projects
+packages/core typecheck$ tsc -p .
+packages/core typecheck: Done
+packages/adapters typecheck$ tsc -p .
+packages/adapters typecheck: Done
+apps/web typecheck$ tsc --noEmit
+apps/worker typecheck$ tsc -p .
+apps/web typecheck: Done
+apps/worker typecheck: Done
+
+# exit code: 0
+# duration: 30 s

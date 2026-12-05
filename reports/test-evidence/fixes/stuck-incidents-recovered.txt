@@ -1,0 +1,51 @@
+# Stuck incidents after the worker's stall sweep (captured 2026-12-04T23:56:30Z)
+
+## GET /api/incidents/<id> (status, last events)
+
+INC-079 status=ESCALATED updatedAt=2026-12-04T23:55:50.805Z
+  v12 status_changed actor=autoagent(human) recordedAt=2026-12-04T08:44:47.325Z to=EXECUTING
+  v13 incident_escalated actor=scheduler(system) recordedAt=2026-12-04T23:55:50.805Z trigger=stall_timeout stalledStatus=EXECUTING stalledMs=54663471 timeoutMs=900000 worker=worker-munnamiraz-17820
+     reason: Execution of ACT-1-2 did not complete: no progress for 911 min (bound 15 min); the action was never started (no idempotency reservation exists): the execute request never arrived. Escalated by the scheduler, the action was not re-run; a human resumes and re-plans.
+  v14 status_changed actor=scheduler(system) recordedAt=2026-12-04T23:55:50.805Z trigger=stall_timeout stalledStatus=EXECUTING stalledMs=54663471 timeoutMs=900000 worker=worker-munnamiraz-17820 to=ESCALATED
+     reason: Execution of ACT-1-2 did not complete: no progress for 911 min (bound 15 min); the action was never started (no idempotency reservation exists): the execute request never arrived. Escalated by the scheduler, the action was not re-run; a human resumes and re-plans.
+
+INC-098 status=ESCALATED updatedAt=2026-12-04T23:55:50.958Z
+  v14 correction_recorded actor=sre-demo(human) recordedAt=2026-12-04T08:48:56.300Z
+  v15 incident_escalated actor=scheduler(system) recordedAt=2026-12-04T23:55:50.958Z trigger=stall_timeout stalledStatus=EXECUTING stalledMs=54414496 timeoutMs=900000 worker=worker-munnamiraz-17820
+     reason: Execution of ACT-1-2 did not complete: no progress for 907 min (bound 15 min); the action was never started (no idempotency reservation exists): the execute request never arrived. Escalated by the scheduler, the action was not re-run; a human resumes and re-plans.
+  v16 status_changed actor=scheduler(system) recordedAt=2026-12-04T23:55:50.958Z trigger=stall_timeout stalledStatus=EXECUTING stalledMs=54414496 timeoutMs=900000 worker=worker-munnamiraz-17820 to=ESCALATED
+     reason: Execution of ACT-1-2 did not complete: no progress for 907 min (bound 15 min); the action was never started (no idempotency reservation exists): the execute request never arrived. Escalated by the scheduler, the action was not re-run; a human resumes and re-plans.
+
+INC-238 status=NEEDS_REVIEW updatedAt=2026-12-04T23:55:51.119Z
+  v19 status_changed actor=sre-demo(human) recordedAt=2026-12-04T09:38:55.769Z to=ATTRIBUTING
+     reason: UO errors are back at 3% since 20:40
+  v20 cause_declined actor=scheduler(system) recordedAt=2026-12-04T23:55:51.119Z trigger=stall_timeout stalledStatus=ATTRIBUTING stalledMs=51415027 timeoutMs=900000 worker=worker-munnamiraz-17820
+     reason: Attribution did not finish (the earlier cause EnvoyFilter/edge-local-ratelimit local_rate_limit.token_bucket.max_tokens was not re-confirmed): no progress for 857 min (bound 15 min); sent to human review by the scheduler.
+  v21 status_changed actor=scheduler(system) recordedAt=2026-12-04T23:55:51.119Z trigger=stall_timeout stalledStatus=ATTRIBUTING stalledMs=51415027 timeoutMs=900000 worker=worker-munnamiraz-17820 to=NEEDS_REVIEW
+     reason: Attribution did not finish (the earlier cause EnvoyFilter/edge-local-ratelimit local_rate_limit.token_bucket.max_tokens was not re-confirmed): no progress for 857 min (bound 15 min); sent to human review by the scheduler.
+
+## history_events (audit) rows written in the same transaction
+ entity_id |     event_type     |   actor   |              ts               |    trigger    |  to_status   
+-----------+--------------------+-----------+-------------------------------+---------------+--------------
+ INC-079   | incident_escalated | scheduler | 2026-12-04 23:55:50.805985+00 | stall_timeout | 
+ INC-079   | status_changed     | scheduler | 2026-12-04 23:55:50.805985+00 | stall_timeout | ESCALATED
+ INC-098   | incident_escalated | scheduler | 2026-12-04 23:55:50.958118+00 | stall_timeout | 
+ INC-098   | status_changed     | scheduler | 2026-12-04 23:55:50.958118+00 | stall_timeout | ESCALATED
+ INC-238   | cause_declined     | scheduler | 2026-12-04 23:55:51.119313+00 | stall_timeout | 
+ INC-238   | status_changed     | scheduler | 2026-12-04 23:55:51.119313+00 | stall_timeout | NEEDS_REVIEW
+(6 rows)
+
+## outbox notifications queued
+ aggregate_id |    topic     |           subject           | dispatched 
+--------------+--------------+-----------------------------+------------
+ INC-079      | notification | INC-079: incident escalated | t
+ INC-098      | notification | INC-098: incident escalated | t
+ INC-238      | notification | INC-238: cause declined     | t
+(3 rows)
+
+## any incident still in EXECUTING/ATTRIBUTING
+   id    |  status   |          updated_at           
+---------+-----------+-------------------------------
+ INC-502 | EXECUTING | 2026-12-04 23:51:28.938673+00
+(1 row)
+

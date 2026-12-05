@@ -8,8 +8,10 @@ import { burn, dateLong, hhmm, hhmmss, int, minutes, pct, pctSmart, who } from "
 import { runView } from "@/server/pages/data";
 import { liveIncidentFor, statusOf, type LiveIncident } from "@/server/pages/incidents";
 import type { RunView } from "@/server/view";
-import { isLiveFeed } from "@/server/scenarios";
+import { isLiveFeed, readFixtureIndex } from "@/server/scenarios";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { ScenarioNotice } from "@/components/pages/scenario-notice";
+import { scenarioState, unknownScenarioMessage } from "@/server/pages/scenario-state";
 
 export default function OverviewPage({ searchParams }: { searchParams: Promise<{ s?: string }> }) {
   return (
@@ -29,6 +31,15 @@ async function Overview({ searchParams }: { searchParams: Promise<{ s?: string }
     failure = err instanceof Error ? err.message : String(err);
   }
   if (!view && isLiveFeed(s)) return <LiveNotPublishing scenario={s} reason={failure} />;
+  // In the catalog but not a run (R8-72H, an ungenerated Part II fixture): say what it is, not "not in the index".
+  // Not in the catalog at all: the shared unknown-scenario notice (pnpm db:up / fixtures cannot help with a typo).
+  const state = !view && !failure ? scenarioState(readFixtureIndex(), s).kind : null;
+  if (state === "not-replayable" || state === "unknown")
+    return (
+      <div className="mx-auto max-w-[720px] px-8 py-24">
+        <ScenarioNotice id={s} hrefFor={(id) => `/?s=${id}`} className="" />
+      </div>
+    );
   if (!view) return <Unavailable scenario={s} reason={failure} />;
   // The real lifecycle status of this replay's incident (same record the incident page acts on).
   const quiet = view.severity.severity === "NONE" || view.attribution.kind === "none";
@@ -477,7 +488,7 @@ function Unavailable({ scenario, reason }: { scenario: string; reason: string | 
         We couldn&apos;t load this replay. <span className="muted">Nothing was changed.</span>
       </h1>
       <p className="mt-4 text-[14.5px] leading-relaxed text-ink-2">
-        {reason ?? `Scenario "${scenario}" is not in the fixture index.`} Start Postgres with <span className="mono">pnpm db:up</span>, generate
+        {reason ?? unknownScenarioMessage(scenario)} Start Postgres with <span className="mono">pnpm db:up</span>, generate
         fixtures with <span className="mono">pnpm fixtures</span>, then reload.
       </p>
       <Link href="/?s=A" className="btn btn-outline mt-6">

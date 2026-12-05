@@ -259,6 +259,12 @@ node scripts/serve-cluster.mjs --stub           # stand-in servers: test nginx w
 
 **Kill-one drill (verified with `--stub`, 2026-12-04):** after `kill 3001`, the first two requests failed over within the same request (`X-Upstream-Instance: …:3001, …:3002`, still 200). nginx then marked 3001 down and sent everything to 3002, with every response 200.
 
+**Real kill-one drill (automated, opt-in, 2026-12-05):** with both `next start` instances up behind nginx, `tests/chaos/chaos.test.ts` (block "chaos R17") kills one instance while it is provably inside a Git-revert execution. It checks that nginx keeps every GET 2xx through the survivor, that the retry with the same key gets `409 IN_PROGRESS` until the dead executor's lease runs out, and that it is then applied exactly once (lease recovery). It then restarts the instance with `serve-cluster.mjs start`. Next 16 builds dev into `.next/dev`, so the production build no longer clashes with a running `next dev`. Evidence and results are in `reports/test-evidence/load-balancer/SUMMARY.md`.
+
+```bash
+CHAOS_LB=1 CHAOS_LB_EVIDENCE_DIR=reports/test-evidence/load-balancer env -u NODE_ENV pnpm exec vitest run tests/chaos/chaos.test.ts -t R17
+```
+
 ## Query the backends directly (evidence links)
 
 ```bash
