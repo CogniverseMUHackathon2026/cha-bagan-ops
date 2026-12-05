@@ -49,7 +49,11 @@ export function isKnownScenario(id: string): boolean {
  */
 export function scenarioFrom(sp: Record<string, string | string[] | undefined>): string {
   const raw = Array.isArray(sp.s) ? sp.s[0] : sp.s;
-  if (raw === undefined || raw.trim() === "") return readFixtureIndex().scenarios[0]?.id ?? "A";
+  // No ?s=: the live feed when there is one (real traffic first; replays are opened from the Replay menu).
+  if (raw === undefined || raw.trim() === "") {
+    const all = readFixtureIndex().scenarios;
+    return all.find((x) => x.live)?.id ?? all[0]?.id ?? "A";
+  }
   return raw.trim().toUpperCase();
 }
 

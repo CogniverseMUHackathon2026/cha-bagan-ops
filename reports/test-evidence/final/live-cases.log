@@ -1,0 +1,38 @@
+$ tsx scripts/check-live-cases.ts "--quick" "route-timeout" "rate-limit" "db-pool" "db-slow" "code-bug"
+
+== route-timeout: VirtualService payments→ledger timeout 3s → 50ms ==
+  PASS  break: VirtualService payments→ledger timeout 3s → 50ms
+  PASS  incident opens: INC-657 after 25 s
+  PASS  blames the edit: VirtualService/payments-to-ledger http[0].timeout 3s→50ms
+  PASS  plan has a roll-back: ACT-1-1 "Revert audit-02be9de162 through Git"
+  PASS  human approval: platform-demo: 200  {"incident":{"id":"INC-657","number":657,"runId":"RUN-LIVE-20261205021039-d1d5","scenarioId":"LIVE","service":"payments-api","summary":"payments-api: 7.44% user-visible errors (174 of 2,338), SLO deci
+  PASS  execute → order: 201  {"replayed":false,"leaseRecovered":false,"outcome":{"status":"applied","detail":"PR #106 opened on revert/audit-02be9de162-inc-657 in k8s-audit/payments: http[0].timeout 50ms → 3s | PR #106: approved  order LRM-000011
+  PASS  demo-mesh applies it: applied: mesh/virtualservices/payments-to-ledger.json restored: timeout 50ms → 3s; recorded as CFG-L0024 by system:serviceaccount:payments:cha-bagan-ops
+  PASS  real file restored: identical to before the break
+  SKIP  measured recovery (--quick)
+
+== rate-limit: EnvoyFilter edge rate limit 200/100 → 5/5 tokens ==
+  PASS  break: EnvoyFilter edge rate limit 200/100 → 5/5 tokens
+  PASS  incident opens: INC-658 after 81 s
+  PASS  blames the edit: EnvoyFilter/edge-local-ratelimit local_rate_limit.token_bucket.max_tokens 200→5
+  PASS  plan has a roll-back: ACT-1-1 "Revert audit-612ec05229 through Git"
+  PASS  human approval: platform-demo: 200  {"incident":{"id":"INC-658","number":658,"runId":"RUN-LIVE-20261205021318-1687","scenarioId":"LIVE","service":"payments-api","summary":"payments-api: 0.00% user-visible errors (0 of 1,199), SLO decisi
+  PASS  execute → order: 201  {"replayed":false,"leaseRecovered":false,"outcome":{"status":"applied","detail":"PR #107 opened on revert/audit-612ec05229-inc-658 in k8s-audit/payments: local_rate_limit.token_bucket.max_tokens 5 → 2 order LRM-000012
+  PASS  demo-mesh applies it: applied: mesh/envoyfilters/edge-local-ratelimit.json restored: max_tokens 5 → 200; recorded as CFG-L0027 by system:serviceaccount:payments:cha-bagan-ops
+  FAIL  real file restored: differs from the original (partial revert; restored by this script at the end)
+  SKIP  measured recovery (--quick)
+
+== db-pool: ConfigMap ledger DB_POOL_SIZE 50 → 1 (ledger itself answers 503) ==
+  PASS  break: ConfigMap ledger DB_POOL_SIZE 50 → 1 (ledger itself answers 503)
+  PASS  incident opens: INC-659 after 76 s
+  PASS  blames the edit: ConfigMap/ledger-service-config data.DB_POOL_SIZE 50→1
+  PASS  plan has a roll-back: ACT-1-2 "Revert audit-8d415e8eb8 through Git"
+  PASS  human approval: sre-demo: 200  {"incident":{"id":"INC-659","number":659,"runId":"RUN-LIVE-20261205021554-1cc2","scenarioId":"LIVE","service":"payments-api","summary":"payments-api: 12.44% user-visible errors (293 of 2,355), SLO dec
+  PASS  execute → order: 201  {"replayed":false,"leaseRecovered":false,"outcome":{"status":"applied","detail":"PR #108 opened on revert/audit-8d415e8eb8-inc-659 in k8s-audit/payments: data.DB_POOL_SIZE 1 → 50 | PR #108: approved b order LRM-000013
+  PASS  demo-mesh applies it: applied: mesh/configmaps/ledger-service-config.json restored: DB_POOL_SIZE 1 → 50; recorded as CFG-L0030 by system:serviceaccount:payments:cha-bagan-ops
+  PASS  real file restored: identical to before the break
+  SKIP  measured recovery (--quick)
+
+== db-slow: ConfigMap ledger DB_QUERY_MS 60 → 4000 (slow ledger, 504 at the route timeout) ==
+  PASS  break: ConfigMap ledger DB_QUERY_MS 60 → 4000 (slow ledger, 504 at the route timeout)
+[ELIFECYCLE] Command failed with exit code 4294967295.

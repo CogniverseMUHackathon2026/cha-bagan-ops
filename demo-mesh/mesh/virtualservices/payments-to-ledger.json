@@ -11,7 +11,7 @@
     ],
     "http": [
       {
-        "timeout": "3s",
+        "timeout": "50s",
         "retries": {
           "attempts": 0,
           "perTryTimeout": "3s",

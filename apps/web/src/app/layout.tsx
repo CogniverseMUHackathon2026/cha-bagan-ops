@@ -18,7 +18,7 @@ const themeScript = `(function(){try{var t=localStorage.getItem('theme');if(!t){
 
 async function catalog() {
   "use cache";
-  return readFixtureIndex().scenarios.filter((s) => s.replayable !== false || s.live).map((s) => ({ id: s.id, title: s.title }));
+  return readFixtureIndex().scenarios.filter((s) => s.replayable !== false || s.live).map((s) => ({ id: s.id, title: s.title, ...(s.live ? { live: true } : {}) }));
 }
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -26,7 +26,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   return (
     <html lang="en" suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable}`}>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        {/* suppressHydrationWarning: browser extensions rewrite <head> scripts before React loads. */}
+        <script suppressHydrationWarning dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body className="min-h-dvh">
         <div className="flex">

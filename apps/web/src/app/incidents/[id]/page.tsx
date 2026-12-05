@@ -488,8 +488,8 @@ function IncidentBody({ v, live, settings, reasoning, orders = [] }: { v: RunVie
                 </div>
               </div>
               <ul className="px-5 pb-4 pt-2">
-                {att.ruledOut.map((r) => (
-                  <li key={r.alternative} className="flex gap-3 border-t border-line-2 py-3 first:border-0">
+                {att.ruledOut.map((r, i) => (
+                  <li key={`${i}:${r.alternative}`}className="flex gap-3 border-t border-line-2 py-3 first:border-0">
                     <XCircle size={16} className="mt-0.5 flex-none text-ink-4" />
                     <div>
                       <div className="text-[13px] font-semibold text-ink-2 line-through decoration-ink-4/60">{r.alternative}</div>

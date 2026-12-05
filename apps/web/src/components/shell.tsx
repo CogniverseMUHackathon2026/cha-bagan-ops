@@ -31,6 +31,8 @@ import { CONSOLE_HUMAN, LEVEL_SHORT, LEVELS, loadSettings, updateSettings, useSe
 export interface CatalogItem {
   id: string;
   title: string;
+  /** A live feed (real traffic), not a recorded replay. */
+  live?: boolean;
 }
 
 const NAV = [
@@ -58,7 +60,7 @@ function scenarioHref(path: string, search: string, id: string) {
   return `${path}?${q.toString()}`;
 }
 
-function useScenario() {
+function useScenario(catalog: CatalogItem[] = []) {
   const sp = useSearchParams();
   const path = usePathname();
   // /incidents/A names scenario A; /incidents/INC-482 names an incident, not a scenario: the incident page declares
@@ -66,7 +68,8 @@ function useScenario() {
   const route = path.startsWith("/incidents/") && path.split("/")[2] ? incidentRoute(path.split("/")[2]) : null;
   const fromPath = route?.kind === "scenario" ? route.id : null;
   const declared = usePageScenario(path);
-  return (fromPath ?? declared ?? sp.get("s") ?? "A").toUpperCase();
+  // No ?s=: the live feed when there is one, as the server pages default to.
+  return (fromPath ?? declared ?? sp.get("s") ?? catalog.find((c) => c.live)?.id ?? catalog[0]?.id ?? "A").toUpperCase();
 }
 
 /* ---------------- theme ---------------- */
@@ -100,7 +103,9 @@ export function ThemeToggle() {
  * Only scenarios in the catalog count (the ones /incidents lists): the store also holds incidents of scenarios that
  * the Incidents page does not show (e.g. reliability drills), and counting them made the badge disagree with it.
  */
-function useOpenIncidents(path: string, catalog: CatalogItem[]) {
+function useOpenIncidents(path: string, catalog: CatalogItem[], scenario: string) {
+  // In a live feed, count that feed's open incidents only (as /incidents?s=<feed> lists them); replays are hidden there.
+  const liveFeed = catalog.find((c) => c.id === scenario && c.live)?.id ?? null;
   const ids = catalog.map((c) => c.id).join(",");
   const [n, setN] = useState<number | null>(null);
   useEffect(() => {
@@ -109,6 +114,12 @@ function useOpenIncidents(path: string, catalog: CatalogItem[]) {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!live || !d) return;
+        if (liveFeed) {
+          // The last hour, as /incidents?s=<feed> lists by default.
+          const since = Date.now() - 60 * 60_000;
+          setN(((d.incidents ?? []) as { scenarioId: string; status: string; createdAt?: string }[]).filter((i) => i.scenarioId === liveFeed && i.status !== "RESOLVED" && Date.parse(i.createdAt ?? "") >= since).length);
+          return;
+        }
         const listed = new Set(ids.split(","));
         const latest = new Map<string, { runId: string; number: number; status: string }>();
         for (const i of (d.incidents ?? []) as { scenarioId: string; runId: string; number: number; status: string }[]) {
@@ -122,14 +133,14 @@ function useOpenIncidents(path: string, catalog: CatalogItem[]) {
     return () => {
       live = false;
     };
-  }, [path, ids]);
+  }, [path, ids, liveFeed]);
   return n;
 }
 
 export function Sidebar({ catalog }: { catalog: CatalogItem[] }) {
   const path = usePathname();
-  const s = useScenario();
-  const open = useOpenIncidents(path, catalog);
+  const s = useScenario(catalog);
+  const open = useOpenIncidents(path, catalog, s);
   return (
     <aside className="sticky top-0 flex h-dvh w-[232px] flex-none flex-col border-r border-line bg-canvas/70 px-3 pb-3 pt-4 backdrop-blur">
       <Link href={`/?s=${s}`} className="flex items-center gap-2.5 rounded-lg px-2 py-1">
@@ -319,7 +330,7 @@ function AutonomyCard({ path }: { path: string }) {
 
 /* ---------------- top bar ---------------- */
 export function Topbar({ catalog }: { catalog: CatalogItem[] }) {
-  const s = useScenario();
+  const s = useScenario(catalog);
   const path = usePathname();
   const search = useSearchParams().toString();
   const router = useRouter();

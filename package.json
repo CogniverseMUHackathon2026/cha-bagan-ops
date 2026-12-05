@@ -20,6 +20,7 @@
     "check:api-security": "tsx scripts/check-api-security.ts",
     "check:live": "tsx scripts/check-live-loop.ts",
     "check:gitops": "tsx scripts/check-gitops-loop.ts",
+    "check:live-cases": "tsx scripts/check-live-cases.ts",
     "check:replay": "tsx scripts/check-replay-ir.ts",
     "infra:up": "docker compose -f infra/docker-compose.observability.yml up -d",
     "test": "vitest run"

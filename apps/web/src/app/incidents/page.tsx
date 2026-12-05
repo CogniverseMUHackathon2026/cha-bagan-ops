@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { Siren } from "lucide-react";
 import { burn } from "@/lib/format";
-import { attempt } from "@/server/pages/data";
+import { attempt, scenarioFrom } from "@/server/pages/data";
 import { listIncidents } from "@/server/pages/incidents";
 import { ErrorState, PageFrame, PageHeader } from "@/components/pages/frame";
 import { IncidentTable, IncidentTableSkeleton } from "@/components/pages/incidents";
@@ -11,7 +11,9 @@ import { readFixtureIndex } from "@/server/scenarios";
 
 export const metadata = { title: "Incidents · Cha-Bagan Ops" };
 
-export default function IncidentsPage({ searchParams }: { searchParams: Promise<{ s?: string | string[] }> }) {
+type SP = Promise<{ s?: string | string[]; all?: string | string[] }>;
+
+export default function IncidentsPage({ searchParams }: { searchParams: SP }) {
   return (
     <PageFrame>
       <PageHeader eyebrow="Incidents" icon={Siren} title="Every failure we replayed." muted="Ranked by what users felt.">
@@ -23,7 +25,7 @@ export default function IncidentsPage({ searchParams }: { searchParams: Promise<
         <ScenarioParam searchParams={searchParams} />
       </Suspense>
       <Suspense fallback={<IncidentsSkeleton />}>
-        <IncidentsBody />
+        <IncidentsBody searchParams={searchParams} />
       </Suspense>
     </PageFrame>
   );
@@ -45,8 +47,13 @@ async function ScenarioParam({ searchParams }: { searchParams: Promise<{ s?: str
   );
 }
 
-async function IncidentsBody() {
-  const res = await attempt(listIncidents);
+async function IncidentsBody({ searchParams }: { searchParams: SP }) {
+  const sp = await searchParams;
+  const s = scenarioFrom(sp);
+  const all = (Array.isArray(sp.all) ? sp.all[0] : sp.all) === "1";
+  // In a live feed's view (also the default without ?s= when a live feed exists), list only that feed's incidents: the recorded replays are hidden (not deleted).
+  const liveFeed = s && readFixtureIndex().scenarios.some((x) => x.id === s && x.live) ? s : undefined;
+  const res = await attempt(() => listIncidents({ liveFeed, all }));
   if (!res.ok) return <ErrorState error={res.error} hint={res.hint} />;
   const { rows, quiet, failed } = res.data;
   // "Open" matches the sidebar badge: the newest incident of each scenario that is not RESOLVED.
@@ -64,7 +71,7 @@ async function IncidentsBody() {
           label="Open incidents"
           value={String(open.length)}
           // Per scenario, its newest run only (older replays are history; GET /api/incidents lists every record).
-          foot={`${resolved ? `${resolved} resolved · ` : ""}latest run of ${rows.length + quiet.length} scenarios`}
+          foot={liveFeed ? `${resolved ? `${resolved} resolved · ` : ""}${rows.length} live incident${rows.length === 1 ? "" : "s"}${all ? "" : " in the last hour"}` : `${resolved ? `${resolved} resolved · ` : ""}latest run of ${rows.length + quiet.length} scenarios`}
         />
         <Cell label="Paging now" value={String(sev1)} tone={sev1 ? "crit" : undefined} foot="open SEV-1, both windows burning" />
         <Cell label="Need a human first" value={String(human)} tone={human ? "warn" : undefined} foot="escalated or cause not proven" />
@@ -75,6 +82,14 @@ async function IncidentsBody() {
         />
       </div>
 
+      {liveFeed && (
+        <p className="mt-4 px-1 text-[12.5px] text-ink-3">
+          {all ? "Showing every live incident. " : "Showing live incidents opened in the last hour; replays are in the Replay menu. "}
+          <a className="font-semibold text-accent-ink underline" href={all ? `/incidents?s=${liveFeed}` : `/incidents?s=${liveFeed}&all=1`}>
+            {all ? "Last hour only" : "Show older live incidents"}
+          </a>
+        </p>
+      )}
       <div className="mt-6">
         <IncidentTable rows={rows} />
       </div>

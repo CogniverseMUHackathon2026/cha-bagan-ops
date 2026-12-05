@@ -108,10 +108,38 @@ export interface IncidentRow {
   runId: string;
 }
 
-export async function listIncidents(): Promise<{ rows: IncidentRow[]; quiet: { id: string; title: string }[]; failed: { id: string; title: string }[] }> {
+/**
+ * A live feed's view (/incidents?s=LIVE): every incident the feed opened, newest first, each on the window it was
+ * opened on. The recorded replay scenarios are not listed here; they are hidden, not deleted (the Replay menu and
+ * /incidents without ?s= still show them).
+ */
+/** A live feed's list shows incidents opened in this window by default (older ones: ?all=1). */
+export const LIVE_RECENT_MS = 60 * 60_000;
+
+async function liveFeedViews(feedId: string, all: boolean, limit = 25): Promise<{ s: { id: string; title: string; live: true }; v: RunView | null; live: LiveIncident }[]> {
+  const ictx = await getIncidentCtx();
+  const since = Date.now() - LIVE_RECENT_MS;
+  const records = (await ictx.incidents.list({ scenarioId: feedId, limit })).filter((r) => all || r.createdAtMs >= since);
+  const ctx = await getCtx();
+  const st = await ictx.settings.get().catch(() => null);
+  return Promise.all(
+    records.map(async (row) => {
+      const s = { id: `${feedId}-${row.id.replace(/^INC-/, "")}`, title: feedId, live: true as const };
+      try {
+        const run = await ctx.scenarios.getRun(row.runId);
+        const v = run ? await buildRunView(ctx, feedId, st?.autonomy ?? "L2", { killSwitch: st?.killSwitch ?? false, run }) : null;
+        return { s, v, live: { id: row.id, status: row.status } };
+      } catch {
+        return { s, v: null, live: { id: row.id, status: row.status } };
+      }
+    }),
+  );
+}
+
+export async function listIncidents(opts: { liveFeed?: string; all?: boolean } = {}): Promise<{ rows: IncidentRow[]; quiet: { id: string; title: string }[]; failed: { id: string; title: string }[] }> {
   const index = readFixtureIndex();
   // Sequential on first touch would replay 8 scenarios one by one; in parallel they share the DB pool.
-  const views = await Promise.all(
+  const views = opts.liveFeed ? await liveFeedViews(opts.liveFeed, opts.all === true) : await Promise.all(
     index.scenarios.filter((s) => s.replayable !== false || s.live).map(async (s) => {
       try {
         const v = await runView(s.id);
